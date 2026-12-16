@@ -11,19 +11,29 @@ export interface Member {
   voice?: VoiceProfile | null;
   connected: boolean;
 }
-const full = (m: Member) => m.caps.hear && m.caps.translate && m.caps.speak;
-const texty = (m: Member) => m.caps.hear && m.caps.translate;
+/** What everybody could do before versions declared their languages. */
+const FIRST: Lang[] = ['zh', 'en', 'ja', 'ko', 'de', 'fr', 'es', 'it', 'pt'];
+const writes = (m: Member, l: Lang | undefined) => m.caps.translate && (!l || (m.caps.writes ?? FIRST).includes(l));
+const speaks = (m: Member, l: Lang | undefined) => m.caps.speak && (!l || (m.caps.says ?? FIRST).includes(l));
+const full = (m: Member, l: Lang | undefined) => m.caps.hear && writes(m, l) && speaks(m, l);
+const texty = (m: Member, l: Lang | undefined) => m.caps.hear && writes(m, l);
 /** The member who turns `s`'s speech into `l`'s language. Listener first (cost stays with who benefits, text is tiny), then the speaker, then the strongest helper. */
 export function assignee(s: Member, l: Member, all: Member[]): { id: string; audio: boolean } | undefined {
-  if (s.voiceShare === 'self' && full(s)) return { id: s.id, audio: true }; // "my voice never leaves this computer"
-  if (full(l) || (l.caps.translate && l.caps.speak && s.caps.hear)) return { id: l.id, audio: true };
-  if (full(s)) return { id: s.id, audio: true };
-  const help = all
-    .filter(m => m.id !== s.id && m.id !== l.id && m.connected && full(m) && m.caps.power >= 2)
-    .sort((a, b) => b.caps.power - a.caps.power || (a.id < b.id ? -1 : 1))[0];
+  const to = l.hears[0];
+  if (s.voiceShare === 'self' && full(s, to)) return { id: s.id, audio: true }; // "my voice never leaves this computer"
+  if (full(l, to) || (writes(l, to) && speaks(l, to) && s.caps.hear)) return { id: l.id, audio: true };
+  if (full(s, to)) return { id: s.id, audio: true };
+  const best = (can: (m: Member) => boolean) =>
+    all
+      .filter(m => m.id !== s.id && m.id !== l.id && m.connected && m.caps.power >= 2 && can(m))
+      .sort((a, b) => b.caps.power - a.caps.power || (a.id < b.id ? -1 : 1))[0];
+  const help = best(m => full(m, to));
   if (help) return { id: help.id, audio: true };
-  if (texty(l) || (l.caps.translate && s.caps.hear)) return { id: l.id, audio: false };
-  if (texty(s)) return { id: s.id, audio: false };
+  // nobody can give it a voice: captions, again from whoever is closest, and any helper rather than nothing
+  if (texty(l, to) || (writes(l, to) && s.caps.hear)) return { id: l.id, audio: false };
+  if (texty(s, to)) return { id: s.id, audio: false };
+  const write = best(m => texty(m, to));
+  if (write) return { id: write.id, audio: false };
   return undefined;
 }
 export const needs = (lang: Lang, l: Member) => !l.hears.includes(lang);
@@ -41,3 +51,5 @@ export function duties(me: string, s: Member, all: Member[]): { lang: Lang; to: 
   }
   return [...by.values()];
 }
+/** Can this member give `l` a voice? */
+export const canSpeak = (m: Member, l: Lang) => speaks(m, l);

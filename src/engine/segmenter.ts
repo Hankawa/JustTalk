@@ -71,7 +71,7 @@ const SENT = /[。！？!?…]["'”’」』）)]*$|[^\d.]\.["'”’)]*$/,
 const bare = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 /** A sentence does not end on these; a pause after them is thinking, not finishing. */
 const HANGING =
-  /(?:然后|但是|可是|不过|而且|因为|所以|如果|就是|就是说|比如|比如说|还有|或者|那个|这个|的话|什么的|我觉得|我感觉|跟|和|把|被|对|在|给|让)[，,、…\s]*$|(?:\b(?:and|but|so|because|if|or|the|a|an|to|of|with|for|like|that|my|your|is|are|was|i|i'm|we|you)|\b(?:und|aber|weil|dass|der|die|das|et|mais|parce que|que|le|la|les|y|pero|porque|e|ma|perché|o|mas))[,…\s]*$|(?:から|けど|けれど|ので|のに|って|とか|たら|で|が|は|を|に|と|も|の|그리고|그런데|근데|그래서|는데|니까|면|고)[、,…\s]*$/iu;
+  /(?:然后|但是|可是|不过|而且|因为|所以|如果|就是|就是说|比如|比如说|还有|或者|那个|这个|的话|什么的|我觉得|我感觉|跟|和|把|被|对|在|给|让)[，,、…\s]*$|(?:\b(?:and|but|so|because|if|or|the|a|an|to|of|with|for|like|that|my|your|is|are|was|i|i'm|we|you)|\b(?:und|aber|weil|dass|der|die|das|et|mais|parce que|que|le|la|les|y|pero|porque|e|ma|perché|o|mas))[,…\s]*$|(?:から|けど|けれど|ので|のに|って|とか|たら|で|が|は|を|に|と|も|の|그리고|그런데|근데|그래서|는데|니까|면|고)[、,…\s]*$|(?:^|[\s,…])(?:и|а|но|что|потому что|если|или|в|на|с|к|у|я|мы|ты|он|она|это|как|dan|tapi|karena|kalau|yang|di|ke|dari|untuk|aku|saya|kita|và|nhưng|vì|nếu|thì|là|mà|của|với|cho|để|tôi|mình)[,…\s]*$|(?:และ|แต่|เพราะ|ถ้า|ที่|ว่า|ก็|กับ|ของ|คือ)\s*$/iu;
 export const hanging = (t: string) => HANGING.test(t.trim());
 
 /** This many syllables later, one pass is enough: what came before no longer changes. Matters on slow processors, where a second pass takes seconds. */
@@ -94,7 +94,7 @@ export function stableCut(cur: string, prev: string, sec: number, lang: Lang | u
       next = cur[i];
     if (/["'”’」』）)]/.test(next)) continue;
     const s = SENT.test(head) && !/\p{N}/u.test(next),
-      k = CLAUSE.test(head) && !/\p{N}/u.test(next);
+      k = (CLAUSE.test(head) || (lang === 'th' && next === ' ')) && !/\p{N}/u.test(next);
     if ((s && at >= c.sentenceSec) || (k && !hanging(head) && at >= (verbFinal ? c.clauseSec * 2.2 : c.clauseSec)))
       best = i;
     if (

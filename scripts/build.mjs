@@ -15,7 +15,7 @@ const node = {
   platform: 'node',
   format: 'cjs',
   target: 'node24',
-  external: ['electron', 'sherpa-onnx-node'],
+  external: ['electron', 'sherpa-onnx-node', 'electron-updater'],
   define: { 'import.meta.url': '__jt_url' },
   banner: { js: "const __jt_url=require('url').pathToFileURL(__filename).href;" },
 };
@@ -42,6 +42,7 @@ await Promise.all([
   }),
 ]);
 fs.copyFileSync('src/renderer/index.html', 'dist/index.html');
+fs.copyFileSync('resources/logo.svg', 'dist/logo.svg');
 console.log(
   'built',
   fs

@@ -15,10 +15,12 @@ export interface EngineStatus {
   hear: StageState;
   translate: StageState;
   speak: StageState;
+  world: StageState;
   device: string;
   onGpu: boolean;
   gpus: Gpu[];
   errors: string[];
+  /** dubbing falls behind at the moment, for example because a game needs the graphics card */ slow?: boolean;
   probe?: ProbeResult;
   pids: number[];
 }
@@ -27,6 +29,9 @@ export interface Caps {
   hear: boolean;
   translate: boolean;
   speak: boolean;
+  /** languages it can translate into and speak; versions before 0.2.1 do not say, see plan.ts */
+  writes?: Lang[];
+  says?: Lang[];
   power: number;
 }
 export interface Piece {

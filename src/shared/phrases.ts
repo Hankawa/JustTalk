@@ -12,6 +12,10 @@ const ROWS: Partial<Record<Lang, string[]>>[] = [
     es: ['Buenas noches'],
     it: ['Buonasera'],
     pt: ['Boa noite'],
+    ru: ['Добрый вечер'],
+    id: ['Selamat malam'],
+    th: ['สวัสดีตอนเย็น'],
+    vi: ['Chào buổi tối'],
   },
   {
     zh: ['早上好', '早安'],
@@ -23,6 +27,10 @@ const ROWS: Partial<Record<Lang, string[]>>[] = [
     es: ['Buenos días'],
     it: ['Buongiorno'],
     pt: ['Bom dia'],
+    ru: ['Доброе утро'],
+    id: ['Selamat pagi'],
+    th: ['อรุณสวัสดิ์'],
+    vi: ['Chào buổi sáng'],
   },
   {
     zh: ['晚安'],
@@ -34,6 +42,10 @@ const ROWS: Partial<Record<Lang, string[]>>[] = [
     es: ['Que descanses'],
     it: ['Buonanotte'],
     pt: ['Durma bem'],
+    ru: ['Спокойной ночи'],
+    id: ['Selamat tidur'],
+    th: ['ราตรีสวัสดิ์', 'ฝันดี'],
+    vi: ['Chúc ngủ ngon'],
   },
   {
     zh: ['你好', '您好', '大家好'],
@@ -45,6 +57,10 @@ const ROWS: Partial<Record<Lang, string[]>>[] = [
     es: ['Hola'],
     it: ['Ciao'],
     pt: ['Olá', 'Oi'],
+    ru: ['Привет', 'Здравствуйте', 'Всем привет'],
+    id: ['Halo', 'Hai'],
+    th: ['สวัสดี', 'สวัสดีครับ', 'สวัสดีค่ะ', 'หวัดดี'],
+    vi: ['Xin chào', 'Chào bạn', 'Chào mọi người'],
   },
   {
     zh: ['谢谢', '谢谢你', '谢谢大家', '多谢'],
@@ -56,6 +72,10 @@ const ROWS: Partial<Record<Lang, string[]>>[] = [
     es: ['Gracias', 'Muchas gracias'],
     it: ['Grazie', 'Grazie mille'],
     pt: ['Obrigado', 'Obrigada'],
+    ru: ['Спасибо', 'Большое спасибо'],
+    id: ['Terima kasih', 'Makasih'],
+    th: ['ขอบคุณ', 'ขอบคุณครับ', 'ขอบคุณค่ะ', 'ขอบคุณมาก'],
+    vi: ['Cảm ơn', 'Cảm ơn bạn', 'Cảm ơn nhiều'],
   },
   {
     zh: ['再见', '拜拜'],
@@ -67,6 +87,10 @@ const ROWS: Partial<Record<Lang, string[]>>[] = [
     es: ['Adiós'],
     it: ['Arrivederci'],
     pt: ['Tchau'],
+    ru: ['Пока', 'До свидания'],
+    id: ['Dadah', 'Sampai jumpa'],
+    th: ['บ๊ายบาย', 'ลาก่อน'],
+    vi: ['Tạm biệt', 'Bye nhé'],
   },
   {
     zh: ['辛苦了'],
@@ -85,5 +109,5 @@ for (const r of ROWS) for (const l of Object.values(r)) for (const p of l) if (!
 export function phrase(text: string, to: Lang): string | undefined {
   if (text.length > 24) return undefined;
   const p = IDX.get(norm(text))?.[to]?.[0];
-  return p && p + (to === 'zh' || to === 'ja' ? '。' : '.');
+  return p && p + (to === 'zh' || to === 'ja' ? '。' : to === 'th' ? '' : '.');
 }

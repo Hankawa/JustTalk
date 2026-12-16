@@ -20,7 +20,7 @@ export function spoken(nick: string): string {
     24,
   );
 }
-export type Script = 'han' | 'kana' | 'hangul' | 'latin' | 'other';
+export type Script = 'han' | 'kana' | 'hangul' | 'latin' | 'cyrillic' | 'thai' | 'other';
 export const scriptOf = (s: string): Script =>
   /[ぁ-ヺ]/.test(s)
     ? 'kana'
@@ -28,9 +28,13 @@ export const scriptOf = (s: string): Script =>
       ? 'hangul'
       : /[㐀-鿿]/.test(s)
         ? 'han'
-        : /\p{Script=Latin}/u.test(s)
-          ? 'latin'
-          : 'other';
+        : /\p{Script=Cyrillic}/u.test(s)
+          ? 'cyrillic'
+          : /\p{Script=Thai}/u.test(s)
+            ? 'thai'
+            : /\p{Script=Latin}/u.test(s)
+              ? 'latin'
+              : 'other';
 const READS: Record<Lang, Script[]> = {
   zh: ['han'],
   ja: ['kana', 'han'],
@@ -41,6 +45,10 @@ const READS: Record<Lang, Script[]> = {
   es: ['latin'],
   it: ['latin'],
   pt: ['latin'],
+  ru: ['cyrillic'],
+  id: ['latin'],
+  th: ['thai'],
+  vi: ['latin'],
 };
 /** Whether speakers of `l` can read the name as it stands. Chinese speakers use Latin nicknames unchanged. */
 export const readable = (name: string, l: Lang) => {
@@ -171,6 +179,13 @@ const JL = ['', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', '
   ];
 JL[0] = 'g';
 /** 민준 -> Minjun */
+/** Саша -> Sasha */
+const CYR: Record<string, string> = Object.fromEntries(
+  'аa бb вv гg дd еe ёyo жzh зz иi йy кk лl мm нn оo пp рr сs тt уu фf хkh цts чch шsh щsch ъ ыy ь эe юyu яya'
+    .split(' ')
+    .map(x => [x[0], x.slice(1)]),
+);
+export const romanCyrillic = (s: string) => cap([...s.toLowerCase()].map(c => CYR[c] ?? c).join(''));
 export const romanHangul = (s: string) =>
   [...s]
     .map(c => {
@@ -471,6 +486,7 @@ export function soundIn(name: string, owner: Lang, to: Lang): string | undefined
           : undefined;
   }
   if (s === 'hangul') return latin ? cap(romanHangul(name)) : undefined;
+  if (s === 'cyrillic') return latin ? romanCyrillic(name) : undefined;
   if (s === 'han' && owner !== 'ja')
     return latin
       ? (() => {
@@ -492,7 +508,7 @@ export const voiceIn = (name: string, owner: Lang, to: Lang) =>
 
 /** Any script in rough Latin letters, for comparing how two words sound. */
 const roman = (s: string) =>
-  [...s.matchAll(/[\u3041-\u30ff]+|[\uac00-\ud7a3]+|[\u3400-\u9fff]|[\p{Script=Latin}]+/gu)]
+  [...s.matchAll(/[\u3041-\u30ff]+|[\uac00-\ud7a3]+|[\u3400-\u9fff]|\p{Script=Cyrillic}+|[\p{Script=Latin}]+/gu)]
     .map(([x]) =>
       scriptOf(x) === 'kana'
         ? kanaSyllables(x).join('')
@@ -500,7 +516,9 @@ const roman = (s: string) =>
           ? romanHangul(x)
           : scriptOf(x) === 'han'
             ? (pinyinOf(x) ?? '')
-            : x,
+            : scriptOf(x) === 'cyrillic'
+              ? romanCyrillic(x)
+              : x,
     )
     .join('')
     .toLowerCase();

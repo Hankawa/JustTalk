@@ -1,0 +1,110 @@
+// Getting the translation engine onto this computer, and what to say while that happens.
+import { useState } from 'react';
+import { app, type State } from '../app.ts';
+import { LANG } from '../../shared/langs.ts';
+import { filesFor, PACKS, type PackId, type Stage } from '../../shared/catalog.ts';
+import { GB, Spin, useApp, useT } from './common.tsx';
+import { Face } from './face.tsx';
+
+export const bytesOf = (stages: Stage[]) => filesFor(stages, app.lite).reduce((n, m) => n + m.bytes, 0);
+/** The language I hear needs the second voice model. */
+export const needsWorld = (s: State) => !!LANG[s.me.hears[0]]?.world;
+/** A graphics card that can hold both voice models. */
+export const canWorld = (s: State) =>
+  !!s.engine?.gpus.some(g => !g.integrated && g.totalMB >= 7000) && s.set.device !== 'cpu';
+
+export const progress = (s: State) => {
+  const live = s.models.filter(m => m.status === 'downloading' || m.status === 'verifying');
+  if (!live.length) return undefined;
+  const set = s.models.filter(m => s.fetching?.includes(m.id) ?? live.includes(m));
+  return {
+    have: set.reduce((n, m) => n + m.have, 0),
+    all: set.reduce((n, m) => n + m.bytes, 0),
+    bps: live.reduce((n, m) => n + (m.bps ?? 0), 0),
+    check: live.every(m => m.status === 'verifying'),
+    friends: [...new Set(live.flatMap(m => m.from ?? []))].flatMap(f =>
+      f.startsWith('friend:') ? [app.nameOf(f.slice(7))] : [],
+    ),
+  };
+};
+export function usePack() {
+  const t = useT(),
+    [err, setErr] = useState('');
+  const get = async (stages: Stage[]) => {
+    setErr('');
+    try {
+      await app.download(stages);
+    } catch (e) {
+      const m = String((e as Error).message);
+      if (m.includes('aborted')) return;
+      setErr(m.includes('disk-full:') ? t('dl.disk', { a: m.split('disk-full:')[1] }) : t('dl.fail'));
+    }
+  };
+  const go = (p: PackId) => {
+    const s = app.state,
+      stages = [...PACKS.find(x => x.id === p)!.stages];
+    if (p === 'full' && needsWorld(s) && canWorld(s)) stages.push('world');
+    return get(stages);
+  };
+  return { err, go, get };
+}
+export function Download({ strip }: { strip?: boolean }) {
+  const s = useApp(),
+    t = useT(),
+    d = progress(s);
+  if (!d) return null;
+  const left = d.bps > 1e4 ? Math.ceil((d.all - d.have) / d.bps / 60) : 0;
+  return (
+    <div className={strip ? 'strip' : 'dl'}>
+      {strip && <Spin />}
+      <span className="txt">
+        <b>{t(d.check ? 'dl.check' : 'dl.ing')}</b>
+        <progress value={d.have / Math.max(1, d.all)} max={1} />
+        <small className="num">
+          {GB(d.have)} / {GB(d.all)}
+          {!d.check && d.bps > 0 && ` · ${GB(d.bps)}/s`}
+          {!!left && ' · ' + t('dl.min', { a: left })}
+          {!!d.friends.length && ' · ' + t('dl.friend', { a: d.friends.join(', ') })}
+        </small>
+      </span>
+      <button className="btn text" onClick={() => app.cancelDownloads()}>
+        {t('cancel')}
+      </button>
+    </div>
+  );
+}
+/** After an update that replaced the recogniser: nothing works until the new one is here, so say it plainly. */
+export function Upgrade() {
+  const t = useT(),
+    pack = usePack();
+  return (
+    <div className="strip">
+      <span className="txt">{pack.err || t('dl.upgrade')}</span>
+      <button className="btn main" onClick={() => void pack.go(app.stageReady('speak') ? 'full' : 'captions')}>
+        {t('download')} ({GB(bytesOf(['hear']))})
+      </button>
+    </div>
+  );
+}
+
+/** A friend is waiting for models that are already here. */
+export function GiveModels() {
+  const s = useApp(),
+    t = useT();
+  if (!s.wantsModels || s.call) return null;
+  return (
+    <div className="strip">
+      <Face p={app.look(s.wantsModels)} size={30} />
+      <span className="txt">
+        {t('give.ask', { a: app.nameOf(s.wantsModels) })}
+        <small>{t('give.d')}</small>
+      </span>
+      <button className="btn text" onClick={() => app.answerModels(false)}>
+        {t('give.no')}
+      </button>
+      <button className="btn soft" onClick={() => app.answerModels(true)}>
+        {t('give.yes')}
+      </button>
+    </div>
+  );
+}

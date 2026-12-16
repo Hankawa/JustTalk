@@ -1,0 +1,278 @@
+// Pictures of every screen with invented people. node test/e2e/gallery.mjs [out folder] [ui language] [light|dark] [width] [height] [names...]
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { LAB, launch, sleep } from './lib.mjs';
+const [out = 'gallery', ui = 'zh', theme = 'light', w = '1280', h = '820', ...only] = process.argv.slice(2);
+const dir = path.join(LAB, 'shots', out);
+fs.mkdirSync(dir, { recursive: true });
+const pk = s => createHash('sha256').update(s).digest('hex');
+const now = Date.now(),
+  min = 60e3;
+const N = {
+  zh: ['小林', '朝音', '민서', 'Mia', 'Rizky', '木木', '周末小队', '日语搭子'],
+  en: ['Sam', '朝音', '민서', 'Mia', 'Rizky', 'Leo', 'Weekend crew', 'Language café'],
+}[ui === 'zh' ? 'zh' : 'en'];
+const P = [
+  { name: N[1], hue: 300, hears: ['ja'], bio: '歌と散歩が好きです。中国語を勉強しています。', learning: ['zh'] },
+  { name: N[2], hue: 190, hears: ['ko'], bio: '', learning: ['ja', 'en'] },
+  { name: N[3], hue: 38, hears: ['en'], bio: 'Night owl. Usually in VRChat after ten.', learning: [] },
+  { name: N[4], hue: 110, hears: ['id'], bio: '', learning: [] },
+  { name: N[5], hue: 250, hears: ['zh'], bio: '', learning: ['en'] },
+].map(p => ({ ...p, pk: pk(p.name), state: 'friend', aka: [] }));
+const me = pk('me'),
+  G = 'a'.repeat(40),
+  G2 = 'b'.repeat(40);
+const say = {
+  zh: ['今晚来吗？', '来，十点左右到', '好，我先去占位置', '🎉'],
+  en: ['Coming tonight?', 'Yes, around ten', "Great, I'll save you a spot", '🎉'],
+}[ui === 'zh' ? 'zh' : 'en'];
+const c = await launch('gallery-' + out, {
+  models: path.join(LAB, 'nothing'),
+  size: [+w, +h],
+  db: {
+    name: N[0],
+    hue: 70,
+    hears: [ui],
+    onboarded: true,
+    settings: { ui, theme, publicRelays: false, relays: ['ws://127.0.0.1:9'], notify: false, sounds: false },
+  },
+});
+const p = c.page;
+const set = s => p.evaluate(s => window.__jt.up(s), s);
+await set({
+  friends: P.map((f, i) => ({ ...f, seen: i < 4 ? now + 9e6 : 0, room: i === 2, dnd: i === 3 })),
+  groups: [
+    { secret: G, name: N[6], members: P.slice(0, 4), at: now },
+    { secret: G2, name: N[7], members: P.slice(0, 2), at: now - 1 },
+  ],
+  live: { [G]: Object.fromEntries(P.slice(1, 3).map(f => [f.pk, { seen: now + 9e6, voice: now + 9e6 }])) },
+  dms: {
+    [P[0].pk]: [
+      {
+        id: '1',
+        mine: false,
+        at: now - 26 * 60 * min,
+        text: 'この前の写真、すごくきれいだった！',
+        out: ui === 'zh' ? '上次的照片特别好看！' : 'The photos from last time were gorgeous!',
+      },
+      {
+        id: '2',
+        mine: true,
+        at: now - 26 * 60 * min + 3 * min,
+        text: ui === 'zh' ? '哈哈谢谢，改天带你去拍' : "Haha thanks, I'll take you there sometime",
+        state: 'sent',
+      },
+      { id: '3', mine: true, at: now - 22 * min, text: say[0], state: 'sent' },
+      { id: '4', mine: false, at: now - 21 * min, text: '行くよ、10時ごろ着く', out: say[1] },
+      { id: '5', mine: false, at: now - 21 * min + 9e3, text: say[3] },
+      { id: '6', mine: true, at: now - 20 * min, text: say[2], state: 'sent' },
+    ],
+    [P[4].pk]: [{ id: '9', mine: false, at: now - 50 * 60 * min, text: ui === 'zh' ? '明天见' : 'See you tomorrow' }],
+  },
+  gmsgs: {
+    [G]: [
+      {
+        id: 'a',
+        who: P[1].pk,
+        at: now - 70 * min,
+        text: '주말에 새 월드 가볼 사람?',
+        out: ui === 'zh' ? '周末有人一起去新地图吗？' : 'Anyone up for the new world this weekend?',
+      },
+      {
+        id: 'b',
+        who: P[2].pk,
+        at: now - 66 * min,
+        text: "I'm in. Send me the link: https://example.com/world",
+        ...(ui === 'zh' ? { out: '算我一个，发下链接：https://example.com/world' } : {}),
+      },
+      {
+        id: 'c',
+        who: me,
+        at: now - 60 * min,
+        text: ui === 'zh' ? '我也去，周六晚上行吗' : 'Me too. Saturday evening?',
+      },
+      {
+        id: 'd',
+        who: P[0].pk,
+        at: now - 4 * min,
+        text: '土曜の夜、大丈夫です',
+        out: ui === 'zh' ? '周六晚上可以' : 'Saturday evening works for me',
+      },
+    ],
+  },
+  unread: { [G]: 2, [P[4].pk]: 1 },
+});
+// messages written by "me" need my real key
+await p.evaluate(m => {
+  const a = window.__jt,
+    s = a.state;
+  a.up({
+    gmsgs: Object.fromEntries(
+      Object.entries(s.gmsgs).map(([g, l]) => [g, l.map(x => (x.who === m ? { ...x, who: s.me.pk } : x))]),
+    ),
+  });
+}, me);
+const shot = async (n, f) => {
+  if (only.length && !only.includes(n)) return;
+  await f();
+  await sleep(450);
+  await p.screenshot({ path: path.join(dir, n + '.png') });
+};
+const go = v => p.evaluate(v => window.__jt.go(v), v);
+const L = { zh: ['设置', '创建', '添加好友', '群组资料'], en: ['Settings'] };
+void L;
+const esc = () => p.keyboard.press('Escape');
+await shot('home', () => go({ k: 'home' }));
+await shot('dm', () => go({ k: 'dm', pk: P[0].pk }));
+await shot('group', () => go({ k: 'group', secret: G }));
+await shot('add', async () => {
+  await go({ k: 'home' });
+  await p.locator('.tile').nth(2).click();
+});
+await esc();
+await shot('newgroup', () => p.locator('.tile').nth(3).click());
+await esc();
+const tabs = ['me', 'lang', 'voice', 'audio', 'general', 'ai', 'net', 'priv', 'about'];
+if (!only.length || only.some(o => o.startsWith('set-'))) {
+  await set({
+    update: {
+      state: 'available',
+      version: '0.2.2',
+      bytes: 151e6,
+      notes: '## 中文\n- 示例更新\n## English\n- An example',
+    },
+  });
+  await p.locator('.mebar .anchor .icon').click();
+  for (const [i, k] of tabs.entries()) await shot('set-' + k, () => p.locator('.settings nav button').nth(i).click());
+  await set({ update: { state: 'idle' } });
+  await esc();
+}
+// a call, without a network: the state is all the interface looks at
+const person = (f, o = {}) => ({
+  id: f.pk,
+  name: f.name,
+  hue: f.hue,
+  ver: '0.2.1',
+  hears: f.hears,
+  aka: [],
+  caps: { hear: true, translate: true, speak: true, power: 3 },
+  muted: false,
+  stats: { state: 'direct', rttMs: 34 },
+  volume: 1,
+  ready: true,
+  talking: false,
+  friend: true,
+  voice: true,
+  ...o,
+});
+const line = (i, f, text, lang, o = {}) => ({
+  key: 'l' + i,
+  who: f.pk,
+  uid: i,
+  seq: 0,
+  at: now,
+  text,
+  lang,
+  live: false,
+  sec: 2,
+  state: 'done',
+  ...o,
+});
+const zh = ui === 'zh';
+const call = {
+  secret: G,
+  name: N[6],
+  kind: 'group',
+  since: now - 754e3,
+  muted: false,
+  chat: [],
+  huh: {},
+  learn: {},
+  people: [person(P[0]), person(P[1], { muted: true }), person(P[2], { ver: '0.2.0' })],
+  lines: [
+    line(
+      1,
+      P[2],
+      'So are we going to the lantern festival or not?',
+      'en',
+      zh ? { out: '所以我们到底去不去灯会？', outLang: 'zh' } : {},
+    ),
+    line(2, P[0], '行きたい！浴衣で行こうよ', 'ja', {
+      out: zh ? '想去！穿浴衣去吧' : "I want to go! Let's wear yukata",
+      outLang: ui,
+    }),
+    line(3, { pk: 'ME' }, zh ? '可以啊，不过我没有浴衣' : "Sure, but I don't have one", ui),
+    line(4, P[1], '내가 하나 빌려줄게', 'ko', { out: zh ? '我可以借你一件' : 'I can lend you one', outLang: ui }),
+    line(5, P[0], zh ? `${N[1]}も手伝うよ、サイズ教えて` : 'サイズ教えて', 'ja', {
+      out: zh ? '告诉我尺码就行' : 'Just tell me your size',
+      outLang: ui,
+      state: 'speaking',
+    }),
+  ],
+};
+const start = async x => {
+  await p.evaluate(x => {
+    const a = window.__jt;
+    for (const l of x.lines) if (l.who === 'ME') l.who = a.state.me.pk;
+    a.up({ call: x, view: { k: 'call' } });
+    const t = performance.now();
+    const mouth = { [x.people[0]?.id]: 0.34 };
+    a.mixer.level = id => mouth[id] ?? 0;
+    a.mixer.micLevel = () => 0;
+    a.mesh = undefined;
+    void t;
+  }, x);
+};
+await start(call);
+await shot('call', () => {});
+await shot('call-chat', async () => {
+  await p.evaluate(
+    ([a, b, t]) => {
+      const j = window.__jt;
+      j.up({
+        call: {
+          ...j.state.call,
+          chat: [
+            { id: '0', who: a, name: 'x', hue: 1, text: 'joined', at: Date.now(), mine: false, system: true },
+            { id: '1', who: b, name: 'y', hue: 1, text: 'lantern-map.png?', at: Date.now(), mine: false },
+            { id: '2', who: j.state.me.pk, name: '', hue: 1, text: t, at: Date.now(), mine: true },
+          ],
+        },
+      });
+    },
+    [P[1].pk, P[2].pk, say[2]],
+  );
+  await p.locator('.ctl').nth(2).click();
+});
+await shot('seat', async () => {
+  await p.locator('.panel .icon').first().click();
+  await p.locator('.seat .bubble').nth(0).click();
+});
+await esc();
+await shot('room8', () =>
+  start({
+    ...call,
+    name: N[7],
+    people: [...P, ...P.slice(0, 2).map(f => ({ ...f, pk: pk(f.name + '2'), name: f.name + '2' }))].map(f => person(f)),
+  }),
+);
+await shot('alone', () => start({ ...call, people: [], lines: [], kind: 'room', name: N[0] }));
+await shot('ringing', () =>
+  start({ ...call, people: [], lines: [], kind: 'friend', ringing: P[0].pk, with: P[0].pk, name: N[1] }),
+);
+await p.evaluate(() => window.__jt.up({ call: undefined, view: { k: 'home' } }));
+await shot('incoming', () => set({ incoming: { from: P[1].pk, secret: 'x', name: '', at: now } }));
+await set({ incoming: undefined });
+await shot('empty', () => set({ friends: [], groups: [], dms: {}, unread: {} }));
+for (let i = 0; i < 5; i++)
+  await shot('ob' + (i + 1), async () => {
+    if (!i) await set({ onboarded: false });
+    else await p.locator('.ob section footer .main').click();
+  });
+console.log(
+  out,
+  'errors',
+  c.errors.filter(e => !/WebSocket/.test(e)),
+);
+await c.close();

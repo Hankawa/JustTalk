@@ -1,6 +1,7 @@
 import type { Caps, EngineStatus, Piece, ProbeResult, SpeakRequest, VoiceProfile } from '../shared/types.ts';
 import type { ModelState } from '../engine/models.ts';
 import type { Lang } from '../shared/langs.ts';
+import type { UpdateState } from '../shared/update.ts';
 export interface Bridge {
   load(): Promise<any>;
   save(k: string, v: unknown): Promise<void>;
@@ -13,12 +14,23 @@ export interface Bridge {
     link?: string;
     e2e: boolean;
     data: string;
+    /** tests only */
+    sleepMs?: number;
   }>;
+  /** picture hash -> base64 WebP */
+  pictures(): Promise<Record<string, string>>;
+  savePicture(hash: string, b64: string): Promise<void>;
+  keepPictures(hashes: string[]): Promise<void>;
+  setBackground(p: { tray?: boolean; ui?: string; dnd?: boolean }): Promise<void>;
+  checkUpdate(): Promise<void>;
+  downloadUpdate(): Promise<void>;
+  installUpdate(): Promise<void>;
+  autoUpdate(on: boolean): Promise<void>;
   linkTaken(): void;
   openExternal(u: string): void;
   pickModel(): Promise<string[]>;
   pickModelsDir(): Promise<string | undefined>;
-  showFolder(w: 'logs' | 'models'): void;
+  showFolder(w: 'logs' | 'models' | 'data'): void;
   inCall(b: boolean): void;
   attention(): void;
   focus(): void;
@@ -27,6 +39,9 @@ export interface Bridge {
   win(a: 'min' | 'max' | 'close'): void;
   onLink(f: (l: string) => void): () => void;
   onMax(f: (b: boolean) => void): () => void;
+  onHidden(f: (b: boolean) => void): () => void;
+  onDnd(f: (b: boolean) => void): () => void;
+  onUpdate(f: (s: UpdateState) => void): () => void;
 }
 export const jt: Bridge = (window as any).jt;
 type Ev = {
@@ -40,6 +55,8 @@ type Ev = {
   dropped: { stream: string; uid: number; seq: number };
   fault: string;
   link: null;
+  need: { r: number; id: string; sha: string; from: number; to: number };
+  needless: { r: number };
 };
 /** Typed client for the engine process. Survives engine restarts: pending calls fail fast and `link` fires when a new engine is attached. */
 export class EngineClient {

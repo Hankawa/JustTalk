@@ -1,3 +1,4 @@
+// The main process: window, notification area, stored data, updates, and the life of the engine process.
 import {
   app,
   BrowserWindow,
@@ -5,79 +6,50 @@ import {
   ipcMain,
   Menu,
   MessageChannelMain,
+  nativeImage,
   nativeTheme,
+  Notification,
   powerSaveBlocker,
-  safeStorage,
   session,
   shell,
+  Tray,
   utilityProcess,
   type UtilityProcess,
 } from 'electron';
 import fs from 'node:fs';
-import path from 'node:path';
 import os from 'node:os';
+import path from 'node:path';
+import { Store } from './store.ts';
+import { Updater } from './updater.ts';
+
 const arg = (n: string) => process.argv.find(a => a.startsWith(`--${n}=`))?.slice(n.length + 3);
 const DEV = !app.isPackaged;
+/** Driven by a test: no focus stealing, no changes to the system. */
+const E2E = arg('e2e') === '1';
 const profile = arg('profile');
+const dataDir = arg('data-dir');
 if (profile && /^[\w-]{1,30}$/.test(profile))
   app.setPath('userData', path.join(app.getPath('appData'), 'JustTalk-' + profile));
-const dataDir = arg('data-dir');
 if (dataDir) app.setPath('userData', path.resolve(dataDir));
 const res = (...p: string[]) =>
   DEV ? path.join(app.getAppPath(), 'resources', ...p) : path.join(process.resourcesPath, ...p);
-let win: BrowserWindow | undefined,
-  engine: UtilityProcess | undefined,
-  engineUp: Promise<void>,
-  pendingLink: string | undefined,
-  blocker = -1,
-  quitting = false;
-const file = () => path.join(app.getPath('userData'), 'justtalk.json');
-const SECRET = new Set(['sk', 'voice']); // identity key and voice profile are encrypted with the Windows account (DPAPI)
-let db: Record<string, any> = {};
-const load = () => {
-  for (const f of [file(), file() + '.bak'])
-    try {
-      db = JSON.parse(fs.readFileSync(f, 'utf8'));
-      return;
-    } catch {
-      /* first run or damaged: try backup */
-    }
-};
-let saveT: any;
-const flush = () => {
-  clearTimeout(saveT);
-  saveT = undefined;
-  const f = file(),
-    t = f + '.tmp';
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(t, JSON.stringify(db));
-  if (fs.existsSync(f)) fs.copyFileSync(f, f + '.bak');
-  fs.renameSync(t, f);
-};
-const save = () => {
-  saveT ??= setTimeout(flush, 250);
-};
-const dec = (v: any) => {
-  if (!v?.enc) return v;
-  try {
-    return JSON.parse(safeStorage.decryptString(Buffer.from(v.enc, 'base64')));
-  } catch {
-    return undefined;
-  }
-};
-ipcMain.handle('store:all', () =>
-  Object.fromEntries(Object.entries(db).map(([k, v]) => [k, SECRET.has(k) ? dec(v) : v])),
-);
-ipcMain.handle('store:set', (_e, k: string, v: unknown) => {
-  if (typeof k !== 'string' || k === '__proto__') return;
-  if (v === undefined || v === null) delete db[k];
-  else
-    db[k] =
-      SECRET.has(k) && safeStorage.isEncryptionAvailable()
-        ? { enc: safeStorage.encryptString(JSON.stringify(v)).toString('base64') }
-        : v;
-  save();
-});
+
+const store = new Store();
+let win: BrowserWindow | undefined;
+let engine: UtilityProcess | undefined;
+let engineUp: Promise<void>;
+let pendingLink: string | undefined;
+let blocker = -1;
+let quitting = false;
+
+// ---- stored data ----------------------------------------------------------------------------------------------------------
+ipcMain.handle('store:all', () => store.all());
+ipcMain.handle('store:set', (_e, k, v) => store.set(k, v));
+ipcMain.handle('pic:all', () => store.pictures());
+ipcMain.handle('pic:save', (_e, h, b) => store.savePicture(h, b));
+ipcMain.handle('pic:keep', (_e, h) => store.keepPictures(h));
+
+// ---- app --------------------------------------------------------------------------------------------------------------------
 ipcMain.handle('app:info', () => ({
   version: app.getVersion(),
   cpu: os.cpus()[0]?.model.trim() ?? '',
@@ -85,14 +57,16 @@ ipcMain.handle('app:info', () => ({
   ramGB: Math.round(os.totalmem() / 2 ** 30),
   locale: app.getLocale(),
   link: pendingLink,
-  e2e: arg('e2e') === '1',
+  e2e: E2E,
   data: app.getPath('userData'),
+  sleepMs: E2E && arg('sleep-ms') ? +arg('sleep-ms')! : undefined,
 }));
 ipcMain.handle('app:linkTaken', () => {
   pendingLink = undefined;
 });
 ipcMain.handle('app:openExternal', (_e, u: string) => {
-  if (/^https:\/\/(huggingface\.co|github\.com|modelscope\.cn)\//.test(u)) void shell.openExternal(u);
+  // links people click in a conversation open in their browser; nothing but ordinary web addresses
+  if (typeof u === 'string' && /^https?:\/\/[^\s\\]+$/i.test(u) && URL.canParse(u)) void shell.openExternal(u);
 });
 ipcMain.handle('app:pickModel', async () => {
   const r = await dialog.showOpenDialog(win!, {
@@ -101,16 +75,20 @@ ipcMain.handle('app:pickModel', async () => {
   });
   return r.filePaths;
 });
-ipcMain.handle('app:showFolder', (_e, w: string) => {
-  void shell.openPath(w === 'logs' ? path.join(app.getPath('userData'), 'logs') : modelsDir());
-});
 ipcMain.handle('app:pickModelsDir', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] });
   if (!r.filePaths[0]) return;
-  db.modelsDir = r.filePaths[0];
-  flush();
+  store.db.modelsDir = r.filePaths[0];
+  store.flush();
   await restartEngine();
-  return db.modelsDir;
+  return store.db.modelsDir;
+});
+ipcMain.handle('app:showFolder', (_e, w: string) => {
+  const dirs: Record<string, string> = {
+    logs: path.join(app.getPath('userData'), 'logs'),
+    data: app.getPath('userData'),
+  };
+  void shell.openPath(dirs[w] ?? modelsDir());
 });
 ipcMain.handle('app:inCall', (_e, on: boolean) => {
   if (on && blocker < 0) blocker = powerSaveBlocker.start('prevent-app-suspension');
@@ -120,23 +98,18 @@ ipcMain.handle('app:inCall', (_e, on: boolean) => {
   }
 });
 ipcMain.handle('app:attention', () => {
-  if (win && !win.isFocused()) {
-    win.flashFrame(true);
-    win.once('focus', () => win?.flashFrame(false));
-  }
+  if (!win || win.isFocused() || E2E) return;
+  win.flashFrame(true);
+  win.once('focus', () => win?.flashFrame(false));
 });
-ipcMain.handle('app:focus', () => {
-  if (win?.isMinimized()) win.restore();
-  win?.show();
-  win?.focus();
-});
+ipcMain.handle('app:focus', () => show());
 ipcMain.on('win', (_e, a: string) => {
   if (a === 'min') win?.minimize();
   else if (a === 'max') win?.isMaximized() ? win.unmaximize() : win?.maximize();
   else if (a === 'close') win?.close();
 });
 const modelsDir = () => {
-  const d = arg('models') ?? process.env.JT_MODELS ?? db.modelsDir;
+  const d = arg('models') ?? process.env.JT_MODELS ?? store.db.modelsDir;
   if (d)
     try {
       fs.mkdirSync(d, { recursive: true });
@@ -146,35 +119,57 @@ const modelsDir = () => {
     }
   return path.join(app.getPath('userData'), 'models');
 };
+
+// ---- updates ----------------------------------------------------------------------------------------------------------------
+const updater = new Updater(s => win?.webContents.send('update', s), E2E ? arg('update-feed') : undefined);
+ipcMain.handle('update:check', () => updater.check());
+ipcMain.handle('update:download', () => updater.download());
+ipcMain.handle('update:auto', (_e, on: boolean) => updater.auto(!!on && !E2E));
+ipcMain.handle('update:install', async () => {
+  if (!updater.ready) return;
+  quitting = true;
+  store.flushIfPending();
+  await stopEngine(); // the installer cannot replace files that are in use
+  updater.install(true);
+});
+
+// ---- engine -----------------------------------------------------------------------------------------------------------------
 function startEngine() {
-  engineUp = new Promise(r => {
-    const dev = arg('device') ?? db.device ?? 'auto';
-    engine = utilityProcess.fork(path.join(__dirname, 'engine.cjs'), [], {
+  engineUp = new Promise(async ready => {
+    const proxied = await session.defaultSession
+      .resolveProxy('https://huggingface.co/')
+      .then(p => !/^DIRECT$/i.test(p.trim()))
+      .catch(() => false);
+    const dev = arg('device') ?? store.db.device ?? 'auto';
+    const me = utilityProcess.fork(path.join(__dirname, 'engine.cjs'), [], {
       serviceName: 'JustTalk Engine',
       stdio: 'pipe',
     });
-    const log = path.join(app.getPath('userData'), 'logs');
-    fs.mkdirSync(log, { recursive: true });
-    const out = fs.createWriteStream(path.join(log, 'engine.log'));
-    engine.stdout?.pipe(out);
-    engine.stderr?.pipe(out);
-    engine.on('message', (m: any) => {
-      if (m.ready) r();
+    engine = me;
+    const logDir = path.join(app.getPath('userData'), 'logs');
+    fs.mkdirSync(logDir, { recursive: true });
+    const out = fs.createWriteStream(path.join(logDir, 'engine.log'));
+    me.stdout?.pipe(out);
+    me.stderr?.pipe(out);
+    me.on('message', (m: any) => {
+      if (m.ready) ready();
     });
-    const me = engine;
-    engine.on('exit', () => {
+    me.on('exit', () => {
+      // an engine crash must never take the call down
       if (engine === me && !quitting)
         setTimeout(() => {
           startEngine();
           void link();
         }, 800);
-    }); // an engine crash must never take the call down
-    engine.postMessage({
+    });
+    me.postMessage({
       init: {
         nativeDir: res('native'),
         modelsDir: modelsDir(),
-        logDir: log,
+        logDir,
         vadModel: res('silero_vad.onnx'),
+        proxied,
+        offline: E2E && arg('no-sites') === '1',
         device: dev === 'auto' || dev === 'cpu' ? dev : +dev,
       },
     });
@@ -207,18 +202,20 @@ async function restartEngine() {
 }
 ipcMain.handle('engine:link', () => link());
 ipcMain.handle('engine:device', (_e, d: string) => {
-  db.device = d;
-  save();
+  store.db.device = d;
+  store.save();
 });
+
+// ---- window -----------------------------------------------------------------------------------------------------------------
 function open() {
-  const b = db.bounds ?? { width: 1180, height: 760 };
-  win = new BrowserWindow({
+  const b = store.db.bounds ?? { width: 1200, height: 780 };
+  const w = new BrowserWindow({
     ...b,
     minWidth: 420,
     minHeight: 560,
     show: false,
     frame: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#14181b' : '#eef1ee',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#17131f' : '#f1eff5',
     title: 'JustTalk' + (profile ? ` (${profile})` : ''),
     icon: res('icon.png'),
     webPreferences: {
@@ -230,22 +227,111 @@ function open() {
       spellcheck: false,
     },
   });
-  win.once('ready-to-show', () => {
-    if (arg('e2e') === '1') win!.showInactive();
-    else win!.show();
-  });
-  win.on('close', () => {
-    if (win && !win.isMaximized() && !win.isMinimized()) {
-      db.bounds = win.getBounds();
-      flush();
+  win = w;
+  const hidden = (h: boolean) => w.webContents.send('win:hidden', h);
+  w.once('ready-to-show', () => (E2E ? w.showInactive() : w.show()));
+  w.on('close', e => {
+    if (!w.isMaximized() && !w.isMinimized()) {
+      store.db.bounds = w.getBounds();
+      store.flush();
+    }
+    if (quitting || !background.tray || !tray) return;
+    e.preventDefault();
+    w.hide();
+    if (!store.db.trayTold && !E2E) {
+      store.db.trayTold = true;
+      store.save();
+      new Notification({ title: 'JustTalk', body: words().still, silent: true }).show();
     }
   });
-  win.on('maximize', () => win?.webContents.send('win:max', true));
-  win.on('unmaximize', () => win?.webContents.send('win:max', false));
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', e => e.preventDefault());
-  void win.loadFile(path.join(__dirname, 'index.html'));
+  w.on('hide', () => hidden(true));
+  w.on('minimize', () => hidden(true));
+  w.on('show', () => hidden(false));
+  w.on('restore', () => hidden(false));
+  w.on('maximize', () => w.webContents.send('win:max', true));
+  w.on('unmaximize', () => w.webContents.send('win:max', false));
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', e => e.preventDefault());
+  void w.loadFile(path.join(__dirname, 'index.html'));
 }
+function show() {
+  if (win?.isMinimized()) win.restore();
+  win?.show();
+  win?.focus();
+}
+
+// ---- notification area --------------------------------------------------------------------------------------------------------
+const WORDS = {
+  zh: { open: '打开 JustTalk', quit: '退出', dnd: '勿扰', still: '仍在后台运行，可以继续接收消息和来电。' },
+  en: {
+    open: 'Open JustTalk',
+    quit: 'Quit',
+    dnd: 'Do Not Disturb',
+    still: 'Still running, so you can get messages and calls.',
+  },
+  ja: {
+    open: 'JustTalkを開く',
+    quit: '終了',
+    dnd: '取り込み中',
+    still: 'バックグラウンドで実行中です。メッセージと着信を受け取れます。',
+  },
+  ko: {
+    open: 'JustTalk 열기',
+    quit: '종료',
+    dnd: '방해 금지',
+    still: '백그라운드에서 실행 중이며 메시지와 전화를 받을 수 있습니다.',
+  },
+  ru: {
+    open: 'Открыть JustTalk',
+    quit: 'Выйти',
+    dnd: 'Не беспокоить',
+    still: 'Программа продолжает работать и принимает сообщения и звонки.',
+  },
+  id: {
+    open: 'Buka JustTalk',
+    quit: 'Keluar',
+    dnd: 'Jangan ganggu',
+    still: 'Masih berjalan agar kamu tetap menerima pesan dan panggilan.',
+  },
+  th: { open: 'เปิด JustTalk', quit: 'ออก', dnd: 'ห้ามรบกวน', still: 'ยังทำงานอยู่ เพื่อให้คุณรับข้อความและสายเรียกเข้าได้' },
+  vi: {
+    open: 'Mở JustTalk',
+    quit: 'Thoát',
+    dnd: 'Không làm phiền',
+    still: 'Vẫn đang chạy để bạn nhận tin nhắn và cuộc gọi.',
+  },
+};
+const background = { tray: true, ui: 'en' as keyof typeof WORDS, dnd: false };
+const words = () => WORDS[background.ui] ?? WORDS.en;
+let tray: Tray | undefined;
+ipcMain.handle('app:background', (_e, p: Partial<typeof background>) => {
+  Object.assign(background, p);
+  if (!background.tray || (E2E && arg('tray') !== '1')) {
+    tray?.destroy();
+    tray = undefined;
+    return;
+  }
+  if (!tray) {
+    tray = new Tray(nativeImage.createFromPath(res('icon.png')).resize({ width: 16, height: 16, quality: 'best' }));
+    tray.setToolTip('JustTalk');
+    tray.on('click', show);
+  }
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: words().open, click: show },
+      {
+        label: words().dnd,
+        type: 'checkbox',
+        checked: background.dnd,
+        click: i => win?.webContents.send('app:dnd', i.checked),
+      },
+      { type: 'separator' },
+      { label: words().quit, click: () => app.quit() },
+    ]),
+  );
+});
+
+// ---- start and end ------------------------------------------------------------------------------------------------------------
 const takeLink = (argv: string[]) => {
   const l = argv.find(a => a.startsWith('justtalk://'));
   if (!l) return;
@@ -254,16 +340,16 @@ const takeLink = (argv: string[]) => {
 };
 if (!profile && !dataDir && !app.requestSingleInstanceLock()) app.quit();
 else {
+  app.setAppUserModelId(DEV ? process.execPath : 'app.justtalk.desktop'); // without it Windows shows no notifications
   app.on('second-instance', (_e, argv) => {
     takeLink(argv);
-    if (win?.isMinimized()) win.restore();
-    win?.focus();
+    show();
   });
-  if (!DEV && arg('e2e') !== '1') app.setAsDefaultProtocolClient('justtalk');
+  if (!DEV && !E2E) app.setAsDefaultProtocolClient('justtalk');
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-  app.whenReady().then(() => {
+  void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    load();
+    store.load();
     takeLink(process.argv);
     const ok = new Set(['media', 'speaker-selection', 'notifications', 'clipboard-sanitized-write']);
     session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(ok.has(p)));
@@ -272,11 +358,17 @@ else {
     open();
   });
   app.on('window-all-closed', () => app.quit());
+  let ended = false;
   app.on('before-quit', e => {
-    if (quitting) return;
+    if (ended || quitting) return;
     quitting = true;
     e.preventDefault();
-    if (saveT) flush();
-    void stopEngine().finally(() => app.exit(0));
+    store.flushIfPending();
+    void stopEngine().finally(() => {
+      ended = true;
+      // an update the user downloaded but did not install is put in place on the way out
+      if (updater.ready) updater.install(false);
+      else app.exit(0);
+    });
   });
 }

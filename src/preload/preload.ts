@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
-ipcRenderer.on('engine-port', e => window.postMessage('jt:engine-port', '*', e.ports)); // a MessagePort can only reach the page this way
+
+// a MessagePort can only reach the page this way
+ipcRenderer.on('engine-port', e => window.postMessage('jt:engine-port', '*', e.ports));
+
 const call =
   (c: string) =>
   (...a: unknown[]) =>
@@ -12,6 +15,9 @@ const on = (c: string) => (f: (d: any) => void) => {
 contextBridge.exposeInMainWorld('jt', {
   load: call('store:all'),
   save: call('store:set'),
+  pictures: call('pic:all'),
+  savePicture: call('pic:save'),
+  keepPictures: call('pic:keep'),
   info: call('app:info'),
   linkTaken: call('app:linkTaken'),
   openExternal: call('app:openExternal'),
@@ -21,9 +27,17 @@ contextBridge.exposeInMainWorld('jt', {
   inCall: call('app:inCall'),
   attention: call('app:attention'),
   focus: call('app:focus'),
+  setBackground: call('app:background'),
   engineLink: call('engine:link'),
   setDevice: call('engine:device'),
+  checkUpdate: call('update:check'),
+  downloadUpdate: call('update:download'),
+  installUpdate: call('update:install'),
+  autoUpdate: call('update:auto'),
   win: (a: string) => ipcRenderer.send('win', a),
   onLink: on('app:link'),
   onMax: on('win:max'),
+  onHidden: on('win:hidden'),
+  onDnd: on('app:dnd'),
+  onUpdate: on('update'),
 });

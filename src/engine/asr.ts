@@ -24,23 +24,25 @@ export interface HearOpts {
 export type Hear = (pcm16k: Float32Array, o?: HearOpts) => Promise<Heard>;
 
 const FILLER =
-  /^(?:[\s.,。，、!?！？…~～-]|uh+|um+|hmm+|mm+|ah+|eh+|嗯+|呃+|啊+|唔+|哼+|(?:ふ+ん+)+|흥+|えー?と?|あのー?|うーん|んー?|음+|어+|아+)*$/i;
+  /^(?:[\s.,。，、!?！？…~～-]|uh+|um+|hmm+|mm+|ah+|eh+|嗯+|呃+|啊+|唔+|哼+|(?:ふ+ん+)+|흥+|えー?と?|あのー?|うーん|んー?|э+м*|м+|อืม+|เอ่อ+|อ่า+|ờ+m*|ừ+m*|ehm+|음+|어+|아+)*$/i;
 export const isFiller = (t: string) => FILLER.test(t);
-const LAUGH = /^(?:[\s.,。，、!?！？…~～]|ha|he|哈|呵|嘿|嘻|は|ハ|ふ|へ|ㅋ|ㅎ|하|헤|히|lol)+$/i;
+const LAUGH =
+  /^(?:[\s.,。，、!?！？…~～]|ha|he|哈|呵|嘿|嘻|は|ハ|ふ|へ|ㅋ|ㅎ|하|헤|히|х[аие]|wk|ฮ่า|ฮา|5(?=5)|(?<=5)5|lol)+$/i;
 export const isLaugh = (t: string) =>
-  t.trim() !== '' && LAUGH.test(t) && /(?:ha|he|哈|呵|嘿|嘻|は|ハ|ふ|へ|ㅋ|ㅎ|하|헤|히){2}/i.test(t);
+  t.trim() !== '' && LAUGH.test(t) && /(?:ha|he|哈|呵|嘿|嘻|は|ハ|ふ|へ|ㅋ|ㅎ|하|헤|히|х[аие]|wk|ฮ่า|ฮา|5){2}/i.test(t);
 /** Recognisers get stuck on noise and repeat one token; that must never reach the translator. */
 export function looped(t: string): boolean {
   const s = t.replace(/\s+/g, ' ').trim();
   return s.length >= 24 && /(.{1,12}?)\1{7,}/.test(s);
 }
 
-/** Letters of a script none of our languages use (Thai, Arabic, Cyrillic...): the model was guessing at noise. */
+/** Letters of a script none of our languages use (Arabic, Greek, Hebrew...): the model was guessing at noise. */
 export const strange = (t: string) => {
   const all = t.match(/\p{L}/gu)?.length ?? 0,
     ours =
-      t.match(/[\p{Script=Latin}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]/gu)?.length ??
-      0;
+      t.match(
+        /[\p{Script=Latin}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Thai}ー]/gu,
+      )?.length ?? 0;
   return all > 0 && ours < all * 0.7;
 };
 
@@ -54,10 +56,15 @@ const NAMES: Record<Lang, string> = {
   es: 'Spanish',
   it: 'Italian',
   pt: 'Portuguese',
+  ru: 'Russian',
+  id: 'Indonesian',
+  th: 'Thai',
+  vi: 'Vietnamese',
 };
 const CODES: Record<string, Lang> = {
   ...Object.fromEntries(Object.entries(NAMES).map(([c, n]) => [n, c as Lang])),
   Cantonese: 'zh',
+  Malay: 'id', // close enough to be confused, and Indonesian reads it well
 };
 
 /** What we know about the languages one person uses: declared in their profile, plus anything confirmed while they talk. */

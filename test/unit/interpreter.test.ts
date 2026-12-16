@@ -223,3 +223,81 @@ test('people I half understand are captioned but not voiced over', async () => {
   assert.equal(log.lines.get('A:1:0').out, 'en(你好)');
   assert.equal(log.lines.get('A:1:0').state, 'done');
 });
+
+// ---- computers that differ: languages, versions, models ------------------------------------------------------------------------
+const NINE: Lang[] = ['zh', 'en', 'ja', 'ko', 'de', 'fr', 'es', 'it', 'pt'];
+const ALL = [...NINE, 'ru', 'id', 'th', 'vi'] as Lang[];
+const base = C({ writes: ALL, says: [...NINE, 'ru'] }),
+  world = C({ writes: ALL, says: ALL }),
+  old = C(); // 0.2.0 and earlier say nothing about languages
+test('a strong computer without the voice for a language is not asked to speak it', () => {
+  const s = M('s', ['zh'], { caps: base }),
+    l = M('l', ['id'], { caps: none }),
+    w = M('w', ['en'], { caps: { ...world, power: 2 } });
+  assert.deepEqual(assignee(s, l, [s, l, w]), { id: 'w', audio: true });
+  assert.deepEqual(assignee(s, l, [s, l]), { id: 's', audio: false }); // captions rather than nothing
+  assert.deepEqual(assignee(s, M('l', ['id'], { caps: base }), [s]), { id: 'l', audio: false });
+});
+test('earlier versions are not asked for languages they do not know', () => {
+  const s = M('s', ['zh'], { caps: none }),
+    l = M('l', ['ru'], { caps: none }),
+    o = M('o', ['en'], { caps: old }),
+    n = M('n', ['en'], { caps: { ...base, power: 2 } });
+  assert.equal(assignee(s, l, [s, l, o]), undefined);
+  assert.deepEqual(assignee(s, l, [s, l, o, n]), { id: 'n', audio: true });
+  assert.deepEqual(assignee(s, M('e', ['en'], { caps: none }), [s, l, o]), { id: 'o', audio: true });
+});
+test('a room with several languages spreads the work, and every listener is served once', () => {
+  const all = [
+    M('a', ['zh'], { caps: base }),
+    M('b', ['id'], { caps: none }),
+    M('c', ['vi'], { caps: world }),
+    M('d', ['ja'], { caps: old }),
+    M('e', ['th'], { caps: none }),
+  ];
+  for (const s of all) {
+    const served = all.flatMap(m => duties(m.id, s, all).flatMap(d => d.to.map(t => [t, d.lang, d.audio] as const)));
+    assert.deepEqual(
+      served.map(x => x[0]).sort(),
+      all.filter(m => m !== s).map(m => m.id),
+    );
+    for (const [t, lang, audio] of served) {
+      assert.equal(lang, all.find(m => m.id === t)!.hears[0]);
+      assert.equal(audio, true, `${s.id}>${t}`);
+    }
+  }
+});
+test('a helper that leaves in the middle of a sentence is replaced', async () => {
+  const members = [
+    M('l', ['en'], { caps: none }),
+    M('s', ['zh'], { caps: none }),
+    M('h', ['ja']),
+    M('k', ['ko'], { caps: C({ power: 2 }) }),
+  ];
+  const { x, log } = rig('l', members);
+  x.piece('s', P(1, '你好', 'zh'));
+  assert.equal([...log.lines.values()][0].state, 'translating');
+  x.leave('h');
+  const [to, m] = log.sent.at(-1);
+  assert.equal(to, 'k');
+  assert.equal(m.t, 'redo');
+  // the one who is asked does it for that listener only
+  const k = rig(
+    'k',
+    members.filter(m => m.id !== 'h'),
+  );
+  k.x.redo('l', { ...P(1, m.text, m.lang), who: 's' });
+  await sleep(30);
+  assert.deepEqual([k.log.sent[0][0], k.log.sent[0][1].t], ['l', 'tr']);
+  assert.ok(k.log.audio.length);
+  x.remote({ s: 's', u: 1, q: 0, lang: 'en', text: 'hello', src: '你好', sl: 'zh' });
+  assert.equal([...log.lines.values()][0].out, 'hello');
+  x.leave('k');
+  assert.equal([...log.lines.values()][0].state, 'done'); // finished lines are left alone
+});
+test('when nobody is left who can translate, the line says so', () => {
+  const { x, log } = rig('l', [M('l', ['en'], { caps: none }), M('s', ['zh'], { caps: none }), M('h', ['ja'])]);
+  x.piece('s', P(1, '你好', 'zh'));
+  x.update(M('h', ['ja'], { caps: none }));
+  assert.equal([...log.lines.values()][0].state, 'failed');
+});

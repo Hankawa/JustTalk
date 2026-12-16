@@ -1,17 +1,18 @@
 // The local AI engine: owns the native servers and exposes hear / translate / speak. Runs in its own process; no Electron imports.
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { NativeServer, listGpus, reapStale, type Gpu } from './native.ts';
 import { recogniser, settled, Tongues, unprompted, type Hear } from './asr.ts';
 import { FAST, SLOW, Segmenter } from './segmenter.ts';
 import { Translator, type Tone, type Turn } from './mt.ts';
-import { Speaker, blend, validProfile, type VoiceProfile } from './tts.ts';
+import { Speaker, blend, validProfile, type VoiceProfile, WorldSpeaker } from './tts.ts';
 import { ModelStore } from './models.ts';
 import { Lore, askName } from './lore.ts';
 import { RATE, down24to16, prosody, rmsDb } from './audio.ts';
-import { LANGS, speechUnits, type Lang } from '../shared/langs.ts';
+import { LANG, LANGS, speechUnits, type Lang } from '../shared/langs.ts';
 import type { Stage } from '../shared/catalog.ts';
 import type { Caps, EngineStatus, LoreInput, Piece, ProbeResult, SpeakRequest } from '../shared/types.ts';
 const require = createRequire(import.meta.url);
@@ -20,6 +21,7 @@ export interface EngineOpts {
   modelsDir: string;
   logDir: string;
   vadModel: string;
+  store?: ConstructorParameters<typeof ModelStore>[2];
   device?: 'auto' | 'cpu' | number;
   /** resolves sherpa-onnx-node; overridden in packaged builds */ sherpa?: any;
   attach?: Record<'ear' | 'mind' | 'mouth', { port: number; token: string }>;
@@ -64,6 +66,13 @@ export class Engine extends EventEmitter {
   );
   private mt?: Translator;
   private tts?: Speaker;
+  private extra?: NativeServer;
+  private worldTts?: WorldSpeaker;
+  private wantWorld = false;
+  /** Real sentences tell more than a test at some other moment: which voice is falling behind right now. */
+  private slow = { first: false, world: false };
+  private paces = { first: [] as number[], world: [] as number[] };
+  private again: Partial<Record<'first' | 'world', { timer: any; wait: number }>> = {};
   private streams = new Map<string, { who: Tongues; seg: Segmenter; base: { f0: number; db: number; n: number } }>();
   private gpus: Gpu[] = [];
   private gpu?: Gpu;
@@ -73,7 +82,7 @@ export class Engine extends EventEmitter {
   constructor(o: EngineOpts) {
     super();
     this.o = o;
-    this.models = new ModelStore(o.modelsDir, s => this.emit('model', s));
+    this.models = new ModelStore(o.modelsDir, s => this.emit('model', s), o.store);
   }
   status(): EngineStatus {
     const st = (s?: NativeServer) => s?.state ?? 'stopped';
@@ -81,12 +90,14 @@ export class Engine extends EventEmitter {
       hear: st(this.ear),
       translate: st(this.mind),
       speak: st(this.mouth),
+      world: st(this.extra),
       device: this.gpu ? this.gpu.name : 'CPU',
       onGpu: !!this.gpu,
       gpus: this.gpus,
-      errors: [this.ear, this.mind, this.mouth].flatMap(s => (s?.state === 'failed' ? [s.lastError] : [])),
+      errors: [this.ear, this.mind, this.mouth, this.extra].flatMap(s => (s?.state === 'failed' ? [s.lastError] : [])),
+      slow: this.slow.first || this.slow.world,
       probe: this.probeResult,
-      pids: [this.ear, this.mind, this.mouth].flatMap(s => (s?.pid ? [s.pid] : [])),
+      pids: [this.ear, this.mind, this.mouth, this.extra].flatMap(s => (s?.pid ? [s.pid] : [])),
     };
   }
   caps(): Caps {
@@ -94,8 +105,17 @@ export class Engine extends EventEmitter {
     return {
       hear: s.hear === 'ready',
       translate: s.translate === 'ready',
-      speak: s.speak === 'ready' && this.probeResult?.verdict !== 'captions',
-      power: this.gpu && !this.gpu.integrated ? 3 : this.probeResult?.verdict === 'smooth' ? 2 : 1,
+      speak: s.speak === 'ready' && !this.slow.first && (!!this.gpu || this.probeResult?.verdict !== 'captions'),
+      writes: LANGS.map(l => l.code),
+      says: LANGS.filter(l => !l.world || this.canWorld()).map(l => l.code),
+      power:
+        this.slow.first || this.slow.world
+          ? 1
+          : this.gpu && !this.gpu.integrated
+            ? 3
+            : this.probeResult?.verdict === 'smooth'
+              ? 2
+              : 1,
     };
   }
   private changed = () => this.emit('status', this.status());
@@ -264,16 +284,118 @@ export class Engine extends EventEmitter {
         ),
       );
     }
+    jobs.push(this.startWorld());
     const r = await Promise.allSettled(jobs);
     for (const x of r) if (x.status === 'rejected') this.emit('fault', String(x.reason?.message ?? x.reason));
     this.changed();
     return this.status();
   }
+  /** Installed and able to run; it is loaded when a conversation needs it. */
+  private canWorld() {
+    return (
+      !!this.gpu &&
+      this.gpu.totalMB >= 7000 &&
+      this.models.ready(['tts-world']) &&
+      this.mouth?.state === 'ready' &&
+      this.extra?.state !== 'failed' &&
+      !this.slow.world
+    );
+  }
+  /** Three sentences in a row slower than speech: stop dubbing, let captions or somebody else take over, and look again later. */
+  private pace(k: 'first' | 'world', rtf: number) {
+    const l = this.paces[k];
+    l.push(rtf);
+    if (l.length > 3) l.shift();
+    if (l.length === 3 && l.every(x => x > 1.15)) this.fallBehind(k);
+  }
+  private fallBehind(k: 'first' | 'world') {
+    this.paces[k].length = 0;
+    if (!this.gpu) return;
+    const was = this.slow[k],
+      wait = Math.min(600e3, (this.again[k]?.wait ?? 30e3) * 2);
+    this.slow[k] = true;
+    clearTimeout(this.again[k]?.timer);
+    this.again[k] = { wait, timer: setTimeout(() => void this.lookAgain(k), wait) };
+    (this.again[k]!.timer as any).unref?.();
+    if (!was) this.changed();
+  }
+  private async lookAgain(k: 'first' | 'world') {
+    if (!this.slow[k]) return;
+    const t0 = performance.now();
+    let n = 0;
+    try {
+      const o = { text: 'It was great talking with you today, see you tomorrow.', lang: 'en' as Lang };
+      for await (const c of k === 'world' ? this.worldTts!.speak({ ...o, lang: 'id' }) : this.tts!.speak(o))
+        n += c.length;
+    } catch {
+      /* not running: nothing to wait for */
+    }
+    if (n && (performance.now() - t0) / 1000 / (n / RATE) > 0.95) return this.fallBehind(k);
+    this.slow[k] = false;
+    this.again[k] = undefined;
+    this.changed();
+  }
+  /** The extra voice takes 3 GB of graphics memory, so it runs only while somebody here listens in one of its languages. */
+  async setWorld(on: boolean) {
+    if (this.wantWorld === on) return;
+    this.wantWorld = on;
+    if (on) await this.startWorld();
+    else {
+      const x = this.extra;
+      this.extra = this.worldTts = undefined;
+      await x?.stop();
+    }
+    this.changed();
+  }
+  private async startWorld() {
+    if (!this.wantWorld || this.extra || !this.gpu || !this.models.ready(['tts-world'])) return;
+    const g = this.gpu,
+      dir = path.join(this.o.nativeDir, 'audio');
+    const x = (this.extra = new NativeServer(
+      {
+        name: 'extra',
+        exe: path.join(dir, 'audiocpp_server.exe'),
+        cwd: dir,
+        args: port => {
+          const cfg = path.join(this.o.logDir, 'extra.json');
+          fs.writeFileSync(
+            cfg,
+            JSON.stringify({
+              host: '127.0.0.1',
+              port,
+              backend: 'vulkan',
+              device: g.index,
+              threads: 2,
+              lazy_load: false,
+              models: [
+                {
+                  id: 'world',
+                  family: 'voxcpm2',
+                  task: 'clon',
+                  mode: 'streaming',
+                  path: this.models.path('tts-world'),
+                },
+              ],
+            }),
+          );
+          return ['--config', cfg, '--no-ui'];
+        },
+      },
+      this.o.logDir,
+      this.changed,
+    ));
+    this.worldTts = new WorldSpeaker(
+      () => x.base,
+      () => this.tts,
+    );
+    await x.start();
+  }
   async stop() {
     for (const s of this.streams.values()) s.seg.close();
     this.streams.clear();
-    await Promise.all([this.ear, this.mind, this.mouth].map(s => s?.stop()));
-    this.ear = this.mind = this.mouth = undefined;
+    await Promise.all([this.ear, this.mind, this.mouth, this.extra].map(s => s?.stop()));
+    this.ear = this.mind = this.mouth = this.extra = undefined;
+    this.worldTts = undefined;
     this.mt = undefined;
     this.tts = undefined;
   }
@@ -420,17 +542,23 @@ export class Engine extends EventEmitter {
     const k = Math.min(1, Math.max(0, ((r.spkSec ?? 0) - 0.6) / 1.6) * (0.2 + (r.mood ?? 0) * 0.8)),
       spk = r.voice && r.spk ? blend(r.voice.spk, r.spk, k) : (r.voice?.spk ?? r.spk);
     try {
-      for await (const c of this.tts.speak({
+      const far = !!LANG[r.lang].world,
+        voice = far ? this.worldTts! : this.tts;
+      if (far && this.extra?.state !== 'ready') throw new Error('voice-unavailable');
+      // the extra voice keeps the enrolled character: its reference is made once per person, not per sentence
+      for await (const c of voice.speak({
         text: this.lore.say(r.text, r.lang),
         lang: r.lang,
-        spk,
+        spk: far ? (r.voice?.spk ?? undefined) : spk,
         signal: ac.signal,
       })) {
         if (!first) first = performance.now() - t0;
         n += c.length;
         onAudio(c);
       }
-      return { firstMs: Math.round(first), totalMs: Math.round(performance.now() - t0), seconds: n / RATE };
+      const total = performance.now() - t0;
+      if (n / RATE > 0.8 && r.id !== 'probe') this.pace(far ? 'world' : 'first', total / 1000 / (n / RATE));
+      return { firstMs: Math.round(first), totalMs: Math.round(total), seconds: n / RATE };
     } finally {
       this.aborts.delete(r.id);
     }
@@ -518,6 +646,8 @@ export class Engine extends EventEmitter {
             ? 'smooth'
             : 'ok';
     this.probeResult = r;
+    if (r.verdict === 'captions' && s.speak === 'ready') this.fallBehind('first');
+    else if (r.voiceRtf) this.slow.first = false;
     this.changed();
     return r;
   }

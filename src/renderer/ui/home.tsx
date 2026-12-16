@@ -1,0 +1,144 @@
+// The first screen: who is here, and the four things one can do about it.
+import { app } from '../app.ts';
+import { LANG } from '../../shared/langs.ts';
+import { CopyBtn, I, IconBtn, useApp, useT } from './common.tsx';
+import { Face, Faces, GroupPic, hue } from './face.tsx';
+import { byPresence, dotOf, statusOf, type Ask } from './sidebar.tsx';
+
+export const FriendCode = () => {
+  const s = useApp(),
+    t = useT();
+  return (
+    <div className="mycode">
+      <span className="txt">
+        <b>{t('f.mycode')}</b>
+        <small>{t('f.mycode.d')}</small>
+      </span>
+      <code>
+        {s.me.code.slice(0, 12)}…{s.me.code.slice(-6)}
+      </code>
+      <CopyBtn text={s.me.code} label={t('copy')} />
+    </div>
+  );
+};
+
+export function Home({ ask }: { ask: Ask }) {
+  const s = useApp(),
+    t = useT(),
+    friends = s.friends.filter(f => f.state === 'friend').sort(byPresence),
+    here = friends.filter(f => app.online(f.pk)),
+    away = friends.filter(f => !app.online(f.pk)),
+    live = s.groups.filter(g => g.secret !== s.call?.secret && app.inVoice(g.secret).length);
+  const actions: [string, string, number, () => void][] = [
+    ['newroom', 'wave', 38, () => void app.newRoom(t('roomname', { a: s.me.name }))],
+    ['joinroom', 'door', 170, () => ask('join')],
+    ['addfriend', 'userplus', 270, () => ask('friend')],
+    ['newgroup', 'people', 225, () => ask('group')],
+  ];
+  return (
+    <section className="page home">
+      <div className="tiles">
+        {actions.map(([k, icon, h, go]) => (
+          <button key={k} className="tile" style={hue(h)} onClick={go}>
+            <span>
+              <I n={icon} s={24} />
+            </span>
+            <b>{t(k)}</b>
+          </button>
+        ))}
+      </div>
+      {!!live.length && (
+        <>
+          <h2>{t('home.live')}</h2>
+          <div className="cards wide">
+            {live.map(g => (
+              <div key={g.secret} className="card live">
+                <GroupPic g={g} size={52} />
+                <span className="txt">
+                  <b>{g.name}</b>
+                  <Faces pks={app.inVoice(g.secret)} size={26} max={6} />
+                </span>
+                <button className="btn main" onClick={() => void app.join(g.secret, g.name, 'group')}>
+                  {t('join')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {!!here.length && (
+        <>
+          <h2>{t('home.online')}</h2>
+          <div className="cards">
+            {here.map(f => (
+              <div key={f.pk} className="card person" style={hue(f.hue)}>
+                <button onClick={() => app.go({ k: 'dm', pk: f.pk })}>
+                  <Face p={f} size={76} dot={dotOf(f)} />
+                  <b>{app.nameOf(f.pk)}</b>
+                  <small>{f.hears[0] && LANG[f.hears[0]].native}</small>
+                </button>
+                <span className="acts">
+                  <IconBtn n="chat" label={t('message')} onClick={() => app.go({ k: 'dm', pk: f.pk })} />
+                  <IconBtn
+                    n="phone"
+                    label={t('call')}
+                    kind="solid"
+                    disabled={!!s.call || f.dnd}
+                    onClick={() => void app.callFriend(f.pk)}
+                  />
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {!!away.length && (
+        <>
+          <h2>{t('home.offline')}</h2>
+          <div className="cards small">
+            {away.map(f => (
+              <button key={f.pk} className="card row" onClick={() => app.go({ k: 'dm', pk: f.pk })}>
+                <Face p={f} size={40} />
+                <span className="txt">
+                  <b>{app.nameOf(f.pk)}</b>
+                  <small>{statusOf(f, t)}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {!friends.length && <First ask={ask} />}
+      <FriendCode />
+    </section>
+  );
+}
+
+/** Nobody here yet: the two ways to change that, with three characters keeping the place warm. */
+function First({ ask }: { ask: Ask }) {
+  const t = useT();
+  return (
+    <div className="nobody">
+      <span className="crowd" aria-hidden="true">
+        {[
+          ['a3f00c', 300, 62],
+          ['1b7e42', 38, 84],
+          ['9c21d7', 190, 62],
+        ].map(([pk, h, size]) => (
+          <Face key={pk} p={{ pk: '000000' + pk, name: '', hue: h as number }} size={size as number} />
+        ))}
+      </span>
+      <h1>{t('home.first')}</h1>
+      <ol>
+        <li>{t('home.first1')}</li>
+        <li>{t('home.first2')}</li>
+      </ol>
+      <span className="acts">
+        <button className="btn main" onClick={() => ask('friend')}>
+          <I n="userplus" s={18} />
+          {t('addfriend')}
+        </button>
+      </span>
+    </div>
+  );
+}

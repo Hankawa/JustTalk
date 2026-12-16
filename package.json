@@ -1,7 +1,7 @@
 {
   "name": "justtalk",
   "productName": "JustTalk",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Voice chat where everyone speaks their own language and hears everyone else in theirs.",
   "license": "MIT",
   "private": true,
@@ -20,7 +20,8 @@
     "demo": "node scripts/demo.mjs"
   },
   "dependencies": {
-    "sherpa-onnx-node": "^2.0.4"
+    "sherpa-onnx-node": "^2.0.4",
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "@noble/hashes": "^2.5.0",
@@ -30,7 +31,6 @@
     "@types/ws": "^8.18.2",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
-    "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",
     "node-turn": "^0.0.6",
     "nostr-tools": "^2.26.1",
@@ -41,5 +41,11 @@
     "typescript": "^7.0.2",
     "ws": "^8.23.2"
   },
-  "author": "JustTalk"
+  "author": "JustTalk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hankawa/JustTalk.git"
+  },
+  "homepage": "https://github.com/Hankawa/JustTalk",
+  "bugs": "https://github.com/Hankawa/JustTalk/issues"
 }

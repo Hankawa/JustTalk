@@ -117,3 +117,99 @@ export class Speaker {
     return f;
   }
 }
+
+/** 48 kHz -> 24 kHz, safe for any chunk size. */
+export class Halve {
+  private static K = (() => {
+    const n = 15,
+      k = Float32Array.from({ length: 2 * n + 1 }, (_, i) => {
+        const x = (i - n) * 0.47 * Math.PI;
+        return (x ? Math.sin(x) / x : 1) * (0.5 + 0.5 * Math.cos((Math.PI * (i - n)) / (n + 1)));
+      }),
+      s = k.reduce((a, b) => a + b, 0);
+    return k.map(v => v / s);
+  })();
+  private h = new Float32Array(30);
+  private skip = 0;
+  push(x: Int16Array): Int16Array {
+    const K = Halve.K,
+      b = new Float32Array(this.h.length + x.length);
+    b.set(this.h);
+    b.set(Float32Array.from(x), this.h.length);
+    const out: number[] = [];
+    let i = this.skip;
+    for (; i + K.length <= b.length; i += 2) {
+      let s = 0;
+      for (let j = 0; j < K.length; j++) s += b[i + j] * K[j];
+      out.push(Math.max(-32768, Math.min(32767, Math.round(s))));
+    }
+    const keep = Math.max(0, b.length - K.length + 1);
+    this.h = b.slice(keep);
+    this.skip = i - keep;
+    return Int16Array.from(out);
+  }
+}
+/** The second voice model (VoxCPM2). It needs a short recording of the voice instead of a voice profile, so one is made once from the profile with the
+ *  first model: people do not have to record anything again, and nobody's real recording is ever passed on. */
+export class WorldSpeaker {
+  private refs = new Map<string, Promise<string>>();
+  private base: () => string;
+  private first: () => Speaker | undefined;
+  constructor(base: () => string, first: () => Speaker | undefined) {
+    this.base = base;
+    this.first = first;
+  }
+  private reference(spk: string | undefined): Promise<string> {
+    const k = spk ?? '',
+      hit = this.refs.get(k);
+    if (hit) return hit;
+    const p = (async () => {
+      const t = this.first();
+      if (!t) throw new Error('voice-unavailable');
+      return wav16(await t.speakAll({ text: LANG.en.sample, lang: 'en', spk }), RATE).toString('base64');
+    })();
+    this.refs.set(k, p);
+    p.catch(() => this.refs.delete(k));
+    if (this.refs.size > 12) this.refs.delete(this.refs.keys().next().value!);
+    return p;
+  }
+  async prepare(spk?: string) {
+    await this.reference(spk);
+  }
+  async *speak(o: SpeakOpts): AsyncGenerator<Int16Array> {
+    const data = await this.reference(o.spk),
+      sec = 2 + speechUnits(o.text) * 0.42; // far beyond any natural reading: a derailed generation ends here
+    const r = await request(this.base() + '/v1/audio/speech', {
+      body: JSON.stringify({
+        model: 'world',
+        input: o.text,
+        language: o.lang,
+        voice_ref: { type: 'base64', data },
+        response_format: 'pcm',
+        stream_format: 'audio',
+        seed: o.seed ?? 7,
+        options: {
+          retry_badcase: 'false',
+          num_inference_steps: '4', // 6 steps are no clearer and fall behind while a game shares the graphics card
+          stream_frames_per_event: '8',
+          stream_left_context: '3',
+        },
+      }),
+      signal: o.signal,
+      timeoutMs: 60000,
+    });
+    if (!r.ok) throw new Error('voice: ' + (await r.text()).slice(0, 200));
+    const half = new Halve();
+    let rest = Buffer.alloc(0),
+      left = Math.round(sec * RATE);
+    for await (const c of r.body) {
+      const b = rest.length ? Buffer.concat([rest, c as Buffer]) : (c as Buffer),
+        n = b.length & ~1;
+      rest = Buffer.from(b.subarray(n));
+      if (!n) continue;
+      const y = half.push(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + n)));
+      if (y.length) yield y;
+      if ((left -= y.length) < 0) break;
+    }
+  }
+}

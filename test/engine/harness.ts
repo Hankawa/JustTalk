@@ -33,6 +33,10 @@ const SET: Record<string, string> = {
   es: 'es_419',
   it: 'it_it',
   pt: 'pt_br',
+  ru: 'ru_ru',
+  id: 'id_id',
+  th: 'th_th',
+  vi: 'vi_vn',
 };
 export const fleurs = (l: Lang) =>
   fs

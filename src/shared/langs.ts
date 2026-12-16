@@ -1,5 +1,5 @@
 // Languages JustTalk can hear, translate and speak. Every entry is covered by all three model stages.
-export type Lang = 'zh' | 'en' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'it' | 'pt';
+export type Lang = 'zh' | 'en' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'it' | 'pt' | 'ru' | 'id' | 'th' | 'vi';
 export interface LangInfo {
   code: Lang;
   native: string;
@@ -9,6 +9,8 @@ export interface LangInfo {
   /** verb-final: translate whole sentences rather than clauses */ verbFinal: boolean;
   sample: string;
   enrol: string;
+  /** spoken by the second voice model; the first one does not know this language */
+  world?: true;
 }
 export const LANGS: LangInfo[] = [
   {
@@ -111,14 +113,65 @@ export const LANGS: LangInfo[] = [
     enrol:
       'Olá a todos, esta é a minha voz de sempre. Hoje o dia está bonito, acabei de tomar um café e estou de muito bom humor. O que vocês têm feito ultimamente? Se tiverem tempo, vamos conversar!',
   },
+  {
+    code: 'ru',
+    native: 'Русский',
+    zh: '俄语',
+    tts: 'Russian',
+    cjk: false,
+    verbFinal: false,
+    sample:
+      'Привет, приятно познакомиться. Давай сегодня просто спокойно поболтаем. Как у тебя дела в последнее время?',
+    enrol:
+      'Всем привет, вот так я обычно говорю. Сегодня хорошая погода, утро началось с чашки кофе, и настроение отличное. Чем вы занимаетесь в последнее время? Если есть время, давайте поговорим!',
+  },
+  {
+    code: 'id',
+    native: 'Indonesia',
+    zh: '印尼语',
+    tts: 'Indonesian',
+    cjk: false,
+    verbFinal: false,
+    sample:
+      'Hai, senang berkenalan denganmu. Hari ini kita ngobrol santai saja, ya. Bagaimana kabarmu akhir-akhir ini?',
+    enrol:
+      'Halo semuanya, beginilah suara saya sehari-hari. Hari ini cuacanya cerah, saya baru saja minum secangkir kopi, jadi suasana hati saya sedang bagus. Kalian sedang sibuk apa akhir-akhir ini? Kalau ada waktu, ayo kita ngobrol!',
+    world: true,
+  },
+  {
+    code: 'th',
+    native: 'ไทย',
+    zh: '泰语',
+    tts: 'Thai',
+    cjk: false,
+    verbFinal: false,
+    sample: 'สวัสดี ยินดีที่ได้รู้จักนะ วันนี้มาคุยกันสบาย ๆ ดีกว่า ช่วงนี้เป็นยังไงบ้าง',
+    enrol:
+      'สวัสดีทุกคน นี่คือเสียงพูดปกติของฉัน วันนี้อากาศดี เพิ่งดื่มกาแฟไปหนึ่งแก้ว เลยอารมณ์ดีเป็นพิเศษ ช่วงนี้ทุกคนทำอะไรกันอยู่บ้าง ถ้ามีเวลาว่าง เรามาคุยกันเถอะ',
+    world: true,
+  },
+  {
+    code: 'vi',
+    native: 'Tiếng Việt',
+    zh: '越南语',
+    tts: 'Vietnamese',
+    cjk: false,
+    verbFinal: false,
+    sample: 'Chào bạn, rất vui được làm quen. Hôm nay mình cứ nói chuyện thoải mái nhé. Dạo này bạn thế nào?',
+    enrol:
+      'Chào mọi người, đây là giọng nói hằng ngày của mình. Hôm nay trời đẹp, mình vừa uống xong một ly cà phê nên tâm trạng rất tốt. Dạo này mọi người đang bận gì thế? Nếu có thời gian thì cùng trò chuyện nhé!',
+    world: true,
+  },
 ];
 export const LANG: Record<Lang, LangInfo> = Object.fromEntries(LANGS.map(l => [l.code, l])) as Record<Lang, LangInfo>;
 export const isLang = (x: unknown): x is Lang => typeof x === 'string' && x in LANG;
-/** Script-based language guess. Unambiguous for kana / hangul; Han-only text is reported as Chinese. */
+/** Script-based language guess. Unambiguous for kana, hangul, Thai and Cyrillic; Han-only text is reported as Chinese. */
 export function scriptLang(text: string): Lang | undefined {
   if (/[぀-ヿ]/.test(text)) return 'ja';
   if (/[가-힯]/.test(text)) return 'ko';
   if (/[㐀-鿿]/.test(text)) return 'zh';
+  if (/[\u0e00-\u0e7f]/.test(text)) return 'th';
+  if (/[\u0400-\u04ff]/.test(text)) return 'ru';
   return undefined;
 }
 /** Rough length in "spoken units" (characters for CJK, ~words*2.4 otherwise): drives duration limits. */
@@ -126,7 +179,9 @@ export function speechUnits(text: string): number {
   const cjk = (text.match(/[぀-ヿ㐀-鿿가-힯]/g) || []).length;
   const rest = text.replace(/[぀-ヿ㐀-鿿가-힯]/g, ' '),
     digits = (rest.match(/\p{N}/gu) || []).length;
-  let n = cjk + digits * 1.7; // digits are read out one by one
-  for (const w of rest.match(/\p{L}+/gu) || []) n += Math.max(w.length < 3 ? 1.6 : 2.4, w.length * 0.42);
+  const thai = (rest.match(/[\u0e00-\u0e7f]/g) || []).length; // written without spaces: about three signs per syllable
+  let n = cjk + digits * 1.7 + thai * 0.32; // digits are read out one by one
+  for (const w of rest.replace(/[\u0e00-\u0e7f]+/g, ' ').match(/\p{L}+/gu) || [])
+    n += Math.max(w.length < 3 ? 1.6 : 2.4, w.length * 0.42);
   return n;
 }

@@ -49,7 +49,9 @@ export function units(s, lang) {
       .replace(/[妳]/g, '你');
   if (lang === 'ja') s = s.replace(/(えーと|えっと|ええと|あのー|えー|あー|うーん|うん|んー|まあ|まぁ)/g, '');
   s = s.replace(/'/g, '').replace(/[\p{P}\p{S}]/gu, ' ');
-  return s.match(/[a-z0-9À-ɏ]+|[぀-ヿ㐀-鿿가-힯]/g) ?? [];
+  return (
+    s.match(/[a-z0-9\u00c0-\u024f\u1ea0-\u1ef9\u0400-\u04ff\u0300-\u036f]+|[\u0e00-\u0e7f]|[぀-ヿ㐀-鿿가-힯]/g) ?? []
+  );
 }
 export function edit(a, b) {
   let p = Array.from({ length: b.length + 1 }, (_, i) => i);

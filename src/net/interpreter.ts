@@ -1,5 +1,5 @@
 // The heart of a room: turns recognised pieces into what each listener hears and reads. Pure logic; audio, network and AI are injected.
-import { duties, needs, type Member } from './plan.ts';
+import { assignee, canSpeak, duties, needs, type Member } from './plan.ts';
 import { LANG, speechUnits, type Lang } from '../shared/langs.ts';
 import { DROP_BACKLOG_SEC } from '../shared/playout.ts';
 import type { SpeakRequest, VoiceProfile } from '../shared/types.ts';
@@ -71,6 +71,8 @@ export class Interpreter {
   private history: { who: string; text: string; uid: number; at: number }[] = [];
   private queues = new Map<string, { jobs: Job[]; busy: boolean; current?: string }>();
   private n = 0;
+  /** sentences somebody else translates for me, until they arrive */
+  private owed = new Map<string, { by: string; p: WirePiece; at: number; tries: number; timer: any }>();
   private done = new Map<string, number>();
   callVoices = new Map<string, VoiceProfile>();
   constructor(me: string, ai: Ai, io: Io) {
@@ -165,13 +167,79 @@ export class Interpreter {
       l.outLang = this.self.hears[0];
     }
     this.show(l);
+    if (mine) this.expect(l, s, p, new Set(), 0);
     this.work(s, p, 0);
     this.history.push({ who, text: p.text, uid: p.uid, at: Date.now() });
     if (this.history.length > 12) this.history.shift();
   }
-  private work(s: Member, p: WirePiece, n: number) {
-    const who = s.id;
-    for (const d of duties(this.me, s, this.all())) {
+  /** Somebody else does it for me: remember whom I am waiting for, and turn to the next one if nothing comes. */
+  private expect(l: Line, s: Member, p: WirePiece, without: Set<string>, tries: number) {
+    const all = this.all().map(m =>
+        without.has(m.id) && m.id !== this.me
+          ? { ...m, caps: { hear: m.caps.hear, translate: false, speak: false, power: 0 } }
+          : m,
+      ),
+      a = assignee(
+        all.find(m => m.id === s.id)!,
+        this.self,
+        all,
+      );
+    clearTimeout(this.owed.get(l.key)?.timer);
+    this.owed.delete(l.key);
+    if (!a || tries > 2) {
+      l.state = 'failed';
+      return this.show(l);
+    }
+    if (a.id === this.me) {
+      if (tries) this.work(s, p, l.fixed ?? 0, this.me);
+      return;
+    }
+    if (tries)
+      this.io.send(a.id, {
+        t: 'redo',
+        s: s.id,
+        u: p.uid,
+        q: p.seq,
+        text: p.text,
+        lang: p.lang,
+        sec: p.sec,
+        mood: p.mood,
+      });
+    const timer = setTimeout(() => this.expect(l, s, p, new Set([...without, a.id]), tries + 1), 9000);
+    (timer as any).unref?.();
+    this.owed.set(l.key, { by: a.id, p, at: Date.now(), tries, timer });
+  }
+  /** Whoever was translating for me left or can no longer do it. */
+  private reassign(by: string) {
+    for (const [k, o] of this.owed)
+      if (o.by === by) {
+        const l = this.lines.get(k),
+          s = l && this.members.get(l.who);
+        if (l && s) this.expect(l, s, o.p, new Set([by]), o.tries + 1);
+        else {
+          clearTimeout(o.timer);
+          this.owed.delete(k);
+        }
+      }
+  }
+  /** A listener asks me to take over a sentence somebody else did not finish. */
+  redo(from: string, p: WirePiece & { who: string }) {
+    const s = this.members.get(p.who);
+    if (s && this.members.get(from)?.hears.length) this.work(s, p, 0, from);
+  }
+  /** Capabilities changed in the middle of a call. */
+  update(m: Member) {
+    const old = this.members.get(m.id);
+    this.members.set(m.id, m);
+    if (old?.caps.translate && !m.caps.translate) this.reassign(m.id);
+  }
+  private work(s: Member, p: WirePiece, n: number, only?: string) {
+    const who = s.id,
+      one = only ? this.members.get(only) : undefined,
+      todo = one
+        ? [{ lang: one.hears[0], to: [one.id], audio: canSpeak(this.self, one.hears[0]) }]
+        : duties(this.me, s, this.all());
+    for (const d of todo) {
       const to = d.to.filter(id => needs(p.lang, this.members.get(id)!));
       if (!to.length) continue;
       const text = this.ai.translate(p.text, d.lang, this.opts(who, p.uid, p.text));
@@ -297,10 +365,7 @@ export class Interpreter {
         for (const o of others) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
       });
     } catch {
-      if (me && l.state === 'speaking' && !first) {
-        l.state = 'failed';
-        this.show(l);
-      }
+      // the caption is there; only its voice is missing
     }
     if (playMe) this.io.play(s.id, clip, null);
     for (const o of others) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, null);
@@ -322,6 +387,8 @@ export class Interpreter {
     audio?: number;
   }) {
     const l = this.line(m.s, m.u, m.q);
+    clearTimeout(this.owed.get(l.key)?.timer);
+    this.owed.delete(l.key);
     l.live = false;
     l.text ||= m.src;
     l.lang ??= m.sl;
@@ -338,6 +405,9 @@ export class Interpreter {
   }
   leave(who: string) {
     this.dropLive(who);
+    const gone = this.members.get(who);
+    this.members.delete(who);
+    if (gone && who !== this.me) this.reassign(who);
     for (const [k, q] of this.queues)
       if (k.startsWith(who + '>')) {
         q.jobs.length = 0;
@@ -354,6 +424,8 @@ export class Interpreter {
     this.done.delete(who);
   }
   stop() {
+    for (const o of this.owed.values()) clearTimeout(o.timer);
+    this.owed.clear();
     for (const id of [...this.members.keys()]) this.leave(id);
   }
 }

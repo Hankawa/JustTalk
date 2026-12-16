@@ -1,0 +1,523 @@
+import { useState, type ReactNode } from 'react';
+import { app, type Settings } from '../app.ts';
+import { jt } from '../engine-client.ts';
+import { UI_LANGS, type UiLang } from '../i18n.ts';
+import { LANGS, type Lang } from '../../shared/langs.ts';
+import { notesFor } from '../../shared/update.ts';
+import { filesFor, type Stage } from '../../shared/catalog.ts';
+import { Dialog, GB, I, Range, Seg, Spin, Switch, useApp, useT } from './common.tsx';
+import { LangChips, ProfileEditor } from './profile.tsx';
+import { Devices, VoiceLab } from './audio.tsx';
+import { bytesOf, canWorld, Download, needsWorld, progress, usePack } from './models.tsx';
+
+export const UiLangSelect = () => {
+  const { set } = useApp();
+  return (
+    <select
+      className="uilang"
+      aria-label="Language"
+      value={set.ui}
+      onChange={e => app.setSetting({ ui: e.target.value as UiLang })}
+    >
+      {UI_LANGS.map(([c, n]) => (
+        <option key={c} value={c}>
+          {n}
+        </option>
+      ))}
+    </select>
+  );
+};
+/** One language to hear everybody in, and those that need no translation. */
+export function LangPick() {
+  const s = useApp(),
+    t = useT(),
+    { me } = s,
+    first = me.hears[0],
+    pack = usePack(),
+    far = needsWorld(s) && app.stageReady('speak') && !app.stageReady('world') && !progress(s);
+  const choose = (l: Lang) => app.setProfile({ hears: [l, ...me.hears.slice(1).filter(x => x !== l)] });
+  return (
+    <div className="stack">
+      <div className="chips big" role="radiogroup" aria-label={t('lang.hear')}>
+        {LANGS.map(l => (
+          <button
+            type="button"
+            key={l.code}
+            role="radio"
+            aria-checked={first === l.code}
+            lang={l.code}
+            className={'chip ' + (first === l.code ? 'on' : '')}
+            onClick={() => choose(l.code)}
+          >
+            {l.native}
+          </button>
+        ))}
+      </div>
+      {far && (
+        <div className="note">
+          <p>{t(canWorld(s) ? 'lang.world' : 'lang.world.no', { a: GB(bytesOf(['world'])) })}</p>
+          {canWorld(s) && (
+            <button type="button" className="btn soft" onClick={() => void pack.get(['world'])}>
+              <I n="down" s={17} />
+              {t('download')}
+            </button>
+          )}
+          {pack.err && <p className="warn">{pack.err}</p>}
+        </div>
+      )}
+      <div className="field">
+        <span>{t('lang.also')}</span>
+        <LangChips
+          on={me.hears.slice(1)}
+          not={first}
+          set={l => app.setProfile({ hears: [first, ...l.filter(x => x !== first)] })}
+        />
+        <small>{t('lang.also.d')}</small>
+      </div>
+    </div>
+  );
+}
+
+const TABS = [
+  ['me', 'user'],
+  ['lang', 'globe'],
+  ['voice', 'wave'],
+  ['audio', 'headset'],
+  ['general', 'gear'],
+  ['ai', 'chip'],
+  ['net', 'link'],
+  ['priv', 'lock'],
+  ['about', 'info'],
+] as const;
+type Tab = (typeof TABS)[number][0];
+export function SettingsView({ tab: first, close }: { tab: string; close: () => void }) {
+  const s = useApp(),
+    t = useT(),
+    [tab, setTab] = useState<Tab>(first as Tab),
+    x = s.set,
+    put = (p: Partial<Settings>) => app.setSetting(p);
+  const tabs: Record<Tab, () => ReactNode> = {
+    me: () => <ProfileEditor />,
+    lang: () => (
+      <>
+        <h3>{t('lang.hear')}</h3>
+        <p className="sub">{t('lang.hear.d')}</p>
+        <LangPick />
+        <hr />
+        <Seg
+          label={t('tone')}
+          v={x.tone}
+          set={v => put({ tone: v })}
+          o={[
+            ['auto', t('auto')],
+            ['casual', t('tone.casual')],
+            ['polite', t('tone.polite')],
+          ]}
+        />
+        <div className="row">
+          <b>{t('uilang')}</b>
+          <UiLangSelect />
+        </div>
+      </>
+    ),
+    voice: () => (
+      <>
+        <p className="sub">{t('voice.d')}</p>
+        <VoiceLab />
+        <h3>{t('voice.who')}</h3>
+        <div className="packs" role="radiogroup" aria-label={t('voice.who')}>
+          {(['all', 'self', 'none'] as const).map(k => (
+            <button
+              key={k}
+              role="radio"
+              aria-checked={x.voiceShare === k}
+              className={x.voiceShare === k ? 'on' : ''}
+              onClick={() => put({ voiceShare: k })}
+            >
+              <b>{t('voice.' + k)}</b>
+              <span>{t(`voice.${k}.d`)}</span>
+            </button>
+          ))}
+        </div>
+        <Switch label={t('voice.call')} hint={t('voice.call.d')} on={x.callVoice} set={v => put({ callVoice: v })} />
+      </>
+    ),
+    audio: () => (
+      <>
+        <Devices meter={!s.call} />
+        <hr />
+        <Range label={t('mic.gain')} v={x.micGain} max={2} set={v => put({ micGain: v })} />
+        <Range label={t('volume.out')} v={x.volume} max={1.5} set={v => put({ volume: v })} />
+        <Range label={t('bed')} hint={t('bed.d')} v={x.bed} max={0.6} set={v => put({ bed: v })} />
+        <hr />
+        <Switch label={t('spatial')} hint={t('spatial.d')} on={x.spatial} set={v => put({ spatial: v })} />
+        <Switch label={t('echo')} on={x.echo} set={v => put({ echo: v })} />
+        <Switch label={t('noise')} on={x.noise} set={v => put({ noise: v })} />
+        <Switch label={t('ptt')} hint={t('ptt.d')} on={x.ptt} set={v => put({ ptt: v })} />
+      </>
+    ),
+    general: () => (
+      <>
+        <Seg
+          label={t('theme')}
+          v={x.theme}
+          set={v => put({ theme: v })}
+          o={[
+            ['system', t('auto')],
+            ['light', t('theme.light')],
+            ['dark', t('theme.dark')],
+          ]}
+        />
+        <hr />
+        <Switch label={t('notify')} hint={t('notify.d')} on={x.notify} set={v => put({ notify: v })} />
+        <Switch label={t('sounds')} hint={t('sounds.d')} on={x.sounds} set={v => put({ sounds: v })} />
+        <Switch label={t('dnd')} hint={t('dnd.d')} on={s.me.dnd} set={v => app.setProfile({ dnd: v })} />
+        <Switch label={t('tray')} hint={t('tray.d')} on={x.tray} set={v => put({ tray: v })} />
+      </>
+    ),
+    ai: () => <Engine />,
+    net: () => <Network />,
+    priv: () => (
+      <>
+        <dl className="priv">
+          {(['local', 'peers', 'ext'] as const).map(k => (
+            <div key={k}>
+              <dt>{t('priv.' + k)}</dt>
+              <dd>{t(`priv.${k}.d`)}</dd>
+            </div>
+          ))}
+        </dl>
+        <Switch label={t('priv.replay')} hint={t('priv.replay.d')} on={x.replay} set={v => put({ replay: v })} />
+        <button className="btn soft" onClick={() => jt.showFolder('data')}>
+          {t('priv.folder')}
+        </button>
+      </>
+    ),
+    about: () => <About />,
+  };
+  const fresh = ['available', 'ready'].includes(s.update.state);
+  return (
+    <Dialog title={t('settings')} onClose={close} kind="big">
+      <div className="settings">
+        <nav>
+          {TABS.map(([k, icon]) => (
+            <button key={k} className={k === tab ? 'on' : ''} aria-current={k === tab} onClick={() => setTab(k)}>
+              <I n={icon} s={18} />
+              <span>{t('set.' + k)}</span>
+              {k === 'about' && fresh && <i className="pip" />}
+            </button>
+          ))}
+        </nav>
+        <div className="pane stack" key={tab}>
+          <h2>{t('set.' + tab)}</h2>
+          {tabs[tab]()}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function Engine() {
+  const s = useApp(),
+    t = useT(),
+    x = s.set,
+    e = s.engine,
+    p = e?.probe,
+    pack = usePack(),
+    [imp, setImp] = useState(''),
+    all: Stage[] = [
+      'hear',
+      'translate',
+      'speak',
+      ...(needsWorld(s) || app.stageReady('world') ? (['world'] as const) : []),
+    ];
+  const st = (g: Stage) => {
+    if (!app.stageReady(g)) return 'missing';
+    const v = e?.[g];
+    if (v === 'ready' || v === 'failed') return v;
+    return g === 'world' || s.asleep ? 'idle' : 'starting';
+  };
+  const missing = (['hear', 'translate', 'speak'] as Stage[]).filter(g => st(g) === 'missing'),
+    late = p
+      ? (((p.asrMs + p.mtMs + p.voiceFirstMs) * (e?.onGpu ? 0.5 : 1)) / 1000 + (e?.onGpu ? 0.42 : 0.52)).toFixed(1)
+      : '';
+  return (
+    <>
+      {s.busy ? (
+        <p className="busy">
+          <Spin />
+          {t(s.busy === 'probe' ? 'ai.testing' : 'ai.starting')}
+        </p>
+      ) : (
+        <p className={'verdict ' + (missing.length ? 'none' : (p?.verdict ?? 'none'))}>
+          {t(missing.length ? 'ai.missing' : 'verdict.' + (p?.verdict ?? 'none'), { a: late })}
+        </p>
+      )}
+      <Download />
+      {pack.err && <p className="warn">{pack.err}</p>}
+      <ul className="stages">
+        {all.map(g => (
+          <li key={g}>
+            <span className="txt">
+              <b>{t('st.' + g)}</b>
+              <small>
+                {filesFor([g], app.lite)
+                  .filter(m => !/-(audio|codec)$/.test(m.id))
+                  .map(m => (
+                    <a
+                      key={m.id}
+                      href="#"
+                      title={m.license}
+                      onClick={v => {
+                        v.preventDefault();
+                        jt.openExternal('https://' + m.source);
+                      }}
+                    >
+                      {m.title}
+                    </a>
+                  ))}
+                {' · '}
+                {GB(bytesOf([g]))}
+              </small>
+            </span>
+            <em className={st(g)}>{t('ai.' + st(g))}</em>
+            {st(g) !== 'missing' && !s.call && (
+              <button className="btn text" onClick={() => void app.removeStage(g)}>
+                {t('delete')}
+              </button>
+            )}
+            {g === 'world' && st(g) === 'missing' && canWorld(s) && !progress(s) && (
+              <button className="btn soft" onClick={() => void pack.get(['world'])}>
+                {t('download')}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!!e?.errors.length && <p className="warn">{e.errors[0]}</p>}
+      <div className="acts">
+        {!!missing.length && !progress(s) && (
+          <>
+            <button className="btn main" onClick={() => void pack.go('full')}>
+              {t('pack.full')} ({GB(bytesOf(missing))})
+            </button>
+            {missing.length > 1 && (
+              <button className="btn soft" onClick={() => void pack.go('captions')}>
+                {t('pack.captions')}
+              </button>
+            )}
+          </>
+        )}
+        {!missing.length && (
+          <button className="btn soft" disabled={!!s.busy || !!s.call} onClick={() => void app.probe()}>
+            {t('ai.test')}
+          </button>
+        )}
+        <button
+          className="btn soft"
+          onClick={() => void app.importModels().then(r => r.of && setImp(t('ai.imported', { a: r.n, b: r.of })))}
+        >
+          {t('ai.import')}
+        </button>
+      </div>
+      {imp && <p className="sub">{imp}</p>}
+      <Seg
+        label={t('give')}
+        v={x.giveModels}
+        set={v => app.setSetting({ giveModels: v })}
+        o={[
+          ['ask', t('give.askme')],
+          ['yes', t('give.yes')],
+          ['no', t('give.no')],
+        ]}
+      />
+      <p className="sub">{t('give.d')}</p>
+      <label className="field">
+        <span>{t('ai.device')}</span>
+        <select value={x.device} disabled={!!s.call} onChange={v => app.setSetting({ device: v.target.value })}>
+          <option value="auto">{t('auto')}</option>
+          {e?.gpus.map(g => (
+            <option key={g.index} value={String(g.index)}>
+              {g.name}
+            </option>
+          ))}
+          <option value="cpu">{t('ai.cpu')}</option>
+        </select>
+      </label>
+      <div className="field">
+        <span>{t('ai.folder')}</span>
+        <div className="row">
+          <small className="path">{s.modelsDir}</small>
+          <button className="btn text" onClick={() => jt.showFolder('models')}>
+            {t('open')}
+          </button>
+          <button className="btn text" disabled={!!s.call} onClick={() => void jt.pickModelsDir()}>
+            {t('change')}
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Network() {
+  const s = useApp(),
+    t = useT(),
+    x = s.set,
+    put = (p: Partial<Settings>) => app.setSetting(p),
+    [own, setOwn] = useState(x.relays.join('\n')),
+    [turn, setTurn] = useState(x.turn);
+  return (
+    <>
+      <h3>{t('net.signal')}</h3>
+      <p className="sub">{t('net.signal.d')}</p>
+      <ul className="relays">
+        {s.relays.map(r => (
+          <li key={r.url}>
+            <i className={'dot ' + (r.up ? 'on' : 'off')} />
+            {r.url.replace(/^wss?:\/\//, '')}
+            <small className="num">{r.up && r.ms !== undefined ? r.ms + ' ms' : ''}</small>
+          </li>
+        ))}
+      </ul>
+      <Switch label={t('net.public')} on={x.publicRelays} set={v => put({ publicRelays: v })} />
+      <label className="field">
+        <span>{t('net.own')}</span>
+        <textarea
+          rows={2}
+          value={own}
+          placeholder="wss://…"
+          spellCheck={false}
+          onChange={v => setOwn(v.target.value)}
+          onBlur={() => put({ relays: own.split(/\s+/).filter(u => /^wss?:\/\/\S+$/.test(u)) })}
+        />
+      </label>
+      <h3>{t('net.turn')}</h3>
+      <p className="sub">{t('net.turn.d')}</p>
+      <form
+        className="stack"
+        onSubmit={v => {
+          v.preventDefault();
+          put({ turn });
+        }}
+      >
+        <label className="field">
+          <span>{t('net.addr')}</span>
+          <input
+            value={turn.url}
+            placeholder="turn:example.com:3478"
+            spellCheck={false}
+            onChange={v => setTurn({ ...turn, url: v.target.value })}
+          />
+        </label>
+        <div className="pair">
+          <label className="field">
+            <span>{t('net.user')}</span>
+            <input value={turn.user} onChange={v => setTurn({ ...turn, user: v.target.value })} />
+          </label>
+          <label className="field">
+            <span>{t('net.pass')}</span>
+            <input type="password" value={turn.pass} onChange={v => setTurn({ ...turn, pass: v.target.value })} />
+          </label>
+        </div>
+        <button className="btn soft" disabled={JSON.stringify(turn) === JSON.stringify(x.turn)}>
+          {t('save')}
+        </button>
+      </form>
+      {x.turn.url && (
+        <Switch label={t('net.only')} hint={t('net.only.d')} on={x.relayOnly} set={v => put({ relayOnly: v })} />
+      )}
+    </>
+  );
+}
+
+const REPO = 'https://github.com/Hankawa/JustTalk';
+export function Notes({ text }: { text: string }) {
+  const s = useApp(),
+    l = notesFor(text, s.set.ui);
+  return l.length ? (
+    <ul className="notes">
+      {l.map((x, i) => (
+        <li key={i}>{x}</li>
+      ))}
+    </ul>
+  ) : null;
+}
+function About() {
+  const s = useApp(),
+    t = useT(),
+    u = s.update,
+    at = (x: number) => new Date(x).toLocaleString(s.set.ui, { dateStyle: 'medium', timeStyle: 'short' });
+  return (
+    <>
+      <div className="about">
+        <img src="./logo.svg" alt="" width={64} height={64} />
+        <span className="txt">
+          <b>JustTalk {s.info?.version}</b>
+          <small>
+            {u.state === 'current' && t('up.current')}
+            {u.state === 'checking' && t('up.checking')}
+            {u.state === 'available' && t('up.available', { a: u.version })}
+            {u.state === 'downloading' && t('up.downloading', { a: u.version })}
+            {u.state === 'ready' && t('up.ready', { a: u.version })}
+            {u.state === 'error' && t('up.error.' + u.reason)}
+          </small>
+          {(u.state === 'current' || u.state === 'error') && <small>{t('up.at', { a: at(u.at) })}</small>}
+        </span>
+        {u.state === 'available' ? (
+          <button className="btn main" onClick={() => void jt.downloadUpdate()}>
+            <I n="down" s={18} />
+            {t('download')}
+            {!!u.bytes && ` (${GB(u.bytes)})`}
+          </button>
+        ) : u.state === 'ready' ? (
+          <button className="btn main" disabled={!!s.call} onClick={() => void jt.installUpdate()}>
+            {t('up.install')}
+          </button>
+        ) : (
+          <button
+            className="btn soft"
+            disabled={u.state === 'checking' || u.state === 'downloading'}
+            onClick={() => void jt.checkUpdate()}
+          >
+            {t('up.check')}
+          </button>
+        )}
+      </div>
+      {u.state === 'downloading' && (
+        <div className="dl">
+          <span className="txt">
+            <progress value={u.percent / 100} max={1} />
+            <small className="num">
+              {Math.round(u.percent)}% · {GB(u.bps)}/s
+            </small>
+          </span>
+        </div>
+      )}
+      {u.state === 'ready' && <p className="sub">{t(s.call ? 'up.incall' : 'up.ready.d')}</p>}
+      {'notes' in u && u.notes && (
+        <>
+          <h3>{t('up.notes', { a: u.version })}</h3>
+          <Notes text={u.notes} />
+        </>
+      )}
+      <Switch
+        label={t('up.auto')}
+        hint={t('up.auto.d')}
+        on={s.set.autoUpdate}
+        set={v => app.setSetting({ autoUpdate: v })}
+      />
+      <div className="acts">
+        <button className="btn text" onClick={() => jt.openExternal(REPO)}>
+          GitHub
+        </button>
+        <button className="btn text" onClick={() => jt.openExternal(REPO + '/issues')}>
+          {t('about.feedback')}
+        </button>
+        <button className="btn text" onClick={() => jt.showFolder('logs')}>
+          {t('about.logs')}
+        </button>
+      </div>
+    </>
+  );
+}

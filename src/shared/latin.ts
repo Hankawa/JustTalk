@@ -1,4 +1,4 @@
-// Tells six Latin-script languages apart from a few transcribed words. `prior` (what this person spoke last) settles close calls.
+// Tells eight Latin-script languages apart from a few transcribed words. `prior` (what this person spoke last) settles close calls.
 import type { Lang } from './langs.ts';
 const W: Partial<Record<Lang, string>> = {
   en: "the and you that is it of to in what i we are was for this have with not be my your he she they do don't it's i'm can just so but know like yeah yes no okay hi hey hello thanks thank really good time how when where why going want think get all there here about at on if would could did does been has had will out up now well right sorry please let's that's you're what's",
@@ -7,6 +7,8 @@ const W: Partial<Record<Lang, string>> = {
   es: 'el la los las un una y es en que de no se lo por con para su al del pero más como qué quién cuándo dónde cómo sí hola gracias bien muy yo tú él ella nosotros ustedes está están estoy soy eres son era tengo tienes tiene hay este esta esto eso mi tu te me le nos hoy mañana ayer bueno claro vale también porque cuando si ya aquí allí puedo puedes quiero hacer todo nada algo creo entonces eres vamos tiempo verdad',
   it: "il lo la i gli le un uno una e è di che non si per con del della dei nel nella al alla ma più come cosa chi quando dove perché sì no ciao grazie bene molto io tu lui lei noi voi loro sono sei siamo ho hai ha abbiamo mi ti ci vi questo questa quello oggi domani ieri anche se già qui può puoi posso voglio fare tutto niente c'è dell' l'ho allora va bello sono stato così",
   pt: 'o a os as um uma e é de que não se do da dos das em no na nos nas por com para ao à mas mais como quê quem quando onde sim olá oi obrigado obrigada bem muito eu tu você ele ela nós vocês eles está estão estou sou são era tenho tem há este esta isto isso meu minha hoje amanhã ontem também porque já aqui ali posso pode quero fazer tudo nada tá né gente foi ser acho então vamos tempo verdade',
+  id: 'yang dan di itu ini tidak aku kamu saya nggak gak enggak ada sudah udah belum bisa mau apa siapa kapan kenapa gimana bagaimana banget juga sama dengan untuk dari ke kita kami mereka dia kalian kalau kalo tapi lagi hari besok kemarin makan baik terima kasih iya ya oke halo selamat pagi malam siang pergi jadi karena buat orang nih sih dong kok deh lah saja aja akan atau seperti sangat lebih sekarang nanti bukan berapa dimana mana main teman',
+  vi: 'và là của có không được một người cho với này đó mình tôi bạn anh chị em nó chúng ta gì thế nào sao đâu ai khi nhưng nếu thì mà cũng đã đang sẽ rồi chưa đi ăn nói biết muốn làm rất quá lắm vui chào cảm ơn vâng dạ ừ hôm nay mai qua nhé nha vậy thôi như các những ở ra vào lên xuống',
 };
 const SETS = Object.entries(W).map(([l, w]) => [l as Lang, new Set(w!.split(' '))] as const);
 const CH: [RegExp, Lang, number][] = [
@@ -25,6 +27,8 @@ const CH: [RegExp, Lang, number][] = [
   [/\b(?:th|wh)|ing\b|['’](?:s|t|re|ll|ve|m)\b|\bw/g, 'en', 1],
   [/ç/g, 'fr', 0.8],
   [/ç/g, 'pt', 1],
+  [/[ơưăđạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/g, 'vi', 3],
+  [/\b(?:meng|mem|ber|ter|pe[nm])[a-z]{3,}|(?:nya|kan|lah)\b|ng\b/g, 'id', 0.9],
 ];
 export function latinLang(text: string, prior?: Lang, declared: Lang[] = []): Lang | undefined {
   const t = text.normalize('NFC').toLowerCase(),

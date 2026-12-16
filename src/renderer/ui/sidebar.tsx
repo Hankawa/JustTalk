@@ -1,0 +1,269 @@
+// The list that is always there: the current call, requests, groups, friends, and me.
+import { useEffect, useState, type ReactNode } from 'react';
+import { app, type Friend, type Group } from '../app.ts';
+import { LANG } from '../../shared/langs.ts';
+import type { TFn } from '../i18n.ts';
+import { I, IconBtn, Pop, useApp, useT, when } from './common.tsx';
+import { Face, Faces, GroupPic, type Dot } from './face.tsx';
+
+export type Ask = (d: string) => void;
+
+export const dotOf = (f: Friend): Dot =>
+  f.state !== 'friend' || !app.online(f.pk) ? 'off' : f.dnd ? 'dnd' : f.room ? 'call' : 'on';
+export function statusOf(f: Friend, t: TFn) {
+  if (f.state === 'out') return t('f.pending');
+  return t({ on: 'online', call: 'incall', dnd: 'dnd', off: 'offline' }[dotOf(f)]);
+}
+/** Friends by how likely a conversation is right now, then by how recent the last one was. */
+export const byPresence = (a: Friend, b: Friend) =>
+  +app.online(b.pk) - +app.online(a.pk) || last(b) - last(a) || app.nameOf(a.pk).localeCompare(app.nameOf(b.pk));
+const last = (f: Friend) => app.state.dms[f.pk]?.at(-1)?.at ?? 0;
+
+export const Clock = ({ at }: { at: number }) => {
+  const [, f] = useState(0);
+  useEffect(() => {
+    const i = setInterval(() => f(x => x + 1), 1000);
+    return () => clearInterval(i);
+  }, []);
+  const n = Math.max(0, Math.floor((Date.now() - at) / 1000)),
+    h = Math.floor(n / 3600),
+    two = (x: number) => String(x).padStart(2, '0');
+  return (
+    <small className="num">
+      {h ? `${h}:${two(Math.floor(n / 60) % 60)}` : Math.floor(n / 60)}:{two(n % 60)}
+    </small>
+  );
+};
+
+const Unread = ({ id, quiet }: { id: string; quiet?: boolean }) => {
+  const n = useApp().unread[id];
+  return n ? <em className={'badge num' + (quiet ? ' quiet' : '')}>{n > 99 ? '99+' : n}</em> : null;
+};
+
+function GroupItem({ g, t }: { g: Group; t: TFn }) {
+  const s = useApp(),
+    on = s.view.k === 'group' && s.view.secret === g.secret,
+    voice = app.inVoice(g.secret),
+    m = s.gmsgs[g.secret]?.at(-1);
+  return (
+    <button className={'item' + (on ? ' on' : '')} onClick={() => app.go({ k: 'group', secret: g.secret })}>
+      <GroupPic g={g} size={40} />
+      <span className="txt">
+        <b>{g.name}</b>
+        {voice.length ? (
+          <small className="live">
+            <I n="wave" s={14} />
+            {t('g.voice', { a: voice.length })}
+          </small>
+        ) : (
+          <small>{m ? `${app.nameOf(m.who)}: ${m.out ?? m.text}` : t('g.none')}</small>
+        )}
+      </span>
+      <span className="end">
+        {voice.length ? <Faces pks={voice} size={20} max={3} /> : m && <time>{when(m.at, s.set.ui)}</time>}
+        <Unread id={g.secret} quiet={g.mute} />
+      </span>
+    </button>
+  );
+}
+function FriendItem({ f, t }: { f: Friend; t: TFn }) {
+  const s = useApp(),
+    on = s.view.k === 'dm' && s.view.pk === f.pk,
+    m = s.dms[f.pk]?.at(-1),
+    live = app.online(f.pk) && f.room;
+  return (
+    <button className={'item' + (on ? ' on' : '')} onClick={() => app.go({ k: 'dm', pk: f.pk })}>
+      <Face p={f} size={40} dot={f.state === 'out' ? undefined : dotOf(f)} />
+      <span className="txt">
+        <b>{f.name ? app.nameOf(f.pk) : t('f.pending')}</b>
+        <small className={live ? 'live' : ''}>
+          {live || f.state === 'out' || !m ? statusOf(f, t) : (m.mine ? t('you') + ': ' : '') + (m.out ?? m.text)}
+        </small>
+      </span>
+      <span className="end">
+        {m && <time>{when(m.at, s.set.ui)}</time>}
+        <Unread id={f.pk} />
+      </span>
+    </button>
+  );
+}
+
+export const Section = ({ title, children }: { title: string; children?: ReactNode }) => (
+  <h3>
+    <span>{title}</span>
+    {children}
+  </h3>
+);
+
+export function Sidebar({ ask }: { ask: Ask }) {
+  const s = useApp(),
+    t = useT(),
+    [menu, setMenu] = useState(false),
+    c = s.call,
+    requests = s.friends.filter(f => f.state === 'in'),
+    friends = s.friends.filter(f => f.state !== 'in').sort(byPresence),
+    groups = [...s.groups].sort(
+      (a, b) =>
+        app.inVoice(b.secret).length - app.inVoice(a.secret).length ||
+        (s.gmsgs[b.secret]?.at(-1)?.at ?? b.at) - (s.gmsgs[a.secret]?.at(-1)?.at ?? a.at),
+    );
+  const pick = (d: string) => () => {
+    setMenu(false);
+    ask(d);
+  };
+  return (
+    <nav className="side">
+      <div className="sidehead">
+        <button className={'item home' + (s.view.k === 'home' ? ' on' : '')} onClick={() => app.go({ k: 'home' })}>
+          <I n="home" />
+          <b>{t('home')}</b>
+        </button>
+        <div className="anchor">
+          <IconBtn n="plus" label={t('new')} kind="solid" on={menu} onClick={() => setMenu(!menu)} />
+          <Pop open={menu} close={() => setMenu(false)} kind="menu">
+            <button onClick={pick('friend')}>
+              <I n="userplus" />
+              {t('addfriend')}
+            </button>
+            <button onClick={pick('group')}>
+              <I n="people" />
+              {t('newgroup')}
+            </button>
+            <button
+              onClick={() => {
+                setMenu(false);
+                void app.newRoom(t('roomname', { a: s.me.name }));
+              }}
+            >
+              <I n="wave" />
+              {t('newroom')}
+            </button>
+            <button onClick={pick('join')}>
+              <I n="door" />
+              {t('joinroom')}
+            </button>
+          </Pop>
+        </div>
+      </div>
+      {c && (
+        <div className={'callcard' + (s.view.k === 'call' ? ' on' : '')}>
+          <button onClick={() => app.go({ k: 'call' })}>
+            <I n="wave" />
+            <span className="txt">
+              <b>{c.name}</b>
+              <Clock at={c.since} />
+            </span>
+          </button>
+          <IconBtn
+            n={c.muted ? 'micoff' : 'mic'}
+            label={t(c.muted ? 'unmute' : 'mute')}
+            kind={c.muted ? 'off' : ''}
+            disabled={s.set.ptt}
+            onClick={() => app.setMuted(!c.muted)}
+          />
+          <IconBtn n="phone" label={t('hangup')} kind="hang" onClick={() => app.hangup()} />
+        </div>
+      )}
+      <div className="list">
+        {!!requests.length && <Section title={t('f.requests')} />}
+        {requests.map(f => (
+          <div key={f.pk} className="item req">
+            <Face p={f} size={40} />
+            <span className="txt">
+              <b>{f.name || '…'}</b>
+              <small>{f.hears.map(l => LANG[l].native).join(', ')}</small>
+            </span>
+            <IconBtn n="check" label={t('accept')} kind="solid" onClick={() => app.accept(f.pk)} />
+            <IconBtn n="x" label={t('decline')} onClick={() => app.removeFriend(f.pk)} />
+          </div>
+        ))}
+        <Section title={t('groups')}>
+          <IconBtn n="plus" s={17} label={t('newgroup')} onClick={() => ask('group')} />
+        </Section>
+        {!groups.length && <p className="hint">{t('g.empty')}</p>}
+        {groups.map(g => (
+          <GroupItem key={g.secret} g={g} t={t} />
+        ))}
+        <Section title={t('friends')}>
+          <IconBtn n="plus" s={17} label={t('addfriend')} onClick={() => ask('friend')} />
+        </Section>
+        {!friends.length && <p className="hint">{t('f.empty')}</p>}
+        {friends.map(f => (
+          <FriendItem key={f.pk} f={f} t={t} />
+        ))}
+      </div>
+      <Me ask={ask} />
+    </nav>
+  );
+}
+
+/** What the translation engine is doing, but only while there is something to say. */
+function engineNote(t: TFn): string | undefined {
+  const s = app.state,
+    e = s.engine;
+  if (s.asleep) return undefined;
+  if (s.busy) return t(s.busy === 'probe' ? 'ai.testing' : 'ai.starting');
+  if (!s.relays.some(r => r.up)) return t('sig.off');
+  if (!e || (e.hear === 'ready' && e.translate === 'ready')) return undefined;
+  return t([e.hear, e.translate].includes('failed') ? 'ai.failed' : 'ai.missing');
+}
+function Me({ ask }: { ask: Ask }) {
+  const s = useApp(),
+    t = useT(),
+    [open, setOpen] = useState(false),
+    note = engineNote(t),
+    fresh = ['available', 'ready'].includes(s.update.state);
+  return (
+    <footer>
+      {note && (
+        <button className="engine" onClick={() => ask('settings:' + (s.relays.some(r => r.up) ? 'ai' : 'net'))}>
+          {s.busy ? <span className="spin" /> : <I n="alert" s={16} />}
+          {note}
+        </button>
+      )}
+      <div className="mebar">
+        <button className="item me" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Face p={s.me} size={38} dot={s.me.dnd ? 'dnd' : 'on'} />
+          <span className="txt">
+            <b>{s.me.name}</b>
+            <small>{t(s.me.dnd ? 'dnd' : 'online')}</small>
+          </span>
+        </button>
+        <Pop open={open} close={() => setOpen(false)} kind="menu up">
+          <button
+            onClick={() => {
+              setOpen(false);
+              ask('settings:me');
+            }}
+          >
+            <I n="user" />
+            {t('set.me')}
+          </button>
+          <hr />
+          {[false, true].map(d => (
+            <button
+              key={String(d)}
+              role="menuitemradio"
+              aria-checked={s.me.dnd === d}
+              onClick={() => {
+                app.setProfile({ dnd: d });
+                setOpen(false);
+              }}
+            >
+              <i className={'dot ' + (d ? 'dnd' : 'on')} />
+              <span className="txt">
+                {t(d ? 'dnd' : 'online')}
+                {d && <small>{t('dnd.d')}</small>}
+              </span>
+              {s.me.dnd === d && <I n="check" s={17} />}
+            </button>
+          ))}
+        </Pop>
+        <span className="anchor">
+          <IconBtn n="gear" label={t('settings')} onClick={() => ask('settings:' + (fresh ? 'about' : 'me'))} />
+          {fresh && <i className="pip" />}
+        </span>
+      </div>
+    </footer>
+  );
+}

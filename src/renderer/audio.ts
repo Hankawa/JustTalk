@@ -316,6 +316,46 @@ export class Mixer {
       put(v.gate.push(f));
     } else if (v.clip === clip) finish();
   }
+  /** Short interface sounds, made here so there are no files to load. */
+  chime(kind: 'message' | 'joined' | 'left' | 'ring' | 'test') {
+    const notes: Record<string, [number, number][]> = {
+      message: [
+        [740, 0],
+        [988, 0.09],
+      ],
+      joined: [
+        [523, 0],
+        [784, 0.1],
+      ],
+      left: [
+        [659, 0],
+        [440, 0.1],
+      ],
+      ring: [
+        [587, 0],
+        [740, 0.18],
+        [880, 0.36],
+        [740, 0.54],
+      ],
+      test: [
+        [523, 0],
+        [659, 0.16],
+        [784, 0.32],
+      ],
+    };
+    const loud = kind === 'ring' ? 0.12 : kind === 'test' ? 0.16 : 0.06,
+      x = new Float32Array(24000 * 1.2);
+    for (const [f, at] of notes[kind])
+      for (let i = 0; i < 12000 && at * 24000 + i < x.length; i++) {
+        const t = i / 24000,
+          soft = Math.min(1, i / 120);
+        x[(at * 24000 + i) | 0] +=
+          loud * soft * (Math.sin(2 * Math.PI * f * t) + 0.25 * Math.sin(4 * Math.PI * f * t)) * Math.exp(-t * 9);
+      }
+    void this.ctx.resume();
+    this.hush('~ui');
+    this.playRaw('~ui', x);
+  }
   playRaw(id: string, x: Float32Array) {
     if (x.length) this.emit(this.voice(id), x);
   }

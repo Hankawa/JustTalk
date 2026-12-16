@@ -31,6 +31,7 @@ const PARTICLE = '(?:야|아|이|가|은|는|을|를|도|랑|이랑|와|과|의|
 function finder(n: string, flags = 'gu'): RegExp {
   if (/^[\p{Script=Latin}\p{N}'’ ]+$/u.test(n))
     return new RegExp(`(?<![\\p{L}\\p{N}])${esc(n)}(?![\\p{Script=Latin}\\p{N}])`, flags);
+  if (/^\p{Script=Cyrillic}+$/u.test(n)) return new RegExp(`(?<!\\p{L})${esc(n)}(?!\\p{Script=Cyrillic})`, flags);
   if (/^[가-힣]+$/.test(n))
     return new RegExp(
       `(?<![가-힣])${esc(n)}(?=${[...n].length > 2 ? PARTICLE.replace('|님', '|님|씨') : PARTICLE}(?:[^가-힣]|$))`,
@@ -49,7 +50,9 @@ const otherKana = (s: string) =>
         s.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)),
       ];
 const langOf = (s: string): Lang | undefined =>
-  (({ han: 'zh', kana: 'ja', hangul: 'ko', latin: 'en', other: undefined }) as const)[scriptOf(s)];
+  (({ han: 'zh', kana: 'ja', hangul: 'ko', latin: 'en', cyrillic: 'ru', thai: 'th', other: undefined }) as const)[
+    scriptOf(s)
+  ];
 const clean = (s: string, n: number) =>
   s
     .replace(/<\|?[^>]*\|?>|【|】/g, ' ')
@@ -84,6 +87,14 @@ const FRAME: Partial<Record<Lang, [string, string, string]>> = {
   es: ['Es un chat de voz entre amigos. ', 'Pueden mencionar a *. ', 'Cuando nadie habla, no se escribe nada.'],
   it: ['È una chat vocale tra amici. ', 'Possono nominare *. ', 'Quando nessuno parla, non si scrive nulla.'],
   pt: ['É uma conversa de voz entre amigos. ', 'Podem mencionar *. ', 'Quando ninguém fala, nada é escrito.'],
+  ru: ['Это голосовой чат друзей. ', 'Могут упоминаться *. ', 'Когда никто не говорит, ничего не пишется.'],
+  id: [
+    'Ini obrolan suara antar teman. ',
+    'Mereka mungkin menyebut *. ',
+    'Saat tidak ada yang berbicara, tidak ada yang ditulis.',
+  ],
+  th: ['นี่คือแชทเสียงระหว่างเพื่อน ', 'อาจมีการพูดถึง * ', 'เมื่อไม่มีใครพูดจะไม่เขียนอะไร'],
+  vi: ['Đây là cuộc trò chuyện thoại giữa bạn bè. ', 'Có thể nhắc đến *. ', 'Khi không ai nói thì không ghi gì cả.'],
 };
 /** The same sentences, to recognise them when the model reads them back. */
 export const FRAMES = Object.values(FRAME).flatMap(f => f.flatMap(x => x.split('*')));
@@ -273,6 +284,8 @@ export async function askName(
       zh: n => `大家好，我的名字叫${n}。`,
       ja: n => `こんにちは、私の名前は${n}です。`,
       ko: n => `안녕하세요, 제 이름은 ${n}입니다.`,
+      ru: n => `Здравствуйте, меня зовут ${n}.`,
+      th: n => `สวัสดี ฉันชื่อ ${n}`,
     },
     out = await translate((from[owner] ?? ((n: string) => `Hello, my name is ${n}.`))(name), to);
   const got =
@@ -281,6 +294,10 @@ export async function askName(
         zh: /(?:名字叫|名字是|我叫|我是)\s*([^。！，.!,]+)/,
         ja: /名前は\s*(.+?)\s*(?:です|と|だ)/,
         ko: /(?:이름은|저는)\s*(.+?)\s*(?:입니다|이에요|예요|이라고|라고)/,
+        ru: /зовут\s+([^.!,]+)/i,
+        th: /ชื่อ\s*(?:ว่า|คือ|ของฉันคือ|ของผมคือ)?\s*(.+?)\s*(?:ครับ|ค่ะ|[.!,]|$)/,
+        id: /nama\s+(?:saya|aku)(?:\s+adalah)?\s+([^.!,]+)/i,
+        vi: /tên(?:\s+của)?\s+(?:tôi|mình|em)(?:\s+là)?\s+([^.!,]+)/i,
       } as Partial<Record<Lang, RegExp>>
     )[to]?.exec(out)?.[1] ?? /(?:name is|I'm|I am)\s+([^.!,]+)/i.exec(out)?.[1];
   const f = got?.trim();

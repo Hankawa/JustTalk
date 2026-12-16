@@ -173,7 +173,10 @@ export class Signal {
       r = this.rooms.get(t);
     if (r) this.publish([['r', t]], seal(r.key, data), 4000);
   }
+  /** Several parts of the app may listen to one room (the group page and a call in it); the last one to leave ends it. */
+  private uses = new Map<string, number>();
   enter(secret: string) {
+    this.uses.set(secret, (this.uses.get(secret) ?? 0) + 1);
     const t = tagHash(secret);
     if (!this.rooms.has(t)) {
       this.rooms.set(t, { secret, key: roomKey(secret) });
@@ -181,6 +184,9 @@ export class Signal {
     }
   }
   exit(secret: string) {
+    const left = (this.uses.get(secret) ?? 1) - 1;
+    if (left > 0) return void this.uses.set(secret, left);
+    this.uses.delete(secret);
     if (this.rooms.delete(tagHash(secret))) this.subscribe();
   }
   close() {

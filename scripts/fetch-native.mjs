@@ -17,6 +17,12 @@ const PINS = {
     url: 'https://github.com/ggml-org/llama.cpp/releases/download/b13335/llama-b13335-bin-win-vulkan-x64.zip',
     sha256: 'fa8d292503cb37e6962828649550eeef45418c5ebb31a8503a1fef11199174cf',
   },
+  audio: {
+    tag: 'v0.9.8',
+    file: 'audio-vulkan.zip',
+    url: 'https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/audio-v0.9.8-bin-windows-x64-vulkan.zip',
+    sha256: 'e070fedd88dd7c109d2782aa0e74f8f4b186034cf9528c1aed712f0a833a5624',
+  },
 };
 const QWENTTS = 'f7e9ad5';
 for (const p of Object.values(PINS)) {
@@ -35,6 +41,7 @@ const unzip = (z, d) => {
 };
 const tmp = path.join(ROOT, '.lab/stage');
 unzip(path.join(CACHE, PINS.llama.file), path.join(tmp, 'llama'));
+unzip(path.join(CACHE, PINS.audio.file), path.join(tmp, 'audio'));
 fs.rmSync(OUT, { recursive: true, force: true });
 const copy = (from, to, keep) => {
   fs.mkdirSync(to, { recursive: true });
@@ -46,8 +53,12 @@ copy(path.join(tmp, 'llama'), path.join(OUT, 'llama'), f =>
     f,
   ),
 );
-// The Visual C++ runtime the servers need, from the Visual Studio redistributable folder kept in native/vcrt.
-copy(path.join(ROOT, 'native/vcrt'), path.join(OUT, 'llama'), f => f.endsWith('.dll'));
+// The second voice model (Indonesian, Thai, Vietnamese) runs in audio.cpp.
+copy(path.join(tmp, 'audio'), path.join(OUT, 'audio'), f => /^(audiocpp_server\.exe|LICENSE.*|.*140.*\.dll)$/.test(f));
+fs.mkdirSync(path.join(OUT, 'audio/model_specs'));
+fs.copyFileSync(path.join(tmp, 'audio/model_specs/voxcpm2.json'), path.join(OUT, 'audio/model_specs/voxcpm2.json'));
+// The other servers need the same Visual C++ runtime, which that release brings along.
+copy(path.join(tmp, 'audio'), path.join(OUT, 'llama'), f => /^(msvcp|vcruntime)140.*\.dll$/.test(f));
 const bin = path.join(ROOT, 'native/bin/tts-server.exe');
 if (process.argv.includes('--build-tts')) {
   const src = path.join(ROOT, '.lab/src');
@@ -73,7 +84,7 @@ if (process.argv.includes('--build-tts')) {
 fs.copyFileSync(bin, path.join(OUT, 'llama/tts-server.exe'));
 fs.writeFileSync(
   path.join(OUT, 'versions.json'),
-  JSON.stringify({ llama: PINS.llama.tag, qwentts: QWENTTS + '+justtalk' }, null, 1),
+  JSON.stringify({ llama: PINS.llama.tag, audio: PINS.audio.tag, qwentts: QWENTTS + '+justtalk' }, null, 1),
 );
 const size = d =>
   fs
