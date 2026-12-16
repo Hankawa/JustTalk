@@ -33,6 +33,8 @@ export interface PictureIo {
   save(hash: string, bytes: Uint8Array): void;
   /** Who may have my pictures: friends and people in a group or call with me. */
   trusted(id: string): boolean;
+  /** Is this the proof of a group I am in? Its members may ask before I have met them. */
+  member(proof: unknown): boolean;
   /** Pictures this person may ask for: mine and those of groups we share. */
   offers(id: string, hash: string): boolean;
 }
@@ -47,17 +49,18 @@ export class Pictures {
     this.now = now;
   }
   /** Call whenever a card mentions a picture; does nothing if it is here or already on its way. */
-  want(from: string, hash: unknown) {
+  want(from: string, hash: unknown, proof?: string) {
     if (!isPicture(hash) || this.io.has(hash)) return;
     const t = this.now();
     if (t - (this.asked.get(hash) ?? -Infinity) < ASK_AGAIN_MS) return;
     this.asked.set(hash, t);
-    this.io.send(from, { t: 'pic?', h: hash });
+    this.io.send(from, { t: 'pic?', h: hash, ...(proof ? { g: proof } : {}) });
   }
   /** Returns true when the message belonged to this exchange. */
   handle(from: string, m: any): boolean {
     if (m?.t === 'pic?') {
-      if (isPicture(m.h) && this.io.trusted(from) && this.io.offers(from, m.h)) void this.serve(from, m.h);
+      if (isPicture(m.h) && (this.io.trusted(from) || this.io.member(m.g)) && this.io.offers(from, m.h))
+        void this.serve(from, m.h);
       return true;
     }
     if (m?.t !== 'pic') return false;

@@ -33,6 +33,7 @@ function pair(o: { trusted?: boolean; alter?: (m: any) => any } = {}) {
         load: async h => disk[me].get(h),
         save: (h, b) => void disk[me].set(h, b),
         trusted: () => o.trusted ?? true,
+        member: g => g === 'proof',
         offers: () => true,
       },
       () => t,
@@ -153,4 +154,18 @@ test('a hand-over never exceeds one message', () => {
   const got = missing(big, []);
   assert.ok(got.length > 3 && JSON.stringify(got).length < 60_000);
   assert.equal(got.at(-1)!.id, big.at(-1)!.id, 'the newest come first when there is too much');
+});
+
+test('a member of the same group gets the picture before we have met, others do not', async () => {
+  const p = pair({ trusted: false });
+  const pic = webp(8_000);
+  const h = pictureHash(pic);
+  p.disk.a.set(h, pic);
+  p.b.want('a', h, 'guess');
+  await p.settle();
+  assert.ok(!p.disk.b.has(h));
+  p.wait(60_000);
+  p.b.want('a', h, 'proof');
+  await p.settle();
+  assert.ok(p.disk.b.has(h));
 });

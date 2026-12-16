@@ -444,6 +444,7 @@ export class App {
         this.friend(id)?.state === 'friend' ||
         !!this.state.call?.people.some(p => p.id === id) ||
         this.state.groups.some(g => g.members.some(m => m.pk === id)),
+      member: p => typeof p === 'string' && this.state.groups.some(g => groupProof(g.secret) === p),
       offers: (_id, h) => h === this.state.me.av || this.state.groups.some(g => g.av === h),
     });
     this.bindShare();
@@ -1284,7 +1285,9 @@ export class App {
       this.setLive(secret, from, { seen: now, voice: was?.voice ?? 0 });
       const { name, hue, av, face } = c;
       this.roster(secret, from, { name, hue, av, face, lang: c.hears[0], aka: akas(d.aka) });
-      this.pictures.want(from, av);
+      this.pictures.want(from, av, groupProof(secret));
+      // also makes up for a picture of the group that did not arrive the first time
+      if (d.meta === g.metaAt) this.pictures.want(from, g.av, groupProof(secret));
       this.hand(from, g, d);
       // somebody new here: say who I am, and ask for what I may have missed
       if (!was || now - was.seen > 2 * GROUP_BEAT)
@@ -1337,7 +1340,7 @@ export class App {
       av = pic(m.av);
     this.saveGroups(this.state.groups.map(x => (x.secret === g.secret ? { ...x, name, av, metaAt: at } : x)));
     if (this.state.call?.secret === g.secret) this.patchCall({ name });
-    this.pictures.want(from, av);
+    this.pictures.want(from, av, groupProof(g.secret));
   }
   /** Name and picture belong to everybody in the group; the latest change wins. Muting is mine alone. */
   setGroup(secret: string, p: { name?: string; picture?: Uint8Array | null; mute?: boolean }) {
