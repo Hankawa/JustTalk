@@ -37,7 +37,7 @@ interface Place extends Source {
 }
 const CONNS = 16; // shared by the files that download at the moment
 const STALL_MS = 20_000;
-const GIVE_UP_MS = 90_000;
+const GIVE_UP_MS = 90_000; // long enough for a friend to be asked, to agree, and to connect
 export const pieceCount = (m: { bytes: number }) => Math.ceil(m.bytes / PIECE);
 const pieceHash = (m: ModelFile, i: number) => (PIECES[m.id] ?? '').slice(i * 22, i * 22 + 22);
 const sum = (b: Uint8Array | ReturnType<typeof createHash>) =>
@@ -319,7 +319,7 @@ export class ModelStore {
         }
         const s = pick();
         if (!s) {
-          if (places.every(x => x.dead) || Date.now() - moved > GIVE_UP_MS) failed = new Error(last || 'no source');
+          if (Date.now() - moved > GIVE_UP_MS) failed = new Error(last || 'no source');
           else await rest();
           continue;
         }

@@ -38,12 +38,12 @@ if (!fs.existsSync(mic)) {
 let c = await launch('first', { wav: mic, models, exe, args: ['--mute-audio'] });
 try {
   const p = () => c.page,
-    next = () => p().locator('.ob footer .main').click();
+    next = () => p().locator('.ob section footer .main').click();
   ok('starts with a welcome, not an error', await p().locator('.ob h1').isVisible());
-  ok('cannot continue without a name', await p().locator('.ob footer .main').isDisabled());
-  await p().locator('.ob input').fill('小林');
+  ok('cannot continue without a name', await p().locator('.ob section footer .main').isDisabled());
+  await p().locator('.ob .field input').fill('小林');
   await next();
-  await p().locator('.langs [role=radio]', { hasText: '中文' }).click();
+  await p().locator('.chips.big [role=radio]', { hasText: '中文' }).click();
   await next();
   await sleep(1200);
   const lv = await p().evaluate('window.__jt.mixer.micLevel()');
@@ -54,7 +54,7 @@ try {
   await c.shot('first-pack');
   ok(
     'recommends the full voice pack for this computer',
-    (await p().locator('.packs [aria-checked=true]', { hasText: '完整语音' }).count()) === 1,
+    (await p().locator('.packs [aria-checked=true]', { hasText: '完整安装' }).count()) === 1,
   );
   const t0 = Date.now();
   await next();
@@ -80,16 +80,14 @@ try {
   await p().getByRole('button', { name: '开始录音' }).click();
   await sleep(12500);
   await c.shot('first-record');
-  await p()
-    .getByRole('button', { name: /读完了/ })
-    .click();
+  await p().locator('.body').getByRole('button', { name: /^完成/ }).click();
   await c.wait(s => s.voice, 60000);
   await sleep(500);
   ok('voice learned', true, await c.state(s => s.voice.id.length + ' char id'));
   await c.shot('first-voice');
-  await next();
+  await p().locator('.ob section footer .main').click();
   await sleep(800);
-  ok('arrives home', await p().locator('.home h1').isVisible());
+  ok('arrives home', await p().locator('.home .tiles').isVisible());
   const raw = fs.readFileSync(path.join(c.data, 'justtalk.json'), 'utf8');
   await sleep(600);
   const db = JSON.parse(fs.readFileSync(path.join(c.data, 'justtalk.json'), 'utf8'));

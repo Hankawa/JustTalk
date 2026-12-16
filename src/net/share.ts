@@ -6,7 +6,9 @@
 const BLOCK = 64 << 10;
 const PART = 16 << 10;
 const QUEUE_MS = 60; // how much waiting in line the transfer may cause
-const MAX_WINDOW = 96;
+// Beyond about half a megabyte under way, Chromium's data channels collapse to a few kilobytes per second on links with 30 ms and more (docs/EXPERIMENTS-3.md).
+const MAX_WINDOW = 6;
+const AHEAD = 12;
 
 export interface ShareIo {
   send(to: string, m: any): void;
@@ -84,7 +86,7 @@ export class ModelShare {
   }
   private link(id: string, giving: boolean): Link {
     const pc = new RTCPeerConnection({ iceServers: this.io.ice() });
-    const l: Link = { id, pc, early: [], giving, wants: new Map(), line: [], next: 1, window: 4, base: Infinity };
+    const l: Link = { id, pc, early: [], giving, wants: new Map(), line: [], next: 1, window: 2, base: Infinity };
     this.links.set(id, l);
     const cands: RTCIceCandidateInit[] = [];
     let timer: any;
@@ -175,7 +177,7 @@ export class ModelShare {
     let at = from;
     try {
       while (at < to || jobs.length) {
-        while (at < to && jobs.length < MAX_WINDOW) {
+        while (at < to && jobs.length < AHEAD) {
           const a = at,
             b = Math.min(to, at + BLOCK);
           at = b;

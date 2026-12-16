@@ -61,7 +61,7 @@ try {
   await a.wait(s => s.engine?.speak === 'ready' && !s.busy, 120000);
   await b.wait(s => !!s.engine && !s.busy, 30000);
   const code = await b.state(s => s.me.code);
-  await a.page.getByRole('button', { name: '添加好友' }).click();
+  await a.page.locator('.tile').nth(2).click();
   await a.page.locator('dialog input').fill(code);
   await a.page.locator('dialog form .main').click();
   let t = Date.now();
@@ -76,8 +76,8 @@ try {
   await Promise.all([a, b].map(c => c.wait((s, j) => j.online(s.friends[0].pk), 60000)));
   ok('both are friends and online', true);
   t = Date.now();
-  await b.page.locator('.item').first().click();
-  await b.page.locator('.composer input').fill('Are you free to talk tonight?');
+  await b.page.locator('.list .item').first().click();
+  await b.page.locator('.composer textarea').fill('Are you free to talk tonight?');
   await b.page.keyboard.press('Enter');
   await a.wait(s => Object.values(s.dms)[0]?.some(m => m.out), 60000);
   ok(
@@ -89,8 +89,8 @@ try {
   ok('delivery is confirmed', true);
   await b.shot('dm-B');
   t = Date.now();
-  await a.page.locator('.item').first().click();
-  await a.page.locator('.dm header .main').click();
+  await a.page.locator('.list .item').first().click();
+  await a.page.locator('.chat header .main').click();
   await b.wait(s => s.incoming, 60000);
   ok('the call rings', true, `${Date.now() - t} ms`);
   await b.shot('ring-B');

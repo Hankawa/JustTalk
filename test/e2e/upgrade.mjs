@@ -42,7 +42,7 @@ try {
     'friends, groups and voice are kept',
     await c.state(s => s.friends[0].name === '旧友' && s.groups[0].name === '老群' && !!s.voice),
   );
-  await c.page.getByText('听懂语音的部分换成了更准的模型').waitFor({ timeout: 8000 });
+  await c.page.getByText('新版本更换了语音识别模型').waitFor({ timeout: 8000 });
   ok('says plainly that one download is needed', true);
   await c.shot('upgrade');
   const t = Date.now();
@@ -61,7 +61,7 @@ try {
     'only the size that fits this computer is fetched',
     await c.state(s => s.models.filter(m => m.id.startsWith('asr-lite')).every(m => m.status === 'missing')),
   );
-  ok('the notice is gone', (await c.page.getByText('听懂语音的部分换成了更准的模型').count()) === 0);
+  ok('the notice is gone', (await c.page.getByText('新版本更换了语音识别模型').count()) === 0);
   ok('no page errors', !c.errors.length, c.errors.slice(0, 2).join(' ').slice(0, 200));
 } catch (e) {
   fail++;

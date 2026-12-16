@@ -43,6 +43,7 @@ try {
   );
   const pk = await Promise.all(cs.map(x => x.state(s => s.me.pk)));
   // background is written before anybody else is there, in the group page
+  for (const x of cs) await x.page.evaluate(`localStorage.panel = '1'`);
   await a.page.locator('.item', { hasText: '周五开黑' }).click();
   await a.page.locator('.lore textarea').fill('我们常一起玩 VRChat，“模型”指虚拟形象。');
   await a.page.locator('.lore input').fill('开黑 = 一起打游戏');
@@ -91,17 +92,17 @@ try {
     'the person called keeps their own name',
     (await b.state(`s => s.call.lines.filter(${last(pk[0])}).map(l => l.out).join(' ')`)).includes('はると'),
   );
-  ok("names carry their owner's colour", (await c.page.locator('.line .name').count()) > 0);
+  ok("names carry their owner's colour", (await c.page.locator('.said .name').count()) > 0);
   // "didn't get that"
-  await c.page.locator('.line').last().hover();
+  await c.page.locator('.said').last().hover();
   await c.page.getByRole('button', { name: "Didn't get that" }).last().click();
-  await a.page.getByText('Maya 没听明白这句').waitFor({ timeout: 5000 });
+  await a.page.getByText('Maya 没听懂这句').waitFor({ timeout: 5000 });
   ok('the speaker learns that a line was not understood', true);
   await a.shot('lore-huh');
   // correction through the interface
   const n0 = await c.page.evaluate('window.__v.length');
-  await a.page.locator('.line .ask .btn').first().click();
-  const box = a.page.locator('.line.edit input');
+  await a.page.locator('.said .ask .btn').first().click();
+  const box = a.page.locator('.said form input');
   const before = await box.inputValue();
   const key = await a.state(`s => s.call.lines.filter(${last(pk[0])}).at(-1).key`);
   await box.fill('はると，你明天晚上来不来一起开荒啊？');
@@ -117,25 +118,25 @@ try {
     `${before} => ${fixed}`,
   );
   ok('and is spoken', (await c.page.evaluate('window.__v.length')) > n0);
-  ok('the question mark disappears', (await a.page.getByText('没听明白这句').count()) === 0);
+  ok('the question mark disappears', (await a.page.getByText('没听懂这句').count()) === 0);
   await say(a, 'zh2');
   await a.wait(`s => s.call.lines.filter(${last(pk[0])}).length >= 2`, 20000);
   await sleep(1500);
   const k2 = await a.state(`s => s.call.lines.filter(${last(pk[0])}).at(-1).key`),
     t2 = await a.state(`s => s.call.lines.filter(${last(pk[0])}).at(-1).text`);
-  await a.page.locator('.line').last().hover();
-  await a.page.locator('.line').last().getByRole('button', { name: '更正' }).click();
-  await a.page.locator('.line.edit input').fill(t2.replace('地图', '幻月岛'));
-  await a.page.locator('.line.edit button').click();
+  await a.page.locator('.said').last().hover();
+  await a.page.locator('.said').last().getByRole('button', { name: '更正' }).click();
+  await a.page.locator('.said form input').fill(t2.replace('地图', '幻月岛'));
+  await a.page.locator('.said form button').click();
   await a.page.getByText('记住“幻月岛”').click();
   await Promise.all(cs.map(x => x.wait(s => s.groups[0].lore.words.some(w => w.w === '幻月岛'), 8000)));
   ok('the corrected word is remembered for the whole group', true, k2 ? t2 : '');
   await a.shot('lore-fixed');
   // original voice for somebody I half understand
-  await c.page.locator('.seat', { hasText: 'はると' }).locator('.orb').click();
-  await c.page.locator('.pop').getByRole('radio', { name: 'Original, captions' }).click();
+  await c.page.locator('.seat', { hasText: 'はると' }).locator('.bubble').click();
+  await c.page.locator('.pop').getByRole('radio', { name: 'Original' }).click();
   await c.shot('lore-plain');
-  await c.page.locator('.seat', { hasText: 'はると' }).locator('.orb').click();
+  await c.page.locator('.seat', { hasText: 'はると' }).locator('.bubble').click();
   const n1 = await c.page.evaluate('window.__v.length'),
     na = await a.page.evaluate('window.__v.length');
   await say(b, 'ja');
@@ -151,8 +152,8 @@ try {
     (await c.page.evaluate(`window.__jt.mixer.voice('${pk[1]}').foreign`)) === false,
   );
   // edited by somebody else, during the call
-  await b.page.getByRole('button', { name: '背景', exact: true }).click();
-  await b.page.locator('dialog .lore textarea').fill('VRChatで遊ぶ仲間です。');
+  await b.page.getByRole('button', { name: '背景情報', exact: true }).click();
+  await b.page.locator('.panel .lore textarea').fill('VRChatで遊ぶ仲間です。');
   await b.page.keyboard.press('Escape');
   await Promise.all([a, c].map(x => x.wait(s => s.groups[0].lore.about.startsWith('VRChatで'), 8000)));
   ok('anyone can edit the background during a call, newest wins', true);
@@ -180,16 +181,15 @@ try {
   await a.wait(s => s.friends[0]?.state === 'friend', 60000);
   await a.wait((s, j) => j.online(s.friends[0].pk), 60000);
   await a.page.locator('.item', { hasText: 'はると' }).click();
-  await a.page.locator('.dm').getByRole('button', { name: '背景' }).click();
-  await a.page.locator('dialog textarea').fill('大学同学，说话很快。');
+  await a.page.locator('.panel .lore textarea').fill('大学同学，说话很快。');
   await a.wait(s => s.friends[0].lore?.about.includes('大学'), 5000);
   await a.shot('lore-friend');
   await sleep(1500);
   ok('notes about a friend stay on this computer', await cs[1].state(s => !s.friends[0].got));
-  await a.page.locator('dialog .switch input').click();
+  await a.page.locator('.panel .lore .switch input').click();
   await cs[1].wait(s => s.friends[0].got?.about.includes('大学'), 10000);
   ok('sharing them is a deliberate switch', true);
-  await a.page.locator('dialog .switch input').click();
+  await a.page.locator('.panel .lore .switch input').click();
   await cs[1].wait(s => !s.friends[0].got, 10000);
   ok('and can be taken back', true);
   const errs = [a, c, cs[1]].flatMap(x => x.errors);
