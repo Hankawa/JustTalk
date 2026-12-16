@@ -1,1 +1,33 @@
-import { launch, sleep } from './lib.mjs'; const c = await launch('shots'); const p = c.page; await sleep(600); await c.shot('ob1'); await p.getByRole('textbox').fill('小林'); await p.locator('.hues button').nth(7).click(); await p.locator('footer .main').click(); await sleep(300); await c.shot('ob2'); await p.locator('footer .main').click(); await sleep(900); await c.shot('ob3'); await p.locator('footer .main').click(); await c.wait(s => s.engine?.speak === 'ready' && !s.busy, 90000); await sleep(400); await c.shot('ob4'); await p.locator('footer .main').click(); await sleep(400); await c.shot('ob5'); await p.locator('footer .main').click(); await sleep(1500); await c.shot('home'); console.log('engine', JSON.stringify(await c.state(s => ({ d: s.engine.device, p: s.engine.probe, r: s.relays })))); await p.getByRole('button', { name: /设置|Settings/ }).click(); await sleep(400); for (const k of ['声音', '音频', '翻译能力', '网络', '隐私']) { await p.locator('.settings nav button', { hasText: k }).click(); await sleep(300); await c.shot('set-' + ['声音', '音频', '翻译能力', '网络', '隐私'].indexOf(k)); } console.log('errors', c.errors); await c.close();
+import { launch, sleep } from './lib.mjs';
+const c = await launch('shots');
+const p = c.page;
+await sleep(600);
+await c.shot('ob1');
+await p.getByRole('textbox').fill('小林');
+await p.locator('.hues button').nth(7).click();
+await p.locator('footer .main').click();
+await sleep(300);
+await c.shot('ob2');
+await p.locator('footer .main').click();
+await sleep(900);
+await c.shot('ob3');
+await p.locator('footer .main').click();
+await c.wait(s => s.engine?.speak === 'ready' && !s.busy, 90000);
+await sleep(400);
+await c.shot('ob4');
+await p.locator('footer .main').click();
+await sleep(400);
+await c.shot('ob5');
+await p.locator('footer .main').click();
+await sleep(1500);
+await c.shot('home');
+console.log('engine', JSON.stringify(await c.state(s => ({ d: s.engine.device, p: s.engine.probe, r: s.relays }))));
+await p.getByRole('button', { name: /设置|Settings/ }).click();
+await sleep(400);
+for (const k of ['声音', '音频', '翻译能力', '网络', '隐私']) {
+  await p.locator('.settings nav button', { hasText: k }).click();
+  await sleep(300);
+  await c.shot('set-' + ['声音', '音频', '翻译能力', '网络', '隐私'].indexOf(k));
+}
+console.log('errors', c.errors);
+await c.close();

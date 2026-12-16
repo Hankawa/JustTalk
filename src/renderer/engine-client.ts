@@ -1,16 +1,139 @@
-import type { Caps, EngineStatus, Piece, ProbeResult, SpeakRequest, VoiceProfile } from '../shared/types.ts'; import type { ModelState } from '../engine/models.ts'; import type { Lang } from '../shared/langs.ts';
-export interface Bridge { load(): Promise<any>; save(k: string, v: unknown): Promise<void>; info(): Promise<{ version: string; cpu: string; cores: number; ramGB: number; locale: string; link?: string; e2e: boolean; data: string }>; linkTaken(): void; openExternal(u: string): void; pickModel(): Promise<string[]>; pickModelsDir(): Promise<string | undefined>; showFolder(w: 'logs' | 'models'): void; inCall(b: boolean): void; attention(): void; focus(): void; engineLink(): Promise<void>; setDevice(d: string): void; win(a: 'min' | 'max' | 'close'): void; onLink(f: (l: string) => void): () => void; onMax(f: (b: boolean) => void): () => void }
+import type { Caps, EngineStatus, Piece, ProbeResult, SpeakRequest, VoiceProfile } from '../shared/types.ts';
+import type { ModelState } from '../engine/models.ts';
+import type { Lang } from '../shared/langs.ts';
+export interface Bridge {
+  load(): Promise<any>;
+  save(k: string, v: unknown): Promise<void>;
+  info(): Promise<{
+    version: string;
+    cpu: string;
+    cores: number;
+    ramGB: number;
+    locale: string;
+    link?: string;
+    e2e: boolean;
+    data: string;
+  }>;
+  linkTaken(): void;
+  openExternal(u: string): void;
+  pickModel(): Promise<string[]>;
+  pickModelsDir(): Promise<string | undefined>;
+  showFolder(w: 'logs' | 'models'): void;
+  inCall(b: boolean): void;
+  attention(): void;
+  focus(): void;
+  engineLink(): Promise<void>;
+  setDevice(d: string): void;
+  win(a: 'min' | 'max' | 'close'): void;
+  onLink(f: (l: string) => void): () => void;
+  onMax(f: (b: boolean) => void): () => void;
+}
 export const jt: Bridge = (window as any).jt;
-type Ev = { status: EngineStatus; model: ModelState; speech: { stream: string; uid: number; active: boolean }; partial: { stream: string; uid: number; seq: number; text: string; lang?: Lang }; tentative: { stream: string; uid: number; seq: number; text: string; lang: Lang }; piece: Piece; utteranceEnd: { stream: string; uid: number }; dropped: { stream: string; uid: number; seq: number }; fault: string; link: null };
+type Ev = {
+  status: EngineStatus;
+  model: ModelState;
+  speech: { stream: string; uid: number; active: boolean };
+  partial: { stream: string; uid: number; seq: number; text: string; lang?: Lang };
+  tentative: { stream: string; uid: number; seq: number; text: string; lang: Lang };
+  piece: Piece;
+  utteranceEnd: { stream: string; uid: number };
+  dropped: { stream: string; uid: number; seq: number };
+  fault: string;
+  link: null;
+};
 /** Typed client for the engine process. Survives engine restarts: pending calls fail fast and `link` fires when a new engine is attached. */
 export class EngineClient {
-  private port?: MessagePort; private n = 0; private wait = new Map<number, { ok: (v: any) => void; no: (e: Error) => void; pcm?: (p: Int16Array) => void }>(); private subs = new Map<string, Set<(d: any) => void>>(); private linked: Promise<void>; private mark!: () => void;
-  constructor() { this.linked = new Promise(r => { this.mark = r; }); window.addEventListener('message', e => { if (e.source !== window || e.data !== 'jt:engine-port') return; this.port?.close(); for (const w of this.wait.values()) w.no(new Error('engine-restarted')); this.wait.clear(); this.port = e.ports[0]; this.port.onmessage = m => this.got(m.data); this.mark(); this.fire('link', null); }); void jt.engineLink(); }
-  private got(m: any) { if (m.ev) return this.fire(m.ev, m.d); const w = this.wait.get(m.i); if (!w) return; if (m.pcm) return w.pcm?.(m.pcm); this.wait.delete(m.i); if ('e' in m) w.no(new Error(m.e)); else w.ok(m.r); }
-  private fire(ev: string, d: any) { for (const f of this.subs.get(ev) ?? []) f(d); } on<K extends keyof Ev>(ev: K, f: (d: Ev[K]) => void) { let s = this.subs.get(ev); if (!s) this.subs.set(ev, s = new Set()); s.add(f); if (ev === 'link' && this.port) queueMicrotask(() => f(null as any)); return () => { s!.delete(f); }; }
-  async call<T = any>(m: string, a?: any, pcm?: (p: Int16Array) => void, transfer: Transferable[] = []): Promise<T> { await this.linked; return new Promise<T>((ok, no) => { const i = ++this.n; this.wait.set(i, { ok, no, pcm }); this.port!.postMessage({ i, m, a }, transfer); }); }
-  push(id: string, x: Float32Array) { this.port?.postMessage({ push: id, pcm: x }); }
-  status() { return this.call<EngineStatus>('status'); } caps() { return this.call<Caps>('caps'); } models() { return this.call<{ list: ModelState[]; free: number; dir: string }>('models'); } start() { return this.call<EngineStatus>('start'); } probe() { return this.call<ProbeResult>('probe'); }
-  translate(text: string, to: Lang, o: any) { return this.call<string>('translate', { text, to, o }); } speak(r: SpeakRequest, f: (p: Int16Array) => void) { return this.call<{ seconds: number }>('speak', r, f); } cancelSpeak(id: string) { void this.call('cancelSpeak', { id }).catch(() => {}); } openStream(id: string, expressive: boolean, langs: Lang[]) { return this.call<boolean>('openStream', { id, expressive, langs }); } closeStream(id: string) { void this.call('closeStream', { id }).catch(() => {}); } flush(id: string) { void this.call('flushStream', { id }).catch(() => {}); }
-  enrol(pcm: Float32Array, langs: Lang[]) { return this.call<{ profile: VoiceProfile; lang: Lang; text: string }>('enrol', { pcm, langs }); } voiceFromCall(pcm: Float32Array) { return this.call<VoiceProfile | undefined>('voiceFromCall', { pcm }); }
+  private port?: MessagePort;
+  private n = 0;
+  private wait = new Map<number, { ok: (v: any) => void; no: (e: Error) => void; pcm?: (p: Int16Array) => void }>();
+  private subs = new Map<string, Set<(d: any) => void>>();
+  private linked: Promise<void>;
+  private mark!: () => void;
+  constructor() {
+    this.linked = new Promise(r => {
+      this.mark = r;
+    });
+    window.addEventListener('message', e => {
+      if (e.source !== window || e.data !== 'jt:engine-port') return;
+      this.port?.close();
+      for (const w of this.wait.values()) w.no(new Error('engine-restarted'));
+      this.wait.clear();
+      this.port = e.ports[0];
+      this.port.onmessage = m => this.got(m.data);
+      this.mark();
+      this.fire('link', null);
+    });
+    void jt.engineLink();
+  }
+  private got(m: any) {
+    if (m.ev) return this.fire(m.ev, m.d);
+    const w = this.wait.get(m.i);
+    if (!w) return;
+    if (m.pcm) return w.pcm?.(m.pcm);
+    this.wait.delete(m.i);
+    if ('e' in m) w.no(new Error(m.e));
+    else w.ok(m.r);
+  }
+  private fire(ev: string, d: any) {
+    for (const f of this.subs.get(ev) ?? []) f(d);
+  }
+  on<K extends keyof Ev>(ev: K, f: (d: Ev[K]) => void) {
+    let s = this.subs.get(ev);
+    if (!s) this.subs.set(ev, (s = new Set()));
+    s.add(f);
+    if (ev === 'link' && this.port) queueMicrotask(() => f(null as any));
+    return () => {
+      s!.delete(f);
+    };
+  }
+  async call<T = any>(m: string, a?: any, pcm?: (p: Int16Array) => void, transfer: Transferable[] = []): Promise<T> {
+    await this.linked;
+    return new Promise<T>((ok, no) => {
+      const i = ++this.n;
+      this.wait.set(i, { ok, no, pcm });
+      this.port!.postMessage({ i, m, a }, transfer);
+    });
+  }
+  push(id: string, x: Float32Array) {
+    this.port?.postMessage({ push: id, pcm: x });
+  }
+  status() {
+    return this.call<EngineStatus>('status');
+  }
+  caps() {
+    return this.call<Caps>('caps');
+  }
+  models() {
+    return this.call<{ list: ModelState[]; free: number; dir: string }>('models');
+  }
+  start() {
+    return this.call<EngineStatus>('start');
+  }
+  probe() {
+    return this.call<ProbeResult>('probe');
+  }
+  translate(text: string, to: Lang, o: any) {
+    return this.call<string>('translate', { text, to, o });
+  }
+  speak(r: SpeakRequest, f: (p: Int16Array) => void) {
+    return this.call<{ seconds: number }>('speak', r, f);
+  }
+  cancelSpeak(id: string) {
+    void this.call('cancelSpeak', { id }).catch(() => {});
+  }
+  openStream(id: string, expressive: boolean, langs: Lang[]) {
+    return this.call<boolean>('openStream', { id, expressive, langs });
+  }
+  closeStream(id: string) {
+    void this.call('closeStream', { id }).catch(() => {});
+  }
+  flush(id: string) {
+    void this.call('flushStream', { id }).catch(() => {});
+  }
+  enrol(pcm: Float32Array, langs: Lang[]) {
+    return this.call<{ profile: VoiceProfile; lang: Lang; text: string }>('enrol', { pcm, langs });
+  }
+  voiceFromCall(pcm: Float32Array) {
+    return this.call<VoiceProfile | undefined>('voiceFromCall', { pcm });
+  }
 }

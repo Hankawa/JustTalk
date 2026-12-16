@@ -1,14 +1,72 @@
-import type { Lang } from './langs.ts'; import type { VoiceProfile } from '../engine/tts.ts'; import type { Gpu } from '../engine/native.ts';
+import type { Lang } from './langs.ts';
+import type { VoiceProfile } from '../engine/tts.ts';
+import type { Gpu } from '../engine/native.ts';
 export type { VoiceProfile, Gpu };
 export type StageState = 'stopped' | 'starting' | 'ready' | 'failed';
-export interface ProbeResult { asrMs: number; mtMs: number; voiceFirstMs: number; voiceRtf: number; verdict: 'smooth' | 'ok' | 'captions' | 'none'; at: number }
-export interface EngineStatus { hear: StageState; translate: StageState; speak: StageState; device: string; onGpu: boolean; gpus: Gpu[]; errors: string[]; probe?: ProbeResult; pids: number[] }
+export interface ProbeResult {
+  asrMs: number;
+  mtMs: number;
+  voiceFirstMs: number;
+  voiceRtf: number;
+  verdict: 'smooth' | 'ok' | 'captions' | 'none';
+  at: number;
+}
+export interface EngineStatus {
+  hear: StageState;
+  translate: StageState;
+  speak: StageState;
+  device: string;
+  onGpu: boolean;
+  gpus: Gpu[];
+  errors: string[];
+  probe?: ProbeResult;
+  pids: number[];
+}
 /** What a participant's computer can do for the conversation. */
-export interface Caps { hear: boolean; translate: boolean; speak: boolean; power: number }
-export interface Piece { stream: string; uid: number; seq: number; text: string; lang: Lang; startMs: number; endMs: number; nonverbal?: boolean; /** how sure the recogniser was, 0..1 */ conf?: number; weak?: string[]; mood: number; asrMs: number; spk?: string }
+export interface Caps {
+  hear: boolean;
+  translate: boolean;
+  speak: boolean;
+  power: number;
+}
+export interface Piece {
+  stream: string;
+  uid: number;
+  seq: number;
+  text: string;
+  lang: Lang;
+  startMs: number;
+  endMs: number;
+  nonverbal?: boolean;
+  /** how sure the recogniser was, 0..1 */ conf?: number;
+  weak?: string[];
+  mood: number;
+  asrMs: number;
+  spk?: string;
+}
 /** What the app knows about a conversation. `people`: everybody who may be mentioned, with the language their nickname comes from. */
 /** Background people wrote for a group or a friend. Plain words; `at` decides which of two edits is newer. */
-export interface Word { w: string; /** other names for it, or what it means */ aka: string[] }
-export interface Background { about: string; words: Word[]; at: number }
-export interface LoreInput { people: { name: string; lang: Lang; aka: string[] }[]; words: { w: string; aka: string[] }[]; about: string; /** languages heard and spoken here */ langs: Lang[] }
-export interface SpeakRequest { id: string; text: string; lang: Lang; voice?: VoiceProfile; spk?: string; spkSec?: number; mood?: number }
+export interface Word {
+  w: string;
+  /** other names for it, or what it means */ aka: string[];
+}
+export interface Background {
+  about: string;
+  words: Word[];
+  at: number;
+}
+export interface LoreInput {
+  people: { name: string; lang: Lang; aka: string[] }[];
+  words: { w: string; aka: string[] }[];
+  about: string;
+  /** languages heard and spoken here */ langs: Lang[];
+}
+export interface SpeakRequest {
+  id: string;
+  text: string;
+  lang: Lang;
+  voice?: VoiceProfile;
+  spk?: string;
+  spkSec?: number;
+  mood?: number;
+}

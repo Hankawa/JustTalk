@@ -1,20 +1,225 @@
-import { test } from 'node:test'; import assert from 'node:assert/strict'; import { Interpreter, type Ai, type Io, type Line, type WirePiece } from '../../src/net/interpreter.ts'; import { assignee, duties, type Member } from '../../src/net/plan.ts'; import type { Lang } from '../../src/shared/langs.ts';
-const C = (o = {}) => ({ hear: true, translate: true, speak: true, power: 3, ...o }), none = { hear: false, translate: false, speak: false, power: 0 }; const M = (id: string, hears: Lang[], o: Partial<Member> = {}): Member => ({ id, name: id, hears, caps: C(), voiceShare: 'all', connected: true, ...o }); const sleep = (n: number) => new Promise(r => setTimeout(r, n));
-const rig = (me: string, members: Member[], o: { slow?: number; fail?: boolean; backlog?: number } = {}) => { const log: any = { speak: [], tr: [], play: [], sent: [], audio: [], orig: [], lines: new Map<string, Line>() }; const cache = new Map<string, Promise<string>>(); const ai: Ai = { translate: (t, to) => { const k = to + t; let p = cache.get(k); if (!p) { log.tr.push([t, to]); p = o.fail ? Promise.reject(new Error('x')) : sleep(5).then(() => `${to}(${t})`); p.catch(() => {}); cache.set(k, p); } return p; }, speak: async (r, on) => { log.speak.push(r); await sleep(o.slow ?? 5); on(new Int16Array(240)); on(new Int16Array(240)); return { seconds: 0.02 }; }, cancelSpeak: id => log.speak.push('cancel ' + id) };
-  const io: Io = { lines: l => log.lines.set(l.key, l), play: (w, c, p) => log.play.push([w, c, p?.length ?? 'end']), backlog: () => o.backlog ?? 0, original: (w, s) => log.orig.push([w, s]), send: (to, m) => log.sent.push([to, m]), sendAudio: (to, h, p) => log.audio.push([to, h.s, p?.length ?? 'end']) }; const x = new Interpreter(me, ai, io); for (const m of members) x.members.set(m.id, m); return { x, log }; };
-const P = (uid: number, text: string, lang: Lang, o = {}): WirePiece => ({ uid, seq: 0, text, lang, sec: 2, mood: 0, ...o });
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Interpreter, type Ai, type Io, type Line, type WirePiece } from '../../src/net/interpreter.ts';
+import { assignee, duties, type Member } from '../../src/net/plan.ts';
+import type { Lang } from '../../src/shared/langs.ts';
+const C = (o = {}) => ({ hear: true, translate: true, speak: true, power: 3, ...o }),
+  none = { hear: false, translate: false, speak: false, power: 0 };
+const M = (id: string, hears: Lang[], o: Partial<Member> = {}): Member => ({
+  id,
+  name: id,
+  hears,
+  caps: C(),
+  voiceShare: 'all',
+  connected: true,
+  ...o,
+});
+const sleep = (n: number) => new Promise(r => setTimeout(r, n));
+const rig = (me: string, members: Member[], o: { slow?: number; fail?: boolean; backlog?: number } = {}) => {
+  const log: any = { speak: [], tr: [], play: [], sent: [], audio: [], orig: [], lines: new Map<string, Line>() };
+  const cache = new Map<string, Promise<string>>();
+  const ai: Ai = {
+    translate: (t, to) => {
+      const k = to + t;
+      let p = cache.get(k);
+      if (!p) {
+        log.tr.push([t, to]);
+        p = o.fail ? Promise.reject(new Error('x')) : sleep(5).then(() => `${to}(${t})`);
+        p.catch(() => {});
+        cache.set(k, p);
+      }
+      return p;
+    },
+    speak: async (r, on) => {
+      log.speak.push(r);
+      await sleep(o.slow ?? 5);
+      on(new Int16Array(240));
+      on(new Int16Array(240));
+      return { seconds: 0.02 };
+    },
+    cancelSpeak: id => log.speak.push('cancel ' + id),
+  };
+  const io: Io = {
+    lines: l => log.lines.set(l.key, l),
+    play: (w, c, p) => log.play.push([w, c, p?.length ?? 'end']),
+    backlog: () => o.backlog ?? 0,
+    original: (w, s) => log.orig.push([w, s]),
+    send: (to, m) => log.sent.push([to, m]),
+    sendAudio: (to, h, p) => log.audio.push([to, h.s, p?.length ?? 'end']),
+  };
+  const x = new Interpreter(me, ai, io);
+  for (const m of members) x.members.set(m.id, m);
+  return { x, log };
+};
+const P = (uid: number, text: string, lang: Lang, o = {}): WirePiece => ({
+  uid,
+  seq: 0,
+  text,
+  lang,
+  sec: 2,
+  mood: 0,
+  ...o,
+});
 const four = () => [M('A', ['zh']), M('B', ['ja']), M('C', ['ko']), M('D', ['en'])];
-test('four people, four languages: every listener gets exactly their own language', async () => { const out: Record<string, string[]> = {}; for (const me of ['B', 'C', 'D']) { const { x, log } = rig(me, four()); x.piece('A', P(1, '你好', 'zh')); await sleep(40); out[me] = log.speak.map((s: any) => s.text); assert.equal(log.sent.length, 0, 'capable listeners need no help'); } assert.deepEqual(out, { B: ['ja(你好)'], C: ['ko(你好)'], D: ['en(你好)'] }); });
-test('a language the listener knows is never translated', async () => { const { x, log } = rig('A', [M('A', ['zh', 'en']), M('D', ['en'])]); x.piece('D', P(1, 'hello', 'en')); await sleep(20); assert.equal(log.tr.length, 0); assert.equal(log.lines.get('D:1:0').state, undefined); x.piece('D', P(2, 'おはよう', 'ja')); await sleep(30); assert.deepEqual(log.tr, [['おはよう', 'zh']], 'mid-call language switch'); });
-test('weak listener is served by the speaker, in the speaker\'s own process', async () => { const ms = [M('A', ['zh']), M('B', ['ja'], { caps: none })]; assert.deepEqual(assignee(ms[0], ms[1], ms), { id: 'A', audio: true }); const { x, log } = rig('A', ms); x.piece('A', P(1, '你好', 'zh')); await sleep(40); assert.equal(log.sent[0][0], 'B'); assert.equal(log.sent[0][1].text, 'ja(你好)'); assert.deepEqual(log.audio.map((a: any) => a[2]), [240, 240, 'end']); assert.equal(log.play.length, 0); });
-test('two weak friends are helped by the strongest third member, deterministically', () => { const ms = [M('A', ['zh'], { caps: none }), M('B', ['ja'], { caps: none }), M('C', ['ko'], { caps: C({ power: 2 }) }), M('D', ['en'])]; assert.equal(assignee(ms[0], ms[1], ms)!.id, 'D'); assert.equal(assignee(ms[0], ms[1], [...ms].reverse())!.id, 'D'); assert.deepEqual(duties('D', ms[0], ms).map(d => [d.lang, d.to]), [['ja', ['B']], ['en', ['D']]]); assert.deepEqual(duties('C', ms[0], ms).map(d => d.to), [['C']]); });
-test('"my voice stays here" keeps synthesis on the speaker\'s computer', () => { const ms = [M('A', ['zh'], { voiceShare: 'self' }), M('B', ['ja'])]; assert.equal(assignee(ms[0], ms[1], ms)!.id, 'A'); });
-test('without consent, neither profile nor live embedding is used', async () => { const { x, log } = rig('B', [M('A', ['zh'], { voiceShare: 'none', voice: { v: 2, id: 'vvvv', spk: 'x' } }), M('B', ['ja'])]); x.piece('A', P(1, '你好', 'zh', { spk: 'live' })); await sleep(30); assert.equal(log.speak[0].voice, undefined); assert.equal(log.speak[0].spk, undefined); });
-test('captions-only computers still translate text', () => { const ms = [M('A', ['zh'], { caps: C({ speak: false }) }), M('B', ['ja'], { caps: C({ speak: false, power: 1 }) })]; assert.deepEqual(assignee(ms[0], ms[1], ms), { id: 'B', audio: false }); });
-test('one slow speaker does not block another', async () => { const { x, log } = rig('D', four(), { slow: 60 }); x.piece('A', P(1, 'a1', 'zh')); x.piece('A', P(2, 'a2', 'zh')); x.piece('B', P(1, 'b1', 'ja')); await sleep(40); assert.deepEqual(log.speak.map((s: any) => s.text).sort(), ['en(a1)', 'en(b1)'], 'A and B run in parallel; a2 waits for a1'); await sleep(140); assert.deepEqual([...new Set(log.play.filter((p: any) => p[0] === 'A').map((p: any) => p[1]))], ['A:1:0', 'A:2:0'], 'order within a speaker is kept'); });
-test('far behind: old speech becomes captions, the newest is still spoken', async () => { const { x, log } = rig('D', four(), { backlog: 30 }); for (let i = 1; i <= 3; i++) x.piece('A', P(i, 't' + i, 'zh')); await sleep(90); assert.deepEqual([1, 2, 3].map(i => log.lines.get(`A:${i}:0`).state), ['skipped', 'skipped', 'done']); assert.ok(log.lines.get('A:1:0').out); });
-test('laughter is played as the original sound', async () => { const { x, log } = rig('D', four()); x.piece('A', P(1, '哈哈哈', 'zh', { nonverbal: true })); await sleep(20); assert.deepEqual(log.orig, [['A', 2]]); assert.equal(log.tr.length, 0); });
-test('duplicates are ignored, speculation is reused, failures surface', async () => { const { x, log } = rig('D', four()); x.tentative('A', { text: '好', lang: 'zh' }); x.piece('A', P(1, '好', 'zh')); x.piece('A', P(1, '好', 'zh')); await sleep(30); assert.equal(log.tr.length, 1); assert.equal(log.speak.length, 1); const f = rig('D', four(), { fail: true }); f.x.piece('A', P(1, '好', 'zh')); await sleep(20); assert.equal(f.log.lines.get('A:1:0').state, 'failed'); });
-test('a corrected sentence replaces caption and voice everywhere', async () => { const { x, log } = rig('D', four()); x.piece('A', P(1, '那个分明', 'zh', { unsure: true })); await sleep(40); assert.equal(log.lines.get('A:1:0').out, 'en(那个分明)'); x.amend('A', { uid: 1, seq: 0, text: '那个风评', lang: 'zh' }); await sleep(40); const l = log.lines.get('A:1:0'); assert.equal(l.out, 'en(那个风评)'); assert.equal(l.fixed, 1); assert.equal(l.unsure, false); assert.equal(log.speak.at(-1).text, 'en(那个风评)'); assert.equal(log.play.at(-1)[1], 'A:1:100', 'its own clip'); x.amend('A', { uid: 9, seq: 0, text: 'x', lang: 'zh' }); assert.equal(log.lines.size, 1, 'unknown lines are ignored'); });
-test('a correction overtakes a translation still being made', async () => { const { x, log } = rig('D', four()); x.piece('A', P(1, '错的', 'zh')); x.amend('A', { uid: 1, seq: 0, text: '对的', lang: 'zh' }); await sleep(60); assert.equal(log.lines.get('A:1:0').out, 'en(对的)'); assert.deepEqual(log.speak.map((s: any) => s.text), ['en(对的)']); });
-test('people I half understand are captioned but not voiced over', async () => { const { x, log } = rig('D', four()); x.plain.add('A'); x.piece('A', P(1, '你好', 'zh')); x.piece('B', P(1, 'やあ', 'ja')); await sleep(40); assert.deepEqual(log.speak.map((s: any) => s.text), ['en(やあ)']); assert.equal(log.lines.get('A:1:0').out, 'en(你好)'); assert.equal(log.lines.get('A:1:0').state, 'done'); });
+test('four people, four languages: every listener gets exactly their own language', async () => {
+  const out: Record<string, string[]> = {};
+  for (const me of ['B', 'C', 'D']) {
+    const { x, log } = rig(me, four());
+    x.piece('A', P(1, '你好', 'zh'));
+    await sleep(40);
+    out[me] = log.speak.map((s: any) => s.text);
+    assert.equal(log.sent.length, 0, 'capable listeners need no help');
+  }
+  assert.deepEqual(out, { B: ['ja(你好)'], C: ['ko(你好)'], D: ['en(你好)'] });
+});
+test('a language the listener knows is never translated', async () => {
+  const { x, log } = rig('A', [M('A', ['zh', 'en']), M('D', ['en'])]);
+  x.piece('D', P(1, 'hello', 'en'));
+  await sleep(20);
+  assert.equal(log.tr.length, 0);
+  assert.equal(log.lines.get('D:1:0').state, undefined);
+  x.piece('D', P(2, 'おはよう', 'ja'));
+  await sleep(30);
+  assert.deepEqual(log.tr, [['おはよう', 'zh']], 'mid-call language switch');
+});
+test("weak listener is served by the speaker, in the speaker's own process", async () => {
+  const ms = [M('A', ['zh']), M('B', ['ja'], { caps: none })];
+  assert.deepEqual(assignee(ms[0], ms[1], ms), { id: 'A', audio: true });
+  const { x, log } = rig('A', ms);
+  x.piece('A', P(1, '你好', 'zh'));
+  await sleep(40);
+  assert.equal(log.sent[0][0], 'B');
+  assert.equal(log.sent[0][1].text, 'ja(你好)');
+  assert.deepEqual(
+    log.audio.map((a: any) => a[2]),
+    [240, 240, 'end'],
+  );
+  assert.equal(log.play.length, 0);
+});
+test('two weak friends are helped by the strongest third member, deterministically', () => {
+  const ms = [
+    M('A', ['zh'], { caps: none }),
+    M('B', ['ja'], { caps: none }),
+    M('C', ['ko'], { caps: C({ power: 2 }) }),
+    M('D', ['en']),
+  ];
+  assert.equal(assignee(ms[0], ms[1], ms)!.id, 'D');
+  assert.equal(assignee(ms[0], ms[1], [...ms].reverse())!.id, 'D');
+  assert.deepEqual(
+    duties('D', ms[0], ms).map(d => [d.lang, d.to]),
+    [
+      ['ja', ['B']],
+      ['en', ['D']],
+    ],
+  );
+  assert.deepEqual(
+    duties('C', ms[0], ms).map(d => d.to),
+    [['C']],
+  );
+});
+test('"my voice stays here" keeps synthesis on the speaker\'s computer', () => {
+  const ms = [M('A', ['zh'], { voiceShare: 'self' }), M('B', ['ja'])];
+  assert.equal(assignee(ms[0], ms[1], ms)!.id, 'A');
+});
+test('without consent, neither profile nor live embedding is used', async () => {
+  const { x, log } = rig('B', [
+    M('A', ['zh'], { voiceShare: 'none', voice: { v: 2, id: 'vvvv', spk: 'x' } }),
+    M('B', ['ja']),
+  ]);
+  x.piece('A', P(1, '你好', 'zh', { spk: 'live' }));
+  await sleep(30);
+  assert.equal(log.speak[0].voice, undefined);
+  assert.equal(log.speak[0].spk, undefined);
+});
+test('captions-only computers still translate text', () => {
+  const ms = [M('A', ['zh'], { caps: C({ speak: false }) }), M('B', ['ja'], { caps: C({ speak: false, power: 1 }) })];
+  assert.deepEqual(assignee(ms[0], ms[1], ms), { id: 'B', audio: false });
+});
+test('one slow speaker does not block another', async () => {
+  const { x, log } = rig('D', four(), { slow: 60 });
+  x.piece('A', P(1, 'a1', 'zh'));
+  x.piece('A', P(2, 'a2', 'zh'));
+  x.piece('B', P(1, 'b1', 'ja'));
+  await sleep(40);
+  assert.deepEqual(
+    log.speak.map((s: any) => s.text).sort(),
+    ['en(a1)', 'en(b1)'],
+    'A and B run in parallel; a2 waits for a1',
+  );
+  await sleep(140);
+  assert.deepEqual(
+    [...new Set(log.play.filter((p: any) => p[0] === 'A').map((p: any) => p[1]))],
+    ['A:1:0', 'A:2:0'],
+    'order within a speaker is kept',
+  );
+});
+test('far behind: old speech becomes captions, the newest is still spoken', async () => {
+  const { x, log } = rig('D', four(), { backlog: 30 });
+  for (let i = 1; i <= 3; i++) x.piece('A', P(i, 't' + i, 'zh'));
+  await sleep(90);
+  assert.deepEqual(
+    [1, 2, 3].map(i => log.lines.get(`A:${i}:0`).state),
+    ['skipped', 'skipped', 'done'],
+  );
+  assert.ok(log.lines.get('A:1:0').out);
+});
+test('laughter is played as the original sound', async () => {
+  const { x, log } = rig('D', four());
+  x.piece('A', P(1, '哈哈哈', 'zh', { nonverbal: true }));
+  await sleep(20);
+  assert.deepEqual(log.orig, [['A', 2]]);
+  assert.equal(log.tr.length, 0);
+});
+test('duplicates are ignored, speculation is reused, failures surface', async () => {
+  const { x, log } = rig('D', four());
+  x.tentative('A', { text: '好', lang: 'zh' });
+  x.piece('A', P(1, '好', 'zh'));
+  x.piece('A', P(1, '好', 'zh'));
+  await sleep(30);
+  assert.equal(log.tr.length, 1);
+  assert.equal(log.speak.length, 1);
+  const f = rig('D', four(), { fail: true });
+  f.x.piece('A', P(1, '好', 'zh'));
+  await sleep(20);
+  assert.equal(f.log.lines.get('A:1:0').state, 'failed');
+});
+test('a corrected sentence replaces caption and voice everywhere', async () => {
+  const { x, log } = rig('D', four());
+  x.piece('A', P(1, '那个分明', 'zh', { unsure: true }));
+  await sleep(40);
+  assert.equal(log.lines.get('A:1:0').out, 'en(那个分明)');
+  x.amend('A', { uid: 1, seq: 0, text: '那个风评', lang: 'zh' });
+  await sleep(40);
+  const l = log.lines.get('A:1:0');
+  assert.equal(l.out, 'en(那个风评)');
+  assert.equal(l.fixed, 1);
+  assert.equal(l.unsure, false);
+  assert.equal(log.speak.at(-1).text, 'en(那个风评)');
+  assert.equal(log.play.at(-1)[1], 'A:1:100', 'its own clip');
+  x.amend('A', { uid: 9, seq: 0, text: 'x', lang: 'zh' });
+  assert.equal(log.lines.size, 1, 'unknown lines are ignored');
+});
+test('a correction overtakes a translation still being made', async () => {
+  const { x, log } = rig('D', four());
+  x.piece('A', P(1, '错的', 'zh'));
+  x.amend('A', { uid: 1, seq: 0, text: '对的', lang: 'zh' });
+  await sleep(60);
+  assert.equal(log.lines.get('A:1:0').out, 'en(对的)');
+  assert.deepEqual(
+    log.speak.map((s: any) => s.text),
+    ['en(对的)'],
+  );
+});
+test('people I half understand are captioned but not voiced over', async () => {
+  const { x, log } = rig('D', four());
+  x.plain.add('A');
+  x.piece('A', P(1, '你好', 'zh'));
+  x.piece('B', P(1, 'やあ', 'ja'));
+  await sleep(40);
+  assert.deepEqual(
+    log.speak.map((s: any) => s.text),
+    ['en(やあ)'],
+  );
+  assert.equal(log.lines.get('A:1:0').out, 'en(你好)');
+  assert.equal(log.lines.get('A:1:0').state, 'done');
+});

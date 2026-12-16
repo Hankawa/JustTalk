@@ -1,0 +1,11 @@
+dist
+release
+exe
+.lab
+node_modules
+resources
+package-lock.json
+demo/friends.json
+src/shared/pinyin.ts
+docs
+*.md
