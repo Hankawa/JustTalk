@@ -1745,14 +1745,14 @@ dialog.big {
   width: min(900px, calc(100vw - 32px));
   height: min(680px, calc(100vh - 48px));
 }
-.big .dlg {
+.big > .dlg {
   height: 100%;
   padding: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
-.big .dlg > header {
+.big > .dlg > header {
   padding: 16px 14px 8px 26px;
   margin: 0;
 }
@@ -2270,4 +2270,26 @@ dialog.big {
     animation-iteration-count: 1 !important;
     transition: none !important;
   }
+}
+
+/* cards */
+.idcard {
+  width: 100%;
+  max-width: 440px;
+  display: block;
+  filter: drop-shadow(0 6px 18px oklch(25% 0.04 300 / 0.22));
+}
+dialog .idcard {
+  max-width: 320px;
+  justify-self: center;
+}
+.elsewhere {
+  align-content: center;
+  justify-items: center;
+  gap: 18px;
+  padding: 40px;
+  text-align: center;
+}
+.elsewhere p {
+  max-width: 46ch;
 }

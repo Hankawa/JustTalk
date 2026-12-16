@@ -74,7 +74,13 @@ export class Speaker {
     if (!r.ok) throw new Error('voice: ' + (await r.text()).slice(0, 200));
     return r;
   }
-  async extract(pcm24k: Float32Array, spkOnly: boolean): Promise<{ spk: string; rvq: string; frames: number }> {
+  private said = 0;
+  /** Sentences spoken since the server started. Its graphics memory creeps up with use (the driver keeps what was freed), so the engine renews it. */
+  get used() {
+    return this.said;
+  }
+  async extract(all: Float32Array, spkOnly: boolean): Promise<{ spk: string; rvq: string; frames: number }> {
+    const pcm24k = spkOnly && all.length > RATE * 20 ? all.subarray(all.length - RATE * 20) : all;
     const j = await (
       await this.post('/v1/audio/voices/extract', {
         wav_b64: wav16(pcm24k, RATE).toString('base64'),
@@ -84,6 +90,7 @@ export class Speaker {
     return { spk: j.spk_b64, rvq: j.rvq_b64, frames: j.frames };
   }
   async *speak(o: SpeakOpts): AsyncGenerator<Int16Array> {
+    this.said++;
     const r = await this.post(
       '/v1/audio/speech',
       {

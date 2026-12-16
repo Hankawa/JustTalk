@@ -4,7 +4,7 @@
 
 | Component | Version | Licence | Source |
 |---|---|---|---|
-| llama.cpp / ggml (speech recognition and translation servers, Vulkan and CPU back ends) | b13335 | MIT | github.com/ggml-org/llama.cpp |
+| llama.cpp / ggml (speech recognition and translation servers, Vulkan and CPU back ends; the server is modified: see `native/patch-llama.mjs`) | b13335 | MIT | github.com/ggml-org/llama.cpp |
 | qwentts.cpp (voice server, modified: see `native/patch-qwentts.mjs`) | f7e9ad5 | MIT | github.com/ServeurpersoCom/qwentts.cpp |
 | audio.cpp / ggml (server for the extra voices, Vulkan) | v0.9.8 | see `resources/native/audio/LICENSE` in the installation | github.com/0xShug0/audio.cpp |
 | electron-updater | 6 | MIT | github.com/electron-userland/electron-builder |
@@ -12,6 +12,7 @@
 | sherpa-onnx (voice activity detection runtime, includes ONNX Runtime, MIT) | 2.0.4 | Apache-2.0 | github.com/k2-fsa/sherpa-onnx |
 | Silero VAD model | v4/v5 ONNX | MIT | github.com/snakers4/silero-vad |
 | Electron, Chromium | 45 | MIT, BSD and others (`LICENSES.chromium.html`) | electronjs.org |
+| Mean speaker description, 1024 numbers computed from 89 recordings of FLEURS (Google) | – | CC BY 4.0 | huggingface.co/datasets/google/fleurs |
 | React | 19 | MIT | react.dev |
 | nostr-tools, @noble/hashes, @noble/curves, @noble/ciphers | – | Unlicense / MIT | github.com/nbd-wtf/nostr-tools |
 | LLVM OpenMP runtime | – | Apache-2.0 with LLVM exception | llvm.org |

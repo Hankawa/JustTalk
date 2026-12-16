@@ -1,6 +1,6 @@
 // Application state and behaviour. The UI only reads `state` and calls methods here.
 import { ClipReceiver, ClipSender, Mixer } from './audio.ts';
-import { EngineClient, jt } from './engine-client.ts';
+import { EngineClient, jt, type CardInfo } from './engine-client.ts';
 import { Interpreter, type Line, type WirePiece } from '../net/interpreter.ts';
 import { assignee, duties, type VoiceShare } from '../net/plan.ts';
 import { Mesh, type PeerStats } from '../net/mesh.ts';
@@ -16,6 +16,8 @@ import {
   parseInvite,
   roomInvite,
   token,
+  finalizeEvent,
+  verifyEvent,
 } from '../net/crypto.ts';
 import { ModelShare } from '../net/share.ts';
 import { fromB64, isPicture, pictureHash, Pictures, toB64 } from '../net/pictures.ts';
@@ -33,7 +35,8 @@ import { isLang, LANG, scriptLang, type Lang } from '../shared/langs.ts';
 import { latinLang } from '../shared/latin.ts';
 import { CATALOG, filesFor, type Stage } from '../shared/catalog.ts';
 import { spoken } from '../shared/names.ts';
-import type { Background, Caps, EngineStatus, LoreInput, VoiceProfile, Word } from '../shared/types.ts';
+import { fromRecording, learn, milestone, voiceOf, type Learned } from '../shared/voicebank.ts';
+import type { Background, Caps, EngineStatus, LoreInput, Piece, VoiceProfile, Word } from '../shared/types.ts';
 import type { ModelState } from '../engine/models.ts';
 import { makeT, UI_LANGS, type UiLang } from './i18n.ts';
 import type { UpdateState } from '../shared/update.ts';
@@ -69,6 +72,12 @@ export interface Settings {
   autoUpdate: boolean;
   /** friends may fetch the standard models from this computer */
   giveModels: 'ask' | 'yes' | 'no';
+  /** the voice gets better from ordinary talk; stays on this computer */
+  learnVoice: boolean;
+  /** the user has decided who may use their voice. A voice that was only learned is shared with nobody before that. */
+  voiceAsked: boolean;
+  /** has been told that the voice is learned */
+  learnTold: boolean;
 }
 /** How somebody appears everywhere: their picture, or a generated face in their colour. */
 export interface Look {
@@ -87,6 +96,7 @@ export interface Friend extends Look {
   ver?: string;
   hears: Lang[];
   state: 'friend' | 'in' | 'out';
+  /** this is somebody I know, with a new identity */ was?: string;
   seen?: number;
   room?: boolean;
   /** my notes about us; stay here unless `share` */ lore?: Background;
@@ -190,6 +200,10 @@ export interface State {
   fetching?: string[];
   /** a friend asks for model files */
   wantsModels?: string;
+  /** an identity card waiting for its password */
+  cardIn?: Extract<CardInfo, { kind: 'identity' }>;
+  /** the same identity is in use on another computer, which took over later */
+  elsewhere?: boolean;
   /** models unloaded while the app waits in the background */
   asleep?: boolean;
   set: Settings;
@@ -204,7 +218,7 @@ export interface State {
   relays: RelayState[];
   call?: Call;
   incoming?: { from: string; secret: string; name: string; at: number };
-  voice?: { id: string };
+  voice?: { id: string; /** sentences learned from */ n: number; /** only learned, never recorded */ only: boolean };
   toast?: { text: string; kind: 'info' | 'bad'; n: number };
   invite?: { secret: string; name: string };
   info?: Awaited<ReturnType<typeof jt.info>>;
@@ -239,6 +253,9 @@ const DEF: Settings = {
   tray: true,
   autoUpdate: true,
   giveModels: 'ask',
+  learnVoice: true,
+  voiceAsked: false,
+  learnTold: false,
 };
 // Everything from the network is untrusted: strip control / bidi characters, clamp numbers, whitelist languages.
 const str = (x: unknown, n: number) =>
@@ -286,6 +303,7 @@ export const versionCmp = (a: string, b: string) => {
   return 0;
 };
 const GROUP_BEAT = 60e3;
+const MOVED = 25052;
 const STUN = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478', 'stun:stun.miwifi.com:3478'];
 const hueOf = (pk: string) => parseInt(pk.slice(0, 6), 16) % 360;
 const uiFrom = (l: string): UiLang => UI_LANGS.find(([c]) => l.toLowerCase().startsWith(c))?.[0] ?? 'en';
@@ -392,6 +410,14 @@ export class App {
     if (!db.sk) await jt.save('sk', bytesToHex(this.sk));
     const pk = getPublicKey(this.sk);
     this.voice = db.voice?.v === 2 ? db.voice : undefined;
+    // a voice recorded with an earlier version is where learning starts
+    this.learned = db.learned ?? (this.voice ? fromRecording(this.voice.spk) : undefined);
+    this.here =
+      typeof db.here?.id === 'string'
+        ? { id: db.here.id, since: +db.here.since || 0 }
+        : { id: token(10), since: Date.now() };
+    if (!db.here) void jt.save('here', this.here);
+    if (typeof db.formerly === 'string') this.former = App.moved(hexToBytes(db.formerly), pk);
     const set: Settings = {
       ...DEF,
       ui: uiFrom(info.locale),
@@ -480,6 +506,8 @@ export class App {
     this.ai.on('link', () => void this.engineLinked());
     this.bindSpeech();
     setInterval(() => this.presence(false), 40e3);
+    for (const ms of [900, 5000]) setTimeout(() => this.claim(), ms);
+    setInterval(() => this.claim(), 45e3);
     setInterval(() => this.expire(), 15e3);
     setTimeout(() => this.presence(true), 1500);
     setTimeout(() => this.presence(true), 6000);
@@ -540,13 +568,16 @@ export class App {
     return [...s.relays, ...(s.publicRelays || !s.relays.length ? DEFAULT_RELAYS : [])];
   }
   private voiceInfo() {
-    return this.voice ? { id: this.voice.id } : undefined;
+    return this.voice
+      ? { id: this.voice.id, n: this.learned?.n ?? 0, only: !!this.learned && !this.learned.rec }
+      : undefined;
   }
   setProfile(
     p: Partial<Pick<State['me'], 'name' | 'hue' | 'hears' | 'aka' | 'av' | 'face' | 'bio' | 'learning' | 'dnd'>>,
   ) {
     this.up({ me: { ...this.state.me, ...p } });
     for (const k of Object.keys(p) as (keyof typeof p)[]) void jt.save(k, p[k] ?? null);
+    void jt.save('profileAt', Date.now());
     if (p.dnd !== undefined) jt.setBackground({ dnd: p.dnd });
     this.announceSoon();
     this.syncSelf();
@@ -561,6 +592,7 @@ export class App {
   finishOnboarding() {
     this.up({ onboarded: true });
     void jt.save('onboarded', true);
+    this.setSetting({ learnTold: true }); // setting up has just explained it
     this.presence(true);
     this.beat(true);
   }
@@ -586,7 +618,7 @@ export class App {
         this.refreshForeign(x.id);
       }
     if (p.relays || p.publicRelays !== undefined) this.signal.setRelays(this.relayUrls());
-    if (p.voiceShare !== undefined || p.callVoice !== undefined) {
+    if (p.voiceShare !== undefined || p.callVoice !== undefined || p.voiceAsked !== undefined) {
       this.syncSelf();
       this.mesh?.sendAll(this.card());
       this.shareVoice();
@@ -727,11 +759,41 @@ export class App {
   async enrol(pcm: Float32Array) {
     const r = await this.ai.enrol(pcm, this.state.me.hears);
     this.voice = r.profile;
-    await jt.save('voice', r.profile);
+    this.learned = fromRecording(r.profile.spk);
+    await Promise.all([jt.save('voice', r.profile), jt.save('learned', this.learned)]);
     this.up({ voice: this.voiceInfo() });
     this.syncSelf();
     this.shareVoice();
     return r;
+  }
+  private learned?: Learned;
+  private learnSave?: any;
+  /** May others have a description of my voice? Only after recording one on purpose or answering the question; learning it is no permission to pass it on. */
+  private voiceOpen() {
+    const s = this.state.set;
+    return s.voiceShare === 'all' && (!!this.learned?.rec || s.voiceAsked);
+  }
+  /** One of my sentences in a call. Costs nothing: its description was made anyway. */
+  private learnFrom(p: Piece) {
+    if (!this.state.set.learnVoice || !p.spk || p.nonverbal) return;
+    // without a voice to compare with, sound from the loudspeakers could pass for me
+    if (!this.learned?.w && Object.values(this.state.call?.people ?? []).some(x => this.mixer.backlog(x.id) > 0))
+      return;
+    const had = this.learned,
+      next = learn(had, { spk: p.spk, sec: (p.endMs - p.startMs) / 1000, conf: p.conf, mood: p.mood });
+    if (next === had) return;
+    this.learned = next;
+    clearTimeout(this.learnSave);
+    this.learnSave = setTimeout(() => {
+      void jt.save('learned', this.learned ?? null);
+      if (this.voice) void jt.save('voice', this.voice);
+    }, 4000);
+    const spk = voiceOf(next);
+    if (!spk || next!.n === had?.n) return;
+    this.voice = { v: 2, id: this.voice?.id ?? 'v' + token(12), spk };
+    this.up({ voice: this.voiceInfo() });
+    this.syncSelf();
+    if (milestone(next!.n)) this.shareVoice();
   }
   async previewVoice(lang: Lang, text: string) {
     if (!this.voice) return;
@@ -741,15 +803,16 @@ export class App {
     this.mixer.play('~preview', clip, null);
   }
   async deleteVoice() {
-    this.voice = undefined;
-    await jt.save('voice', null);
+    this.voice = this.learned = undefined;
+    await Promise.all([jt.save('voice', null), jt.save('learned', null)]);
     this.up({ voice: undefined });
+    this.setSetting({ voiceAsked: false }); // a new voice is a new question
     this.syncSelf();
     this.shareVoice();
   }
   /** Sends my voice profile, or an explicit withdrawal that makes receivers erase it. */
   private shareVoice(to?: string) {
-    const p = this.voice && this.state.set.voiceShare === 'all' ? this.voice : null;
+    const p = this.voice && this.voiceOpen() ? this.voice : null;
     for (const id of to ? [to] : (this.mesh?.ids() ?? [])) this.mesh?.send(id, { t: 'voice', p });
   }
 
@@ -849,6 +912,24 @@ export class App {
     return 'ok';
   }
   accept(pk: string) {
+    const was = this.friend(pk)?.was,
+      old = was ? this.friend(was) : undefined;
+    if (old) {
+      // the same person with a new key: what I know about them moves along, the old key is no friend any more
+      const dms = {
+        ...this.state.dms,
+        [pk]: [...(this.state.dms[was!] ?? []), ...(this.state.dms[pk] ?? [])].slice(-300),
+      };
+      delete dms[was!];
+      this.up({ dms });
+      void jt.save('dms', dms);
+      const { note, lore, share, plain } = old;
+      this.saveFriends(
+        this.state.friends
+          .filter(f => f.pk !== was)
+          .map(f => (f.pk === pk ? { ...f, note, lore, share, plain, was: undefined } : f)),
+      );
+    }
     this.patchFriend(pk, { state: 'friend', seen: Date.now() }, true);
     this.signal.send(pk, { t: 'fok', ...this.meCard() }, 30e3);
     this.presence(true);
@@ -870,7 +951,7 @@ export class App {
     for (const f of this.state.friends)
       if (f.state === 'friend')
         this.signal.send(f.pk, { t: 'pres', ask, busy: !!this.state.call, ...this.meCard() }, ask ? 10e3 : 0);
-      else if (f.state === 'out') this.signal.send(f.pk, { t: 'freq', ...this.meCard() }, 0);
+      else if (f.state === 'out') this.signal.send(f.pk, { t: 'freq', ...this.meCard(), ...this.former }, 0);
     for (const [pk, l] of Object.entries(this.state.dms))
       if (this.online(pk))
         for (const d of l)
@@ -1097,9 +1178,68 @@ export class App {
     await this.ai.call('lore', this.loreInput(at)).catch(() => {});
   }
 
+  // ---- one identity, several computers ---------------------------------------------------------------------------------------
+  // Two computers that answer with the same key would throw each other out of calls and take turns in showing different profiles. So only one is in use:
+  // whichever was taken into use last. They find out by themselves, over the same encrypted messages as everything else; no server keeps a list.
+  private here = { id: '', since: 0 };
+  private there = 0;
+  private claim() {
+    if (this.state.onboarded && !this.state.elsewhere)
+      this.signal.send(this.state.me.pk, { t: 'dev', id: this.here.id, since: this.here.since }, 0);
+  }
+  private onSelf(d: any) {
+    if (d?.t !== 'dev' || typeof d.id !== 'string' || d.id === this.here.id || this.state.elsewhere) return;
+    const since = num(d.since, 0, Number.MAX_SAFE_INTEGER, 0);
+    if (since > this.here.since || (since === this.here.since && d.id > this.here.id)) {
+      this.there = since;
+      this.hangup();
+      this.up({ elsewhere: true, incoming: undefined });
+      this.share.stop();
+      this.signal.close();
+      void this.ai.call('stop').catch(() => {});
+    } else this.claim();
+  }
+  /** A card was chosen or dropped: a name card adds a friend, an identity card asks for its password. */
+  gotCard(c: CardInfo | { error: string } | undefined) {
+    if (c && 'error' in c) return this.toast('card.e.' + c.error, 'bad');
+    if (c?.kind === 'name') {
+      this.toast('add.' + this.addFriend(c.code));
+      return;
+    }
+    this.up({ cardIn: c });
+  }
+  /** Use this computer from now on. */
+  async useHere() {
+    await jt.save('here', { id: this.here.id, since: Math.max(Date.now(), this.there + 1) });
+    await jt.reload();
+  }
+  /** My key is known to somebody else: take a new one. Friends are told, signed with the old key, and decide themselves. */
+  async renew() {
+    this.hangup();
+    await jt.cardRenew(bytesToHex(generateSecretKey()));
+  }
+  /** Says in every request to old friends who I was. */
+  private former?: { was: string; proof: string };
+  private static moved(sk: Uint8Array, to: string) {
+    const e = finalizeEvent(
+      { kind: MOVED, created_at: Math.floor(Date.now() / 1000), tags: [['p', to]], content: 'moved' },
+      sk,
+    );
+    return { was: e.pubkey, proof: JSON.stringify(e) };
+  }
+  private cameFrom(from: string, d: any): string | undefined {
+    try {
+      const e = JSON.parse(str(d.proof, 2000));
+      return e.kind === MOVED && e.pubkey === d.was && e.tags[0]?.[1] === from && verifyEvent(e) ? e.pubkey : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   // ---- signalling ---------------------------------------------------------------------------------------------------------
   private onSignal({ from, data: d, room }: Envelope) {
     if (!d || typeof d !== 'object') return;
+    if (from === this.state.me.pk) return this.onSelf(d);
     if (room) this.onGroup(from, d, room);
     if (this.mesh?.handle(from, d, room)) return;
     if (room) return;
@@ -1118,7 +1258,11 @@ export class App {
           this.patchFriend(from, { ...card, state: 'friend', seen: Date.now() }, true);
           this.signal.send(from, { t: 'fok', ...this.meCard() });
         } else if (!f && this.state.friends.filter(x => x.state === 'in').length < 30) {
-          this.saveFriends([...this.state.friends, { pk: from, ...card, state: 'in' }]);
+          const was = this.cameFrom(from, d);
+          this.saveFriends([
+            ...this.state.friends,
+            { pk: from, ...card, state: 'in', ...(was && this.friend(was)?.state === 'friend' ? { was } : {}) },
+          ]);
           this.notify(card.name, this.t('n.friend'), { k: 'home' });
         }
         break;
@@ -2091,7 +2235,8 @@ export class App {
         unsure: (p.conf ?? 1) < 0.85,
         spk: p.spk,
       };
-      if (p.stream === 'self')
+      if (p.stream === 'self') {
+        this.learnFrom(p);
         this.mesh?.sendAll({
           t: 'piece',
           u: w.uid,
@@ -2102,9 +2247,11 @@ export class App {
           mood: w.mood,
           un: w.unsure ? 1 : 0,
           nv: w.nonverbal ? 1 : 0,
-          spk: this.state.set.voiceShare === 'all' ? w.spk : undefined,
+          // up to 0.2.1 this went out for people who had never agreed to anything as well
+          spk:
+            this.voiceOpen() || (this.state.set.callVoice && this.state.set.voiceShare === 'all') ? w.spk : undefined,
         });
-      else {
+      } else {
         this.noteLang(p.stream, p.lang);
         void this.learnCallVoice(p.stream);
       }

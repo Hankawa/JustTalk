@@ -185,6 +185,8 @@ export class Engine extends EventEmitter {
             '--cache-ram',
             '0',
             '--no-webui',
+            '--spec-type', // accepts guesses, see native/patch-llama.mjs
+            'ngram-simple',
             ...(g
               ? ['-ngl', '99', '--device', `Vulkan${g.index}`]
               : ['-ngl', '0', '--device', 'none', '--no-mmproj-offload']),
@@ -236,6 +238,8 @@ export class Engine extends EventEmitter {
             '--cache-ram',
             '0',
             '--no-webui',
+            '--spec-type', // accepts guesses, see native/patch-llama.mjs
+            'ngram-simple',
             ...(g ? ['-ngl', '99', '--device', `Vulkan${g.index}`] : ['-ngl', '0', '--device', 'none']),
           ],
         },
@@ -399,6 +403,18 @@ export class Engine extends EventEmitter {
     this.mt = undefined;
     this.tts = undefined;
   }
+  /** Between calls nobody notices the second it takes. */
+  private async renewMouth() {
+    const m = this.mouth!;
+    await m.stop();
+    if (this.mouth !== m) return;
+    this.tts = new Speaker(
+      () => m.base,
+      () => m.token,
+    );
+    await m.start().catch(() => {});
+    this.changed();
+  }
   async restart() {
     const s = this.stages;
     await this.stop();
@@ -446,6 +462,8 @@ export class Engine extends EventEmitter {
     const who = new Tongues(o.langs ?? []);
     if (this.streams.has(id) || this.ear?.state !== 'ready') return false;
     const base = { f0: NaN, db: NaN, n: 0 };
+    /** the voice of the current sentence, taken while it was still being decided whether it is over */
+    let early: { key: string; spk: Promise<string> } | undefined;
     const seg = new Segmenter(
       this.makeVad(),
       settled(this.hear, who),
@@ -453,8 +471,15 @@ export class Engine extends EventEmitter {
         speech: (uid, active) => this.emit('speech', { stream: id, uid, active }),
         partial: (uid, seq, text, lang) =>
           this.emit('partial', { stream: id, uid, seq, text: lang ? this.lore.unify(text, lang) : text, lang }),
-        tentative: (uid, seq, text, lang) =>
-          this.emit('tentative', { stream: id, uid, seq, text: this.lore.unify(text, lang), lang }),
+        tentative: (uid, seq, text, lang, audio) => {
+          this.emit('tentative', { stream: id, uid, seq, text: this.lore.unify(text, lang), lang });
+          if (o.expressive && this.tts && this.mouth?.state === 'ready' && audio.length >= RATE * 0.8) {
+            early = { key: `${uid}:${seq}`, spk: this.tts.extract(audio.slice(-RATE * 8), true).then(v => v.spk) };
+            early.spk.catch(() => {});
+          }
+        },
+        finished: text =>
+          this.mt && this.mind?.state === 'ready' ? this.mt.finished(text) : Promise.resolve(undefined),
         end: uid => this.emit('utteranceEnd', { stream: id, uid }),
         dropped: (uid, seq) => this.emit('dropped', { stream: id, uid, seq }),
         error: e => this.emit('fault', e.message),
@@ -484,10 +509,14 @@ export class Engine extends EventEmitter {
             weak: p.weak,
             mood: +mood.toFixed(2),
             asrMs: Math.round(p.asrMs),
+            paused: p.paused,
           };
           if (o.expressive && this.tts && this.mouth?.state === 'ready' && !p.nonverbal && dur >= 0.8)
-            this.tts.extract(p.audio, true).then(
-              v => this.emit('piece', { ...out, spk: v.spk }),
+            (early?.key === `${p.uid}:${p.seq}`
+              ? early.spk
+              : this.tts.extract(p.audio.slice(-RATE * 8), true).then(v => v.spk)
+            ).then(
+              spk => this.emit('piece', { ...out, spk }),
               () => this.emit('piece', out),
             );
           else this.emit('piece', out);
@@ -509,6 +538,8 @@ export class Engine extends EventEmitter {
   closeStream(id: string) {
     this.streams.get(id)?.seg.close();
     this.streams.delete(id);
+    if (!this.streams.size && this.gpu && (this.tts?.used ?? 0) > 300 && this.mouth?.state === 'ready')
+      void this.renewMouth();
   }
 
   // ---- translating & speaking ------------------------------------------------------------------------------------------

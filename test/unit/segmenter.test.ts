@@ -87,9 +87,9 @@ test('greetings use fixed translations, sentences do not', async () => {
   assert.equal(phrase('こんばんは、はるとです。', 'zh'), undefined);
 });
 // A scripted recogniser over a synthetic timeline. `said(t)`: what has been spoken t seconds into the audio it is given.
-const drive = async (seg: Segmenter, sec: number) => {
+const drive = async (seg: Segmenter, sec: number, sound = (_t: number) => true) => {
   for (let i = 0; i < sec * 50; i++) {
-    seg.push(new Float32Array(480).fill(0.01));
+    seg.push(new Float32Array(480).fill(sound(i / 50) && i % 10 < 8 ? 0.2 : 0.001)); // syllables and the gaps between them
     await new Promise(r => setImmediate(r));
   }
   await seg.flush();
@@ -237,7 +237,7 @@ test('a slow recogniser loses nothing', async () => {
     { piece: p => got.push(p.text) },
   );
   for (let i = 0; i < 350; i++) {
-    seg.push(new Float32Array(480).fill(0.01));
+    seg.push(new Float32Array(480).fill(i % 10 < 8 ? 0.2 : 0.001));
     await new Promise(r => setTimeout(r, 2));
   }
   await seg.flush();
@@ -261,4 +261,19 @@ test('when the language turns out to have changed, the piece is heard again from
   );
   await drive(seg, 7);
   assert.deepEqual(got, ['第一句。zh', 'A second one in English.en']);
+});
+test('silence counts from the last sound, not from when the detector notices', async () => {
+  let t = 0;
+  const at: number[] = [],
+    seg = new Segmenter(
+      () => {
+        t += 0.032;
+        return t > 0.5 && t < 4; // still "speech" a second after the sound has stopped
+      },
+      async () => H('今天天气真好。'),
+      { piece: () => at.push(t), finished: async () => 0.9 },
+    );
+  await drive(seg, 5, t => t < 3);
+  assert.equal(at.length, 1);
+  assert.ok(at[0] > 3.15 && at[0] < 3.4, 'sent at ' + at[0]);
 });

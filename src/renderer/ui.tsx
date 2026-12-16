@@ -10,7 +10,8 @@ import { CallView } from './ui/call.tsx';
 import { SettingsView } from './ui/settings.tsx';
 import { Onboarding } from './ui/onboarding.tsx';
 import { AddFriend, CallInvite, Incoming, Invited, JoinRoom, NewGroup } from './ui/dialogs.tsx';
-import { Download, GiveModels, progress, Upgrade } from './ui/models.tsx';
+import { CardDialog, Elsewhere } from './ui/card.tsx';
+import { Download, GiveModels, progress, Upgrade, VoiceNotes } from './ui/models.tsx';
 import './styles.css';
 
 /** Tells about a new version once; never in the middle of a call. */
@@ -52,6 +53,23 @@ function Root() {
     document.documentElement.lang = s.set.ui;
     document.documentElement.dataset.theme = s.set.theme;
   }, [s.set.ui, s.set.theme]);
+  useEffect(() => {
+    // a card can simply be dropped onto the window
+    const over = (e: DragEvent) => e.preventDefault(),
+      drop = async (e: DragEvent) => {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        const f = e.dataTransfer?.files[0];
+        if (f?.type === 'image/png' && !app.state.call)
+          app.gotCard(await jt.cardLoad(new Uint8Array(await f.arrayBuffer())));
+      };
+    addEventListener('dragover', over);
+    addEventListener('drop', drop);
+    return () => {
+      removeEventListener('dragover', over);
+      removeEventListener('drop', drop);
+    };
+  }, []);
   if (!s.booted)
     return (
       <>
@@ -59,6 +77,13 @@ function Root() {
         <main className="boot">
           <Spin />
         </main>
+      </>
+    );
+  if (s.elsewhere)
+    return (
+      <>
+        <Bar />
+        <Elsewhere />
       </>
     );
   const close = () => ask(undefined);
@@ -73,6 +98,7 @@ function Root() {
           <div className="view">
             <UpdateStrip ask={ask} />
             <GiveModels />
+            <VoiceNotes />
             {app.outdated && !progress(s) ? <Upgrade /> : <Download strip />}
             <Stage ask={ask} />
           </div>
@@ -83,6 +109,7 @@ function Root() {
       {dlg === 'group' && <NewGroup close={close} />}
       {dlg === 'invite' && <CallInvite close={close} />}
       {dlg?.startsWith('settings') && <SettingsView tab={dlg.split(':')[1] ?? 'me'} close={close} />}
+      {s.cardIn && <CardDialog info={s.cardIn} />}
       {s.invite && s.onboarded && <Invited />}
       {s.incoming && <Incoming key={s.incoming.secret} />}
       {s.toast && (

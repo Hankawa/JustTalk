@@ -6,6 +6,7 @@ export interface Turn {
   who: string;
   text: string;
 }
+const END = /^\s*(?:[。．.！!？?]|<\|im_end\|>|<\|endoftext\|>|<｜[^>]*(?:end|eos|place)[^>]*>|\n)/i;
 export type Tone = 'auto' | 'casual' | 'polite';
 export interface MtOpts {
   context?: Turn[];
@@ -57,6 +58,8 @@ export class Translator {
   private base: () => string;
   private token: () => string;
   private cache = new Map<string, Promise<string>>();
+  /** the latest answers: a sentence that has only grown a little is checked against its earlier translation instead of being written again */
+  private recent: { text: string; to: Lang; raw: string }[] = [];
   constructor(base: () => string, token: () => string) {
     this.base = base;
     this.token = token;
@@ -77,7 +80,48 @@ export class Translator {
     if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value!);
     return p;
   }
-  private async once(prompt: string, max: number): Promise<string> {
+  /** Can the sentence end here? Any recogniser puts a full stop wherever the sound stops, even behind "because". A language model knows better, and one
+   *  is already loaded: how much does it expect an end after these words? One step, nothing is generated. 0..1 */
+  async finished(text: string): Promise<number> {
+    const s = text
+      .split(/(?<=[。？！?!])/)
+      .filter(x => x.trim())
+      .slice(-2)
+      .join('')
+      .replace(/[。．.…]+\s*$/, '')
+      .slice(-60);
+    const r = await request(this.base() + '/completion', {
+      headers: { authorization: 'Bearer ' + this.token() },
+      timeoutMs: 1500,
+      body: JSON.stringify({
+        prompt: `朋友之间的语音聊天记录：\nA：好啊。\nB：${s}`,
+        n_predict: 1,
+        temperature: 0,
+        n_probs: 40,
+        special: true,
+        cache_prompt: true,
+      }),
+    });
+    if (!r.ok) throw new Error('translate: ' + r.status);
+    const top: { token: string; logprob: number }[] =
+      (await r.json()).completion_probabilities?.[0]?.top_logprobs ?? [];
+    return top.filter(t => END.test(t.token)).reduce((n, t) => n + Math.exp(t.logprob), 0);
+  }
+  private guess(text: string, to: Lang): string | undefined {
+    let best = 0,
+      out: string | undefined;
+    for (const r of this.recent) {
+      if (r.to !== to) continue;
+      let n = 0;
+      while (n < text.length && n < r.text.length && text[n] === r.text[n]) n++;
+      if (n >= 3 && n > text.length * 0.4 && n >= best) {
+        best = n;
+        out = r.raw;
+      }
+    }
+    return out;
+  }
+  private async once(prompt: string, max: number, guess?: string): Promise<string> {
     const r = await request(this.base() + '/v1/chat/completions', {
       headers: { authorization: 'Bearer ' + this.token() },
       timeoutMs: 45000,
@@ -88,6 +132,7 @@ export class Translator {
         repeat_penalty: 1.05,
         max_tokens: max,
         cache_prompt: true,
+        ...(guess ? { draft_text: guess } : {}),
       }),
     });
     const t = await r.text();
@@ -96,7 +141,9 @@ export class Translator {
   }
   private async run(text: string, to: Lang, o: MtOpts) {
     const max = Math.ceil(40 + speechUnits(text) * 4);
-    let out = cleanOutput(await this.once(buildPrompt(text, to, o), max), text);
+    const raw = await this.once(buildPrompt(text, to, o), max, this.guess(text, to));
+    this.recent = [...this.recent.slice(-7), { text, to, raw }];
+    let out = cleanOutput(raw, text);
     if (!plausible(out, text) && (o.context?.length || o.hints?.notes.length))
       out = cleanOutput(await this.once(buildPrompt(text, to, { tone: o.tone }), max), text); // context sometimes leaks into the answer
     if (!plausible(out, text)) throw new Error('translate: implausible output');

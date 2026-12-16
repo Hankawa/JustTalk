@@ -101,7 +101,15 @@ export class NativeServer {
     const log = fs.openSync(logFile, 'w');
     const p = spawn(this.spec.exe, this.spec.args(this.port), {
       cwd: this.spec.cwd,
-      env: { ...process.env, JUSTTALK_TOKEN: this.token, LLAMA_API_KEY: this.token, ...this.spec.env },
+      env: {
+        ...process.env,
+        // Weights belong in plain graphics memory. The part of it that the processor can reach as well (the default) is moved to main memory by the
+        // driver as soon as a game needs room, and every token then takes ten times as long: docs/research/4-latency.md.
+        GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM: process.env.JT_OLDMEM ? undefined : '1',
+        JUSTTALK_TOKEN: this.token,
+        LLAMA_API_KEY: this.token,
+        ...this.spec.env,
+      },
       stdio: ['ignore', log, log],
       windowsHide: true,
     });

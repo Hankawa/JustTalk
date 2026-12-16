@@ -2,6 +2,27 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.2.2 – 2026-12-17
+
+### Added
+- Identity cards: an encrypted picture that restores identity, friends, groups, voice and chats; name cards for adding a friend
+- One identity is active on one computer at a time; a leaked identity can be replaced, and friends confirm the new one
+- Voices improve while their owner talks (`src/shared/voicebank.ts`)
+- `bench/game.cjs`, `bench/load.ts` and `test/engine/flow.ts` measure the whole chain beside a stand-in game
+
+### Changed
+- Weights stay in plain graphics memory, where Windows does not move them out when a game needs space
+- llama-server is built from source with `draft_text`, which verifies an earlier result instead of generating it again
+- The translation model decides whether a sentence can end at a pause
+- Silence is also noticed by loudness; the voice detector alone reports it 0.2 to 1 s late
+
+### Fixed
+- Descriptions of single sentences were sent to others for people who had neither recorded a voice nor agreed to share it
+- Dialogs opened from the settings lost their margins
+
+### Compatibility
+- Calls, messages and friends work with 0.2.0 and 0.2.1. Older versions show a changed identity as an ordinary friend request.
+
 ## 0.2.1 – 2026-12-17
 
 ### Added

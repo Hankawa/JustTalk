@@ -171,7 +171,9 @@ export function Sidebar({ ask }: { ask: Ask }) {
             <Face p={f} size={40} />
             <span className="txt">
               <b>{f.name || '…'}</b>
-              <small>{f.hears.map(l => LANG[l].native).join(', ')}</small>
+              <small>
+                {f.was ? t('f.moved', { a: app.nameOf(f.was) }) : f.hears.map(l => LANG[l].native).join(', ')}
+              </small>
             </span>
             <IconBtn n="check" label={t('accept')} kind="solid" onClick={() => app.accept(f.pk)} />
             <IconBtn n="x" label={t('decline')} onClick={() => app.removeFriend(f.pk)} />

@@ -19,7 +19,9 @@ import {
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { CardError, inspect, makeIdentityCard, makeNameCard, merge, openIdentityCard, pack } from './card.ts';
 import { Store } from './store.ts';
+import { bytesToHex, getPublicKey, hexToBytes, token } from '../net/crypto.ts';
 import { Updater } from './updater.ts';
 
 const arg = (n: string) => process.argv.find(a => a.startsWith(`--${n}=`))?.slice(n.length + 3);
@@ -48,6 +50,124 @@ ipcMain.handle('store:set', (_e, k, v) => store.set(k, v));
 ipcMain.handle('pic:all', () => store.pictures());
 ipcMain.handle('pic:save', (_e, h, b) => store.savePicture(h, b));
 ipcMain.handle('pic:keep', (_e, h) => store.keepPictures(h));
+
+// ---- identity cards, see card.ts --------------------------------------------------------------------------------------------
+let card: { file: Buffer; open?: any } | undefined;
+const answer = async <T>(f: () => Promise<T> | T): Promise<T | { error: string }> => {
+  try {
+    return await f();
+  } catch (e) {
+    return { error: e instanceof CardError ? e.code : 'failed' };
+  }
+};
+const load = (file: Buffer) => {
+  const kind = inspect(file);
+  card = kind.kind === 'identity' ? { file } : undefined;
+  return kind;
+};
+ipcMain.handle('card:load', (_e, bytes: Uint8Array) => answer(() => load(Buffer.from(bytes))));
+ipcMain.handle('card:pick', () =>
+  answer(async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      filters: [{ name: 'PNG', extensions: ['png'] }],
+      properties: ['openFile'],
+    });
+    return r.canceled ? undefined : load(fs.readFileSync(r.filePaths[0]));
+  }),
+);
+ipcMain.handle(
+  'card:save',
+  (
+    _e,
+    o: { png: Uint8Array; kind: 'identity' | 'name'; password?: string; talks?: boolean; code: string; name: string },
+  ) =>
+    answer(async () => {
+      const png = Buffer.from(o.png),
+        used = new Set<string>();
+      let out: Buffer;
+      if (o.kind === 'name') out = makeNameCard(png, o.code, o.name);
+      else {
+        const db = pack(store.all(), !!o.talks);
+        for (const x of [
+          db,
+          ...(db.friends ?? []),
+          ...(db.groups ?? []),
+          ...(db.groups ?? []).flatMap((g: any) => g.members ?? []),
+        ])
+          if (x?.av) used.add(x.av);
+        const pictures = Object.fromEntries(Object.entries(store.pictures()).filter(([h]) => used.has(h)));
+        out = await makeIdentityCard(png, { app: app.getVersion(), db, pictures }, String(o.password ?? ''));
+        // a card that cannot be opened again is worse than none
+        if ((await openIdentityCard(out, String(o.password))).db.sk !== db.sk) throw new CardError('damaged');
+      }
+      const name = `JustTalk ${o.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'card'}${o.kind === 'identity' ? ' ID' : ''}.png`,
+        to = E2E
+          ? path.join(app.getPath('userData'), o.kind + '.png')
+          : (
+              await dialog.showSaveDialog(win!, {
+                defaultPath: path.join(app.getPath('pictures'), name),
+                filters: [{ name: 'PNG', extensions: ['png'] }],
+              })
+            ).filePath;
+      if (!to) return undefined;
+      fs.writeFileSync(to, out);
+      return { path: to };
+    }),
+);
+ipcMain.handle('card:open', (_e, password: string) =>
+  answer(async () => {
+    if (!card) throw new CardError('not-a-card');
+    const j = (card.open = await openIdentityCard(card.file, String(password))),
+      here = store.all();
+    return {
+      name: String(j.db.name ?? ''),
+      pk: getPublicKey(hexToBytes(j.db.sk)),
+      hue: j.db.hue,
+      face: j.db.face,
+      picture: j.db.av ? j.pictures?.[j.db.av] : undefined,
+      friends: (j.db.friends ?? []).length,
+      groups: (j.db.groups ?? []).length,
+      talks: !!j.db.dms,
+      voice: !!j.db.voice,
+      same: here.sk === j.db.sk,
+      replaces: here.onboarded && here.sk !== j.db.sk ? String(here.name ?? '') : undefined,
+    };
+  }),
+);
+ipcMain.handle('card:apply', () =>
+  answer(() => {
+    const j = card?.open;
+    if (!j) throw new CardError('not-a-card');
+    const here = store.all(),
+      next = merge(here, j.db, here.sk === j.db.sk);
+    for (const [h, b] of Object.entries(j.pictures ?? {})) store.savePicture(h, b);
+    // from now on this is the computer in use; the others step aside as soon as they hear of it
+    next.here = { id: here.here?.id ?? token(10), since: Math.max(Date.now(), (here.here?.since ?? 0) + 1) };
+    store.replace(next);
+    card = undefined;
+    win?.webContents.reload();
+    return true;
+  }),
+);
+ipcMain.handle('app:reload', () => {
+  store.flushIfPending();
+  win?.webContents.reload();
+});
+ipcMain.handle('card:forget', () => {
+  card = undefined;
+});
+/** A new key for the same person, after a card or its password fell into the wrong hands. */
+ipcMain.handle('card:renew', (_e, sk: string) =>
+  answer(() => {
+    if (typeof sk !== 'string' || !/^[0-9a-f]{64}$/.test(sk)) throw new CardError('damaged');
+    const here = store.all();
+    // friends have to confirm the new key before they hear from me again
+    const friends = (here.friends ?? []).map((f: any) => (f.state === 'friend' ? { ...f, state: 'out' } : f));
+    store.replace({ ...here, sk, friends, formerly: bytesToHex(hexToBytes(here.sk)) });
+    win?.webContents.reload();
+    return true;
+  }),
+);
 
 // ---- app --------------------------------------------------------------------------------------------------------------------
 ipcMain.handle('app:info', () => ({

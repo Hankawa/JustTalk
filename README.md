@@ -19,6 +19,7 @@ JustTalk is a voice and text chat app for Windows: friends, groups, rooms, direc
 - **Captions** with the original underneath, corrections, and replay of the last sentences
 - **Names and in-jokes**: nicknames are recognised, and each group can note what it talks about
 - **Profiles** with pictures, group chat that catches up after being offline, do not disturb
+- **Identity card**: an encrypted picture that brings your identity, friends and chats to a new computer
 - **Friends help out**: if your computer can't translate in time, another one in the call does it for you
 
 | | |
@@ -47,7 +48,7 @@ Upgrading: run the new installer, or use **Settings › About and updates**. Fri
 ## Good to know
 
 - Translation makes mistakes, especially with slang, sarcasm and names that are also ordinary words. The original is always shown.
-- A short sentence is heard 0.6–0.8 s after the speaker stops (median, one computer with an RTX 5080, no network delay). Games that load the graphics card make it slower.
+- A short sentence is heard about 0.3 s after the speaker stops, or 0.5 s while another program keeps the graphics card busy (medians on one computer with an RTX 5080, without network and audio device delays). It waits longer when somebody pauses in the middle of a sentence.
 - Participants connect directly, so they can see each other's IP address. A TURN relay can be configured to avoid that.
 - Calls between different networks have had little testing. [Reports](https://github.com/Hankawa/JustTalk/issues) are welcome.
 

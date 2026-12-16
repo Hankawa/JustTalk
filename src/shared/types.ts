@@ -48,6 +48,7 @@ export interface Piece {
   mood: number;
   asrMs: number;
   spk?: string;
+  paused?: boolean;
 }
 /** What the app knows about a conversation. `people`: everybody who may be mentioned, with the language their nickname comes from. */
 /** Background people wrote for a group or a friend. Plain words; `at` decides which of two edits is newer. */

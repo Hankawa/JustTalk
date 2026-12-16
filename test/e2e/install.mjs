@@ -1,6 +1,6 @@
 // Installing, upgrading and updating for real, with a "JustTalk Lab" that shares nothing with a normal JustTalk.
-//   node scripts/dist.mjs --lab && node scripts/dist.mjs --lab --as 0.2.2
-//   node test/e2e/install.mjs        needs .lab/lab-release/{0.2.0,0.2.1,0.2.2}; 0.2.0 is built from the tag v0.2.0 the same way
+//   node scripts/dist.mjs --lab
+//   node test/e2e/install.mjs        needs .lab/lab-release/{0.2.0,0.2.1,0.2.2}; older ones are built from their tags the same way
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -17,6 +17,8 @@ const R = path.join(LAB, 'lab-release'),
   exe = path.join(dir, 'JustTalk Lab.exe'),
   models = path.join(LAB, 'e2e', 'lab-models');
 fs.rmSync(dir, { recursive: true, force: true });
+// an update left over from the last run would be used without downloading anything
+fs.rmSync(path.join(process.env.LOCALAPPDATA, 'justtalk-lab-updater', 'pending'), { recursive: true, force: true });
 fs.rmSync(models, { recursive: true, force: true });
 fs.mkdirSync(models, { recursive: true });
 for (const f of fs.readdirSync(path.join(LAB, 'appmodels')))
@@ -43,8 +45,6 @@ const feed = http.createServer((q, r) => {
   if (mode === 'down') return void q.socket.destroy();
   if (!fs.existsSync(f)) return void r.writeHead(404).end();
   let b = fs.readFileSync(f);
-  if (name.endsWith('.yml'))
-    b = Buffer.from(b.toString() + '\nreleaseNotes: |\n  ## 中文\n\n  - 测试更新\n\n  ## English\n\n  - A test\n');
   if (mode === 'damaged' && name.endsWith('.exe')) ((b = Buffer.from(b)), b.fill(0, 5e6, 5.1e6));
   const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range ?? '');
   if (m && !/,/.test(q.headers.range)) {
@@ -160,7 +160,7 @@ try {
   await c.wait(s => s.update.state === 'available', 30000);
   ok(
     'the new version is found, with its notes',
-    (await c.page.locator('.notes').innerText()).includes('测试更新'),
+    (await c.page.locator('.notes').innerText()).includes('译音更快'),
     (await up()).version,
   );
   await sleep(1500);
@@ -202,6 +202,8 @@ try {
     'and everything is still there',
     await c.state(s => s.me.name === '老用户' && s.friends.length === 1 && s.info.version === '0.2.2'),
   );
+  ok('it says once that voices are learned now', await c.page.getByText('逐步学习你的声音').isVisible());
+  await c.shot('updated');
   await c.wait(s => s.engine?.speak === 'ready' && !s.busy, 120000);
   ok('models untouched again', stamp() === before);
   ok('no page errors', !c.errors.length, c.errors.slice(0, 2).join(' ').slice(0, 200));

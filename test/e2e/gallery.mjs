@@ -35,7 +35,15 @@ const c = await launch('gallery-' + out, {
     hue: 70,
     hears: [ui],
     onboarded: true,
-    settings: { ui, theme, publicRelays: false, relays: ['ws://127.0.0.1:9'], notify: false, sounds: false },
+    settings: {
+      ui,
+      theme,
+      publicRelays: false,
+      relays: ['ws://127.0.0.1:9'],
+      notify: false,
+      sounds: false,
+      learnTold: true,
+    },
   },
 });
 const p = c.page;
@@ -133,7 +141,7 @@ await shot('add', async () => {
 await esc();
 await shot('newgroup', () => p.locator('.tile').nth(3).click());
 await esc();
-const tabs = ['me', 'lang', 'voice', 'audio', 'general', 'ai', 'net', 'priv', 'about'];
+const tabs = ['me', 'id', 'lang', 'voice', 'audio', 'general', 'ai', 'net', 'priv', 'about'];
 if (!only.length || only.some(o => o.startsWith('set-'))) {
   await set({
     update: {
@@ -146,7 +154,19 @@ if (!only.length || only.some(o => o.startsWith('set-'))) {
   await p.locator('.mebar .anchor .icon').click();
   for (const [i, k] of tabs.entries()) await shot('set-' + k, () => p.locator('.settings nav button').nth(i).click());
   await set({ update: { state: 'idle' } });
+  await p.locator('.settings nav button').nth(1).click();
+  await sleep(200);
+  await shot('card-save', () => p.locator('.settings .btn.main').first().click());
   await esc();
+  await sleep(200);
+  await esc();
+  await sleep(200);
+  const was = await p.evaluate(() => window.__jt.state.set);
+  await shot('learn-told', () => set({ set: { ...was, learnTold: false } }));
+  await shot('voice-ask', () => set({ set: was, voice: { id: 'x', n: 41, only: true } }));
+  await set({ voice: undefined });
+  await shot('elsewhere', () => set({ elsewhere: true }));
+  await set({ elsewhere: false });
 }
 // a call, without a network: the state is all the interface looks at
 const person = (f, o = {}) => ({

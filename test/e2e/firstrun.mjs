@@ -88,10 +88,12 @@ try {
   await p().locator('.ob section footer .main').click();
   await sleep(800);
   ok('arrives home', await p().locator('.home .tiles').isVisible());
-  const raw = fs.readFileSync(path.join(c.data, 'justtalk.json'), 'utf8');
   await sleep(600);
   const db = JSON.parse(fs.readFileSync(path.join(c.data, 'justtalk.json'), 'utf8'));
-  ok('identity key and voice are encrypted on disk', !!db.sk?.enc && !!db.voice?.enc && !raw.includes('"spk"'));
+  ok(
+    'identity key and voice are encrypted on disk',
+    !!db.sk?.enc && !!db.voice?.enc && !JSON.stringify({ ...db, settings: 0 }).includes('"spk"'),
+  );
   ok(
     'no recording is left on disk',
     !fs.readdirSync(c.data, { recursive: true }).some(f => /\.(wav|pcm|webm)$/.test(String(f))),

@@ -3,8 +3,8 @@ import { app, safeStorage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** Encrypted with the Windows account (DPAPI): identity key and voice profile. */
-const SECRET = new Set(['sk', 'voice']);
+/** Encrypted with the Windows account (DPAPI): identity key, voice profile and what it was learned from. */
+const SECRET = new Set(['sk', 'voice', 'learned']);
 const KEEP_BACKUPS = 3;
 
 export class Store {
@@ -81,6 +81,21 @@ export class Store {
       this.db[k] = { enc: safeStorage.encryptString(JSON.stringify(v)).toString('base64') };
     else this.db[k] = v;
     this.save();
+  }
+
+  /** Takes over the data of an identity card; what was here before stays in backups/. */
+  replace(all: Record<string, any>) {
+    this.flushIfPending();
+    if (fs.existsSync(this.file)) {
+      const dir = path.join(app.getPath('userData'), 'backups');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.copyFileSync(this.file, path.join(dir, `before-card-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
+    }
+    const raw = this.db;
+    this.db = {};
+    for (const [k, v] of Object.entries(all)) this.set(k, v);
+    for (const k of ['appVersion', 'bounds', 'modelsDir']) if (raw[k] !== undefined) this.db[k] = raw[k];
+    this.flush();
   }
 
   // ---- pictures: one small file each, named by the hash of its contents ----

@@ -108,3 +108,40 @@ export function GiveModels() {
     </div>
   );
 }
+
+/** The voice is learned while people talk: say so once, and ask before a voice that was only learned is used by anybody else. */
+export function VoiceNotes() {
+  const s = useApp(),
+    t = useT(),
+    put = app.setSetting.bind(app);
+  if (s.call) return null;
+  if (!s.set.learnTold && s.set.learnVoice)
+    return (
+      <div className="strip">
+        <span className="txt">{t('learn.told')}</span>
+        <button className="btn text" onClick={() => put({ learnTold: true, learnVoice: false })}>
+          {t('learn.off')}
+        </button>
+        <button className="btn soft" onClick={() => put({ learnTold: true })}>
+          {t('learn.ok')}
+        </button>
+      </div>
+    );
+  if (s.voice?.only && !s.set.voiceAsked)
+    return (
+      <div className="strip">
+        <span className="txt">{t('voice.ask')}</span>
+        {(['all', 'self', 'none'] as const).map(k => (
+          <button
+            key={k}
+            className="btn soft"
+            title={t(`voice.${k}.d`)}
+            onClick={() => put({ voiceShare: k, voiceAsked: true })}
+          >
+            {t('voice.' + k)}
+          </button>
+        ))}
+      </div>
+    );
+  return null;
+}

@@ -123,7 +123,7 @@ export class Signal {
   private receive(e: Event) {
     if (
       e?.kind !== KIND ||
-      e.pubkey === this.pk ||
+      (e.pubkey === this.pk && !e.tags.some(t => t[0] === 'p' && t[1] === this.pk)) ||
       this.seen.has(e.id) ||
       Math.abs(Date.now() / 1000 - e.created_at) > 900 ||
       typeof e.content !== 'string' ||

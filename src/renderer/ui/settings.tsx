@@ -8,6 +8,7 @@ import { filesFor, type Stage } from '../../shared/catalog.ts';
 import { Dialog, GB, I, Range, Seg, Spin, Switch, useApp, useT } from './common.tsx';
 import { LangChips, ProfileEditor } from './profile.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
+import { Identity } from './card.tsx';
 import { bytesOf, canWorld, Download, needsWorld, progress, usePack } from './models.tsx';
 
 export const UiLangSelect = () => {
@@ -80,6 +81,7 @@ export function LangPick() {
 
 const TABS = [
   ['me', 'user'],
+  ['id', 'idcard'],
   ['lang', 'globe'],
   ['voice', 'wave'],
   ['audio', 'headset'],
@@ -98,6 +100,7 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
     put = (p: Partial<Settings>) => app.setSetting(p);
   const tabs: Record<Tab, () => ReactNode> = {
     me: () => <ProfileEditor />,
+    id: () => <Identity />,
     lang: () => (
       <>
         <h3>{t('lang.hear')}</h3>
@@ -124,6 +127,13 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
       <>
         <p className="sub">{t('voice.d')}</p>
         <VoiceLab />
+        <Switch
+          label={t('voice.learn')}
+          hint={t('voice.learn.d')}
+          on={x.learnVoice}
+          set={v => put({ learnVoice: v, learnTold: true })}
+        />
+        {!!s.voice?.n && <p className="sub">{t('voice.learned', { a: s.voice.n })}</p>}
         <h3>{t('voice.who')}</h3>
         <div className="packs" role="radiogroup" aria-label={t('voice.who')}>
           {(['all', 'self', 'none'] as const).map(k => (
@@ -132,7 +142,7 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
               role="radio"
               aria-checked={x.voiceShare === k}
               className={x.voiceShare === k ? 'on' : ''}
-              onClick={() => put({ voiceShare: k })}
+              onClick={() => put({ voiceShare: k, voiceAsked: true })}
             >
               <b>{t('voice.' + k)}</b>
               <span>{t(`voice.${k}.d`)}</span>

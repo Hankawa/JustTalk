@@ -36,9 +36,19 @@ Audio goes from the window to the engine over a MessagePort. Model servers liste
 
 **Translate while people speak.** Recognition runs about every 450 ms on everything said so far, with the confirmed text as a prefix. A clause is committed when two results agree, it ends in punctuation and the speaker has gone on. Japanese and Korean wait for the end of the sentence.
 
+**Results that exist are checked, not made again.** The last recognition of a sentence usually says the same as the one before. The earlier text is handed to our build of llama-server as a guess and verified in one step (`draft_text`, `native/patch-llama.mjs`). Beside a game, translations start from what has been said so far in the same way.
+
+**The length of a pause depends on the words before it.** The translation model, which is loaded anyway, gives the probability that a sentence can end here. Finished sentences wait 0.24 s, obviously unfinished ones 0.8 s. Silence counts from the moment the sound stops, judged by loudness, because the voice detector notices it 0.2 to 1 s later.
+
+**Weights stay in plain graphics memory.** Memory that the processor can reach as well is the first to be moved out when a game needs space, and then everything takes ten times as long. Measurements: [research/4-latency.md](research/4-latency.md).
+
 **Spoken translations never pile up.** Silence is trimmed, speech is sped up to 1.35× at most, and beyond 14 s of backlog older lines stay captions.
 
 **A voice is 1024 numbers.** They come from a short recording that is then discarded, and follow the mood of the current sentence. The second voice model wants a recording instead; it gets a sentence synthesised by the first one, so nobody records again and no real recording travels.
+
+**A voice improves while its owner talks** (`src/shared/voicebank.ts`). The description that is made for every sentence anyway is averaged if the sentence is long and clear enough and sounds like the owner. Learning happens on the owner's computer. A voice that was only learned is given to nobody before the owner has said who may use it. Measurements: [research/5-voice.md](research/5-voice.md).
+
+**An identity moves as a picture** (`src/main/card.ts`). The identity card is a PNG with an encrypted chunk (scrypt, AES-256-GCM); the name card only holds the public friend code. An identity is active on one computer at a time: the one that was started last says so in a signed message to itself and the others stop. After a leak the owner changes to a new key, signed by the old one, and friends are asked to confirm it, because a thief could do the same. Design and risks: [research/7-identity.md](research/7-identity.md).
 
 **People find each other over Nostr relays.** One common relay is enough. Messages are signed and encrypted end to end (NIP-44, kind 25050), including the WebRTC fingerprints. Group messages are signed by their author (kind 25051), so any member who was there can hand them to somebody who was away without being able to change them.
 
@@ -53,7 +63,8 @@ Audio goes from the window to the engine over a MessagePort. Model servers liste
 | | |
 |---|---|
 | recording for one's voice | discarded after use, never written to disk |
-| voice description, identity key | on this computer, encrypted with the Windows account |
+| voice description, what it was learned from, identity key | on this computer, encrypted with the Windows account |
+| identity card | a file the user saves, encrypted with their password |
 | voice description of others | in memory, deleted after the call |
 | last ~100 s of speech in a call | in memory, for replay; can be switched off |
 | chats, friends, notes | on this computer, not encrypted |
@@ -67,6 +78,7 @@ Everything from the network is checked for type, length and range, and stripped 
 - Direct connections show participants each other's IP address. Use a TURN relay and **Always use the relay** to avoid that.
 - A modified client could keep a voice description it received. **Only this computer** avoids sharing it.
 - Relays see public keys, times and IP addresses, but no contents.
+- Whoever has an identity card and its password can act as that person until friends have confirmed a new identity, and can still enter the old groups.
 - Anybody with an invite link can join. There is no way to remove somebody; create a new room instead.
 - The server for the extra voices accepts requests from any program on the same computer.
 - Installers are not code-signed. The updater checks the SHA-512 published in the release, which protects against damage but not against a taken-over GitHub account.

@@ -1,6 +1,7 @@
 // The first minutes: who am I, what do I want to hear, does the microphone work, and which models to get.
 import { useState, type CSSProperties } from 'react';
 import { app } from '../app.ts';
+import { jt } from '../engine-client.ts';
 import { PACKS, type PackId } from '../../shared/catalog.ts';
 import type { Lang } from '../../shared/langs.ts';
 import { GB, I, useApp, useT } from './common.tsx';
@@ -79,6 +80,10 @@ export function Onboarding() {
         />
       </label>
       <PictureEditor size={96} />
+      <button type="button" className="btn text" onClick={() => void jt.cardPick().then(r => r && app.gotCard(r))}>
+        <I n="idcard" s={18} />
+        {t('ob.card')}
+      </button>
     </>,
     <>
       <h1>{t('lang.hear')}</h1>
@@ -136,6 +141,7 @@ export function Onboarding() {
     <>
       <h1>{t('ob.voice')}</h1>
       <p className="lead">{t('voice.d')}</p>
+      {!s.voice && <p className="sub">{t('voice.optional')}</p>}
       <VoiceLab />
       {busy && <Download />}
     </>,

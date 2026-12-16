@@ -59,6 +59,7 @@ interface Job {
   est: number;
   n: number;
 }
+const SLOW_MS = 120;
 export class Interpreter {
   me: string;
   members = new Map<string, Member>();
@@ -105,6 +106,23 @@ export class Interpreter {
     l.text = p.text;
     l.lang = p.lang ?? l.lang;
     this.show(l);
+    this.ahead(who, p.uid, p.text, l.lang);
+  }
+  /** milliseconds a translation takes at the moment */
+  private cost = 0;
+  private early = false;
+  /** Beside a game every word of a translation waits for a frame. Then it pays to translate what has been said so far: the whole sentence is later checked
+   *  against it in a few steps instead of being written from the beginning. With a free graphics card this would only cost, so it is not done. */
+  private ahead(who: string, uid: number, text: string, lang?: Lang) {
+    const s = this.members.get(who);
+    if (!s || !lang || this.cost < SLOW_MS || this.early || speechUnits(text) < 5) return;
+    const d = duties(this.me, s, this.all()).find(d => needsAny(lang, d.to, this.members));
+    if (!d) return;
+    this.early = true;
+    void this.ai
+      .translate(text, d.lang, this.opts(who, uid, text))
+      .catch(() => {})
+      .finally(() => (this.early = false));
   }
   /** Captions appeared but the piece turned out to be nothing (a cough, "um"). */
   drop(who: string, uid: number, seq: number) {
@@ -242,8 +260,15 @@ export class Interpreter {
     for (const d of todo) {
       const to = d.to.filter(id => needs(p.lang, this.members.get(id)!));
       if (!to.length) continue;
-      const text = this.ai.translate(p.text, d.lang, this.opts(who, p.uid, p.text));
-      text.catch(() => {});
+      const t0 = performance.now(),
+        text = this.ai.translate(p.text, d.lang, this.opts(who, p.uid, p.text));
+      text.then(
+        () => {
+          const ms = performance.now() - t0;
+          if (ms > 8) this.cost = this.cost ? this.cost * 0.7 + ms * 0.3 : ms; // shorter means it was ready already
+        },
+        () => {},
+      );
       const j: Job = {
         who: s,
         p,

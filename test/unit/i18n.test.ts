@@ -26,6 +26,7 @@ test('every text the interface asks for exists, and none is left over', () => {
     asked = [...src.matchAll(/\bt\(\s*'([\w.-]+)'[,)]/g), ...src.matchAll(/toast\('([\w.-]+)'/g)].map(m => m[1]),
     built = [
       'add',
+      'card',
       'ai',
       'bg.scope',
       'call',
@@ -40,7 +41,7 @@ test('every text the interface asks for exists, and none is left over', () => {
       'voice-',
     ],
     en = TEXTS.en as Record<string, string>;
-  for (const k of asked) assert.ok(en[k], 'missing ' + k);
+  for (const k of asked) if (!/[.-]$/.test(k)) assert.ok(en[k], 'missing ' + k);
   assert.ok(asked.length > 200);
   for (const k of Object.keys(en))
     assert.ok(used.has(k) || built.some(b => k.startsWith(b.endsWith('-') ? b : b + '.')), 'unused ' + k);

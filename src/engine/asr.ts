@@ -19,6 +19,8 @@ export interface Heard {
 export interface HearOpts {
   /** text already settled for the start of this audio; only what follows is returned */ prefix?: string;
   /** language already settled */ lang?: Lang;
+  /** what an earlier pass heard here: the model checks it in one step instead of writing it again. Never changes the answer. */
+  guess?: { text: string; lang?: Lang };
   signal?: AbortSignal;
 }
 export type Hear = (pcm16k: Float32Array, o?: HearOpts) => Promise<Heard>;
@@ -181,6 +183,11 @@ export function recogniser(base: () => string, token: () => string, words: () =>
         n_probs: 1,
         cache_prompt: true,
         special: true,
+        ...(o.guess?.text && (o.lang || o.guess.lang)
+          ? {
+              draft_text: o.lang ? o.guess.text : `language ${NAMES[o.guess.lang!]}<asr_text>${o.guess.text}<|im_end|>`,
+            }
+          : {}),
       }),
     });
     const t = await r.text();
@@ -239,7 +246,7 @@ export function settled(hear: Hear, who: Tongues): Hear {
     if (o.lang) {
       const h = await hear(pcm, o);
       if (!o.prefix || h.conf >= 0.55 || !h.text.trim()) return h;
-      const free = await hear(pcm);
+      const free = await hear(pcm, { signal: o.signal });
       return free.lang &&
         free.lang !== o.lang &&
         who.has(free.lang) &&
@@ -248,7 +255,7 @@ export function settled(hear: Hear, who: Tongues): Hear {
         ? { ...h, restart: true }
         : h;
     }
-    const h = await hear(pcm),
+    const h = await hear(pcm, { guess: o.guess, signal: o.signal }),
       main = who.main();
     if (!main || !h.text.trim() || h.lang === main) return h;
     const own = await hear(pcm, { lang: main }),

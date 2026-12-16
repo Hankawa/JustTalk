@@ -19,11 +19,15 @@ export interface SegPiece {
   conf: number;
   weak?: string[];
   asrMs: number;
+  /** followed by silence, not sent ahead while the person was still talking */ paused?: boolean;
 }
 export interface SegHandlers {
   speech?(uid: number, active: boolean): void;
   partial?(uid: number, seq: number, text: string, lang?: Lang): void;
-  tentative?(uid: number, seq: number, text: string, lang: Lang): void;
+  /** probably all of it: whatever can be done in advance should start now */
+  tentative?(uid: number, seq: number, text: string, lang: Lang, audio: Float32Array): void;
+  /** how likely a sentence can end here, 0..1; undefined when nobody can tell */
+  finished?(text: string): Promise<number | undefined>;
   piece(p: SegPiece): void;
   /** nothing worth saying was found in a piece that already showed captions */ dropped?(
     uid: number,
@@ -36,7 +40,10 @@ export interface SegConfig {
   /** shortest time between caption passes */ partialMs: number;
   /** silence that ends a piece when the sentence sounds finished / unfinished */ pauseMs: number;
   hangMs: number;
+  /** the same for a sentence that is clearly finished / clearly broken off, when that is known */ quickMs: number;
+  brokenMs: number;
   /** silence that ends the utterance */ endMs: number;
+  /** notice silence by loudness as well */ byEar: boolean;
   speculateMs: number;
   /** a clause / sentence must hold this much speech before it is sent ahead */ clauseSec: number;
   sentenceSec: number;
@@ -47,8 +54,11 @@ export const FAST: SegConfig = {
   partialMs: 450,
   pauseMs: 420,
   hangMs: 640,
+  quickMs: 240,
+  brokenMs: 800,
   endMs: 1000,
-  speculateMs: 190,
+  byEar: true,
+  speculateMs: 130,
   clauseSec: 2.4,
   sentenceSec: 1.6,
   maxSec: 9,
@@ -58,7 +68,10 @@ export const SLOW: SegConfig = {
   partialMs: 1100,
   pauseMs: 520,
   hangMs: 760,
+  quickMs: 400,
+  brokenMs: 800,
   endMs: 1200,
+  byEar: true,
   speculateMs: 220,
   clauseSec: 3,
   sentenceSec: 2,
@@ -74,6 +87,9 @@ const HANGING =
   /(?:然后|但是|可是|不过|而且|因为|所以|如果|就是|就是说|比如|比如说|还有|或者|那个|这个|的话|什么的|我觉得|我感觉|跟|和|把|被|对|在|给|让)[，,、…\s]*$|(?:\b(?:and|but|so|because|if|or|the|a|an|to|of|with|for|like|that|my|your|is|are|was|i|i'm|we|you)|\b(?:und|aber|weil|dass|der|die|das|et|mais|parce que|que|le|la|les|y|pero|porque|e|ma|perché|o|mas))[,…\s]*$|(?:から|けど|けれど|ので|のに|って|とか|たら|で|が|は|を|に|と|も|の|그리고|그런데|근데|그래서|는데|니까|면|고)[、,…\s]*$|(?:^|[\s,…])(?:и|а|но|что|потому что|если|или|в|на|с|к|у|я|мы|ты|он|она|это|как|dan|tapi|karena|kalau|yang|di|ke|dari|untuk|aku|saya|kita|và|nhưng|vì|nếu|thì|là|mà|của|với|cho|để|tôi|mình)[,…\s]*$|(?:และ|แต่|เพราะ|ถ้า|ที่|ว่า|ก็|กับ|ของ|คือ)\s*$/iu;
 export const hanging = (t: string) => HANGING.test(t.trim());
 
+/** Measured on 320 pauses of real dialogue: docs/research/4-latency.md */
+const FINISHED = 0.2,
+  BROKEN = 0.02;
 /** This many syllables later, one pass is enough: what came before no longer changes. Matters on slow processors, where a second pass takes seconds. */
 const LONG_PAST = 10;
 /** Where the new text can be cut: the number of characters that two passes agree on and that the speaker has clearly left behind, or 0. Exported for tests. */
@@ -134,12 +150,14 @@ export class Segmenter {
   private turn = 0;
   private prev = '';
   private cur = '';
+  private raw = ''; // the latest pass, exactly as the model wrote it behind `done`
   private lang?: Lang; // the open piece
   private busy = false;
   private settling = 0;
   private lastPartial = 0;
   private cost = 0;
   private caption?: AbortController;
+  private sure?: { turn: number; p: number };
   private spec?: { turn: number; upTo: number; res: Promise<Timed> };
   private chain: Promise<void> = Promise.resolve();
   private closed = false;
@@ -191,7 +209,7 @@ export class Segmenter {
       if (this.frameN === 512) {
         this.frameN = 0;
         this.vadT += 0.032;
-        this.step(this.vad(this.frame.slice()));
+        this.step(this.vad(this.frame.slice()), this.loud(this.frame));
       }
     }
   }
@@ -208,11 +226,31 @@ export class Segmenter {
     return o;
   }
 
-  private step(voice: boolean) {
-    const now = Math.min(this.total, Math.round(this.vadT * RATE)),
+  private peak = 0;
+  private floor = 0.01;
+  /** Is there sound, compared with how loud this person is and how noisy the room? The detector goes on saying "speech" for 180 ms after the last sound, and for a
+   *  second in every tenth sentence. Nobody should wait for that. */
+  private loud(f: Float32Array) {
+    let s = 0;
+    for (let i = 0; i < f.length; i++) s += f[i] * f[i];
+    const v = Math.sqrt(s / f.length);
+    this.floor = v < this.floor ? v : Math.min(0.02, this.floor * 1.006 + 1e-6); // follows a fan within seconds
+    this.peak = Math.max(v, this.peak * 0.985); // forgets a shout within two seconds
+    if (this.peak < this.floor * 25) return true; // a soft voice in a noisy room: only the detector can tell
+    return v > Math.max(this.peak * 0.05, 0.0012);
+  }
+  /** the silence was noticed by loudness, so it is not reported late */ private exact = false;
+
+  private step(speech: boolean, loud = true) {
+    const voice = speech && (loud || !this.cfg.byEar),
+      now = Math.min(this.total, Math.round(this.vadT * RATE)),
       ms = (n: number) => (n / RATE) * 1000,
       c = this.cfg;
     if (voice) {
+      if (this.spec && this.spec.upTo < now) {
+        this.spec = undefined; // they went on: the next pause is judged anew
+        this.sure = undefined;
+      }
       if (!this.inUtt) {
         this.inUtt = true;
         this.uid++;
@@ -230,6 +268,7 @@ export class Segmenter {
         this.lastPartial = now;
       }
       this.lastVoice = now;
+      this.exact = false;
       if (
         !this.busy &&
         !this.settling &&
@@ -240,12 +279,24 @@ export class Segmenter {
       return;
     }
     if (!this.inUtt) return;
-    const quiet = ms(now - this.lastVoice) + 100; // the detector itself reports silence ~100 ms late
+    if (speech) this.exact = true;
+    const quiet = ms(now - this.lastVoice) + (this.exact ? 0 : 100); // the detector itself reports silence at least 100 ms late
     if (this.open) {
       if (quiet >= c.speculateMs && !this.settling && this.spec?.turn !== this.turn)
         this.speculate(this.lastVoice + RATE * 0.12);
       const t = this.cur,
-        pause = isFiller(t) || hanging(t) ? c.hangMs : c.pauseMs;
+        p = this.sure?.turn === this.turn ? this.sure.p : undefined,
+        pause = isFiller(t)
+          ? c.hangMs
+          : p === undefined
+            ? hanging(t)
+              ? c.hangMs
+              : c.pauseMs
+            : p >= FINISHED
+              ? c.quickMs
+              : p < BROKEN
+                ? c.brokenMs
+                : c.pauseMs;
       if (quiet >= pause) this.commit(Math.min(now, this.lastVoice + Math.round(RATE * 0.15)));
     }
     if (quiet >= c.endMs) {
@@ -276,6 +327,7 @@ export class Segmenter {
     let r = await this.hear(this.to16(this.slice(this.win, to)), {
       prefix: this.done,
       lang: this.done ? this.lang : undefined,
+      guess: this.raw ? { text: this.raw, lang: this.lang } : undefined,
       signal,
     });
     if (r.restart && this.done) {
@@ -284,6 +336,7 @@ export class Segmenter {
       this.marks = [];
       r = await this.hear(this.to16(this.slice(from, to)));
     }
+    this.raw = r.text;
     const ms = performance.now() - t;
     this.cost = this.cost ? this.cost * 0.7 + ms * 0.3 : ms;
     return { ...r, ms };
@@ -347,6 +400,7 @@ export class Segmenter {
   /** Adds settled text and, when a pass would hear too much, lets go of the oldest sound together with exactly the text that belongs to it. */
   private settle(text: string, at: number, quiet: boolean) {
     this.done += text;
+    this.raw = this.raw.startsWith(text) ? this.raw.slice(text.length) : '';
     this.marks.push({ at, len: this.done.length, quiet });
     const keep = this.cfg.windowSec * RATE;
     if (this.total - this.win <= keep * 0.7) return;
@@ -363,14 +417,21 @@ export class Segmenter {
       seq = this.seq,
       turn = this.turn,
       res = this.timed(Math.min(this.total, Math.round(upTo)));
-    this.spec = { turn, upTo, res };
+    const mine = (this.spec = { turn, upTo, res });
     res.then(
       r => {
         const t = r.text.trim();
         if (turn !== this.turn || this.closed || !t) return;
         this.cur = t;
         if (r.lang) this.lang = r.lang;
-        if (!isFiller(t) && this.lang) this.h.tentative?.(uid, seq, t, this.who?.of(t, this.lang) ?? this.lang);
+        if (isFiller(t) || !this.lang) return;
+        this.h.tentative?.(uid, seq, t, this.who?.of(t, this.lang) ?? this.lang, this.slice(this.from, upTo));
+        this.h.finished?.(t)?.then(
+          p => {
+            if (p !== undefined && this.spec === mine) this.sure = { turn, p };
+          },
+          () => {},
+        );
       },
       () => {},
     );
@@ -391,7 +452,7 @@ export class Segmenter {
           const r = await (ready ?? this.timed(end, from));
           if (r.lang) this.lang = r.lang;
           this.settle(r.text, end, true);
-          this.emit(uid, seq, r, from, end, audio);
+          this.emit(uid, seq, r, from, end, audio, true);
         } catch (e) {
           this.h.dropped?.(uid, seq);
           this.h.error?.(e as Error);
@@ -402,7 +463,7 @@ export class Segmenter {
     this.chain = this.chain.then(run);
     ready?.catch(() => {});
   }
-  private emit(uid: number, seq: number, r: Timed, a: number, b: number, audio = this.slice(a, b)) {
+  private emit(uid: number, seq: number, r: Timed, a: number, b: number, audio = this.slice(a, b), paused = false) {
     const text = r.text.trim(),
       sec = (b - a) / RATE,
       lang = this.who?.of(text, r.lang ?? this.lang) ?? r.lang ?? this.lang,
@@ -414,6 +475,7 @@ export class Segmenter {
         audio,
         conf: +r.conf.toFixed(2),
         asrMs: r.ms,
+        paused,
       };
     if (isLaugh(text)) this.h.piece({ ...base, text, lang: lang ?? 'en', nonverbal: true });
     else if (!text || isFiller(text) || !lang || r.conf < (sec < 1.6 ? 0.6 : 0.35))

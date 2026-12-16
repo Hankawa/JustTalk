@@ -26,6 +26,9 @@ JustTalk is a social voice app first. Translation is its infrastructure, not its
 - The recogniser reads its hints aloud on near-silence; `unprompted` guards against it.
 - Q4 of the Qwen3-TTS talker never ends when cloning. Stay with Q8.
 - More than about 500 KB under way on a data channel makes it collapse on links with 30 ms or more.
+- Keep `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1`. Without it Windows sometimes moves the weights out of graphics memory beside games, and everything takes ten times as long.
+- `llama-server.exe` and the DLLs next to it in `native/bin/llama` are our own build (`native/build-llama.ps1`, run it in PowerShell). The official files lack `draft_text`.
+- A description of a voice may only leave the computer through `voiceOpen()` or `callVoice` in `app.ts`.
 - Peers on 0.2.0 drop languages they don't know from `hears`, and then do nothing for that person.
 
 ## Changing a model

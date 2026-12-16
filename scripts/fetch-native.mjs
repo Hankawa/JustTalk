@@ -1,5 +1,5 @@
 // Assembles resources/native from pinned upstream releases plus our patched TTS server.
-//   node scripts/fetch-native.mjs [--build-tts]
+//   node scripts/fetch-native.mjs [--build-tts] [--build-llama]
 // --build-tts rebuilds tts-server.exe from source (needs Visual Studio C++ and git); otherwise native/bin/tts-server.exe is used.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +25,7 @@ const PINS = {
   },
 };
 const QWENTTS = 'f7e9ad5';
+const SERVER = ['llama-server.exe', 'llama-server-impl.dll', 'llama.dll', 'llama-common.dll', 'mtmd.dll'];
 for (const p of Object.values(PINS)) {
   const f = path.join(CACHE, p.file);
   if (!fs.existsSync(f)) {
@@ -59,6 +60,31 @@ fs.mkdirSync(path.join(OUT, 'audio/model_specs'));
 fs.copyFileSync(path.join(tmp, 'audio/model_specs/voxcpm2.json'), path.join(OUT, 'audio/model_specs/voxcpm2.json'));
 // The other servers need the same Visual C++ runtime, which that release brings along.
 copy(path.join(tmp, 'audio'), path.join(OUT, 'llama'), f => /^(msvcp|vcruntime)140.*\.dll$/.test(f));
+// Our build of the llama.cpp server: the same version plus native/patch-llama.mjs. The ggml libraries stay those of the official release.
+const server = path.join(ROOT, 'native/bin/llama');
+if (process.argv.includes('--build-llama')) {
+  const src = path.join(ROOT, '.lab/src'),
+    to = path.join(src, 'llama-jt');
+  fs.mkdirSync(src, { recursive: true });
+  fs.rmSync(to, { recursive: true, force: true });
+  execFileSync(
+    'git',
+    ['clone', '--depth', '1', '--branch', PINS.llama.tag, 'https://github.com/ggml-org/llama.cpp.git', to],
+    { stdio: 'inherit' },
+  );
+  execFileSync(process.execPath, [path.join(ROOT, 'native/patch-llama.mjs'), to], { stdio: 'inherit' });
+  execFileSync(
+    'powershell',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'native/build-llama.ps1'), src],
+    { stdio: 'inherit' },
+  );
+  for (const f of SERVER) fs.copyFileSync(path.join(src, 'build-llama/bin', f), path.join(server, f));
+}
+if (!SERVER.every(f => fs.existsSync(path.join(server, f))))
+  throw new Error(
+    'native/bin/llama is missing: run "node scripts/fetch-native.mjs --build-llama" (needs Visual Studio C++)',
+  );
+copy(server, path.join(OUT, 'llama'), f => SERVER.includes(f));
 const bin = path.join(ROOT, 'native/bin/tts-server.exe');
 if (process.argv.includes('--build-tts')) {
   const src = path.join(ROOT, '.lab/src');
@@ -84,7 +110,11 @@ if (process.argv.includes('--build-tts')) {
 fs.copyFileSync(bin, path.join(OUT, 'llama/tts-server.exe'));
 fs.writeFileSync(
   path.join(OUT, 'versions.json'),
-  JSON.stringify({ llama: PINS.llama.tag, audio: PINS.audio.tag, qwentts: QWENTTS + '+justtalk' }, null, 1),
+  JSON.stringify(
+    { llama: PINS.llama.tag + '+justtalk', audio: PINS.audio.tag, qwentts: QWENTTS + '+justtalk' },
+    null,
+    1,
+  ),
 );
 const size = d =>
   fs

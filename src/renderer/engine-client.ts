@@ -2,6 +2,20 @@ import type { Caps, EngineStatus, Piece, ProbeResult, SpeakRequest, VoiceProfile
 import type { ModelState } from '../engine/models.ts';
 import type { Lang } from '../shared/langs.ts';
 import type { UpdateState } from '../shared/update.ts';
+export type CardInfo = { kind: 'identity'; at: number } | { kind: 'name'; code: string; name: string };
+export interface CardOwner {
+  name: string;
+  pk: string;
+  hue: number;
+  face?: number;
+  picture?: string;
+  friends: number;
+  groups: number;
+  talks: boolean;
+  voice: boolean;
+  /** already the identity of this computer */ same: boolean;
+  /** name of the identity that would be replaced */ replaces?: string;
+}
 export interface Bridge {
   load(): Promise<any>;
   save(k: string, v: unknown): Promise<void>;
@@ -36,6 +50,21 @@ export interface Bridge {
   focus(): void;
   engineLink(): Promise<void>;
   setDevice(d: string): void;
+  reload(): Promise<void>;
+  cardLoad(b: Uint8Array): Promise<CardInfo | { error: string }>;
+  cardPick(): Promise<CardInfo | { error: string } | undefined>;
+  cardSave(o: {
+    png: Uint8Array;
+    kind: 'identity' | 'name';
+    password?: string;
+    talks?: boolean;
+    code: string;
+    name: string;
+  }): Promise<{ path: string } | { error: string } | undefined>;
+  cardOpen(password: string): Promise<CardOwner | { error: string }>;
+  cardApply(): Promise<true | { error: string }>;
+  cardForget(): Promise<void>;
+  cardRenew(sk: string): Promise<true | { error: string }>;
   win(a: 'min' | 'max' | 'close'): void;
   onLink(f: (l: string) => void): () => void;
   onMax(f: (b: boolean) => void): () => void;
