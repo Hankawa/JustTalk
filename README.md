@@ -47,7 +47,7 @@ Upgrading: run the new installer, or use **Settings › About and updates**. Fri
 ## Good to know
 
 - Translation makes mistakes, especially with slang, sarcasm and names that are also ordinary words. The original is always shown.
-- A short sentence is heard about 0.6 s after the speaker stops (median, one computer with an RTX 5080, no network delay). Games that load the graphics card make it slower.
+- A short sentence is heard 0.6–0.8 s after the speaker stops (median, one computer with an RTX 5080, no network delay). Games that load the graphics card make it slower.
 - Participants connect directly, so they can see each other's IP address. A TURN relay can be configured to avoid that.
 - Calls between different networks have had little testing. [Reports](https://github.com/Hankawa/JustTalk/issues) are welcome.
 
