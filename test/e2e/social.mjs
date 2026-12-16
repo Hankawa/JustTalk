@@ -118,7 +118,12 @@ try {
   );
   await say(a, '', 'zh');
   await b.wait(s => s.call.lines.some(l => !l.live && l.out && /[a-z]/i.test(l.out)), 30000);
+  // the greeting is often translated on its own; the rest of the sentence has to follow
+  const all = await b
+    .wait(s => /talk|chat|finally/i.test(s.call.lines.map(l => l.out ?? '').join(' ')), 12000)
+    .catch(() => false);
   await sleep(2500);
+  ok('the whole sentence arrives', all);
   ok(
     'a computer without AI hears the translation (made by the friend)',
     (await b.page.evaluate('window.__n')) > 24000,

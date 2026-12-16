@@ -278,7 +278,7 @@ export class ModelStore {
         .sort((a, b) => b.rate * b.busy - a.rate * a.busy)
         .map(x => x.name);
       this.onChange({ ...st });
-      if (now - last0 > 2000) {
+      if (now - last0 > 500) {
         last0 = now;
         p.save();
       }
