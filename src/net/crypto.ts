@@ -1,0 +1,14 @@
+import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure'; import * as nip44 from 'nostr-tools/nip44'; import { sha256 } from '@noble/hashes/sha2.js'; import { bytesToHex, hexToBytes, utf8ToBytes, randomBytes } from '@noble/hashes/utils.js';
+export { bytesToHex, hexToBytes, generateSecretKey, getPublicKey, verifyEvent, finalizeEvent, type Event };
+const A = 'abcdefghjkmnpqrstuvwxyz23456789'; // no look-alikes
+export const token = (n: number) => { let s = ''; while (s.length < n) for (const b of randomBytes(n * 2)) if (b < 248 && s.length < n) s += A[b % 31]; return s; };
+export const tagHash = (s: string) => bytesToHex(sha256(utf8ToBytes('jt-room-tag:' + s))).slice(0, 40); export const roomKey = (s: string) => sha256(utf8ToBytes('jt-room-key:' + s));
+export const seal = (key: Uint8Array, data: unknown) => nip44.encrypt(JSON.stringify(data), key); export const open = (key: Uint8Array, s: string) => JSON.parse(nip44.decrypt(s, key)); export const pairKey = (sk: Uint8Array, pk: string) => nip44.getConversationKey(sk, pk);
+export const isPk = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+// Friend code: the public key in a copy-friendly alphabet plus a checksum, e.g. "jt1-…".
+const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
+export function friendCode(pk: string): string { const b = new Uint8Array([...hexToBytes(pk), ...sha256(hexToBytes(pk)).slice(0, 3)]); let o = '', v = 0, n = 0; for (const x of b) { v = (v << 8) | x; n += 8; while (n >= 5) { o += B32[(v >> (n - 5)) & 31]; n -= 5; v &= (1 << n) - 1; } } return 'jt1' + o; }
+export function parseFriendCode(s: string): string | undefined { const m = s.toLowerCase().replace(/[\s-]/g, '').match(/jt1([a-z2-7]{56})/); if (!m) return undefined; const b: number[] = []; let v = 0, n = 0; for (const c of m[1]) { v = (v << 5) | B32.indexOf(c); n += 5; if (n >= 8) { b.push((v >> (n - 8)) & 255); n -= 8; v &= (1 << n) - 1; } } const k = new Uint8Array(b.slice(0, 32)), c = sha256(k); return b.length === 35 && c[0] === b[32] && c[1] === b[33] && c[2] === b[34] ? bytesToHex(k) : undefined; }
+// Room invite: "justtalk://join/<secret>#<name>". The secret is the only thing needed to find and decrypt the room.
+export const roomInvite = (secret: string, name: string) => `justtalk://join/${secret}#${encodeURIComponent(name)}`;
+export function parseInvite(s: string): { secret: string; name: string } | undefined { const m = s.trim().match(/^(?:justtalk:\/\/join\/)?([a-hj-km-np-z2-9]{20})(?:#(.*))?$/i); if (!m) return undefined; let name = ''; try { name = decodeURIComponent(m[2] ?? ''); } catch { /* keep empty */ } return { secret: m[1].toLowerCase(), name: name.slice(0, 40) }; }

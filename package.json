@@ -1,0 +1,43 @@
+{
+  "name": "justtalk",
+  "productName": "JustTalk",
+  "version": "0.2.0",
+  "description": "Voice chat where everyone speaks their own language and hears everyone else in theirs.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "native": "node scripts/fetch-native.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-force-exit --test-timeout=60000 --experimental-strip-types --no-warnings test/unit/*.test.ts",
+    "test:engine": "node --experimental-strip-types --no-warnings test/engine/live.ts",
+    "test:e2e": "node test/e2e/run.mjs",
+    "relay": "node relay/server.mjs",
+    "dist": "node scripts/build.mjs --prod && electron-builder --win nsis --publish never",
+    "demo": "node scripts/demo.mjs"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "^2.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "node-turn": "^0.0.6",
+    "playwright": "^1.66.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "nostr-tools": "^2.26.1",
+    "ws": "^8.23.2",
+    "@noble/hashes": "^2.5.0"
+  },
+  "author": "JustTalk"
+}

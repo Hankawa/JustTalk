@@ -1,0 +1,19 @@
+// Assembles resources/native from pinned upstream releases plus our patched TTS server.
+//   node scripts/fetch-native.mjs [--build-tts]
+// --build-tts rebuilds tts-server.exe from source (needs Visual Studio C++ and git); otherwise native/bin/tts-server.exe is used.
+import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), CACHE = path.join(ROOT, '.lab/dl'), OUT = path.join(ROOT, 'resources/native'); fs.mkdirSync(CACHE, { recursive: true });
+const PINS = { llama: { tag: 'b13335', file: 'llama-vulkan.zip', url: 'https://github.com/ggml-org/llama.cpp/releases/download/b13335/llama-b13335-bin-win-vulkan-x64.zip', sha256: 'fa8d292503cb37e6962828649550eeef45418c5ebb31a8503a1fef11199174cf' } }; const QWENTTS = 'f7e9ad5';
+for (const p of Object.values(PINS)) { const f = path.join(CACHE, p.file); if (!fs.existsSync(f)) { console.log('download', p.url); fs.writeFileSync(f, Buffer.from(await (await fetch(p.url)).arrayBuffer())); } const h = createHash('sha256').update(fs.readFileSync(f)).digest('hex'); if (h !== p.sha256) throw new Error(`${p.file}: sha256 ${h} != ${p.sha256}`); }
+const unzip = (z, d) => { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); execFileSync('C:\\Windows\\System32\\tar.exe', ['-xf', z, '-C', d]); };
+const tmp = path.join(ROOT, '.lab/stage'); unzip(path.join(CACHE, PINS.llama.file), path.join(tmp, 'llama')); fs.rmSync(OUT, { recursive: true, force: true });
+const copy = (from, to, keep) => { fs.mkdirSync(to, { recursive: true }); for (const f of fs.readdirSync(from)) if (keep(f)) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true }); };
+copy(path.join(tmp, 'llama'), path.join(OUT, 'llama'), f => /^(llama-server(-impl)?\.(exe|dll)|llama(-common)?\.dll|mtmd\.dll|libomp\.dll|ggml(-base|-vulkan|-cpu-.*)?\.dll|LICENSE.*)$/.test(f));
+// The Visual C++ runtime the servers need, from the Visual Studio redistributable folder kept in native/vcrt.
+copy(path.join(ROOT, 'native/vcrt'), path.join(OUT, 'llama'), f => f.endsWith('.dll'));
+const bin = path.join(ROOT, 'native/bin/tts-server.exe');
+if (process.argv.includes('--build-tts')) { const src = path.join(ROOT, '.lab/src'); fs.mkdirSync(src, { recursive: true }); const git = (...a) => execFileSync('git', a, { cwd: src, stdio: 'inherit' });
+  if (!fs.existsSync(path.join(src, 'qwentts.cpp'))) { git('clone', 'https://github.com/ServeurpersoCom/qwentts.cpp.git'); execFileSync('git', ['checkout', QWENTTS], { cwd: path.join(src, 'qwentts.cpp') }); } if (!fs.existsSync(path.join(src, 'llama.cpp'))) git('clone', '--depth', '1', '--branch', PINS.llama.tag, 'https://github.com/ggml-org/llama.cpp.git');
+  execFileSync(process.execPath, [path.join(ROOT, 'native/patch-qwentts.mjs'), path.join(src, 'qwentts.cpp')], { stdio: 'inherit' }); execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'native/build-tts.ps1'), src], { stdio: 'inherit' }); fs.mkdirSync(path.dirname(bin), { recursive: true }); fs.copyFileSync(path.join(src, 'build-qtts/tts-server.exe'), bin); }
+fs.copyFileSync(bin, path.join(OUT, 'llama/tts-server.exe')); fs.writeFileSync(path.join(OUT, 'versions.json'), JSON.stringify({ llama: PINS.llama.tag, qwentts: QWENTTS + '+justtalk' }, null, 1));
+const size = d => fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? size(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size), 0); console.log('native runtime', (size(OUT) / 1e6).toFixed(0), 'MB in', OUT);

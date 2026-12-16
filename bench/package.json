@@ -1,0 +1,1 @@
+{"name":"justtalk-bench","private":true,"type":"module","dependencies":{"kuromoji":"^0.1.2","sherpa-onnx-node":"^2.0.4"}}

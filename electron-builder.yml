@@ -1,0 +1,16 @@
+appId: app.justtalk.desktop
+productName: JustTalk
+copyright: JustTalk contributors
+directories: { output: release, buildResources: resources }
+files: [dist/**/*, '!dist/**/*.map', package.json, '!**/*.{md,d.ts,ts}']
+asarUnpack: ['node_modules/sherpa-onnx-*/**']
+extraResources:
+  - { from: resources/native, to: native }
+  - { from: resources/silero_vad.onnx, to: silero_vad.onnx }
+  - { from: resources/icon.png, to: icon.png }
+  - { from: THIRD-PARTY-NOTICES.md, to: THIRD-PARTY-NOTICES.md }
+electronLanguages: [zh-CN, en-US, ja, ko]
+protocols: [{ name: JustTalk, schemes: [justtalk] }]
+win: { target: [{ target: nsis, arch: [x64] }], icon: resources/icon.png }
+nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, installerLanguages: [zh_CN, en_US, ja_JP, ko_KR], displayLanguageSelector: false, deleteAppDataOnUninstall: false, artifactName: 'JustTalk-Setup-${version}.${ext}' }
+npmRebuild: false

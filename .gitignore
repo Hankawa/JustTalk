@@ -1,0 +1,14 @@
+node_modules/
+.lab/
+dist/
+release/
+resources/native/
+*.log
+demo/samples/
+exe/
+native/vcrt/
+.env*
+*.gguf
+*.onnx.part
+.vscode/
+.idea/

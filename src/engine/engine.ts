@@ -1,0 +1,100 @@
+// The local AI engine: owns the native servers and exposes hear / translate / speak. Runs in its own process; no Electron imports.
+import { EventEmitter } from 'node:events'; import { createRequire } from 'node:module'; import path from 'node:path'; import { randomBytes } from 'node:crypto';
+import { NativeServer, listGpus, reapStale, type Gpu } from './native.ts'; import { recogniser, settled, Tongues, unprompted, type Hear } from './asr.ts'; import { FAST, SLOW, Segmenter } from './segmenter.ts'; import { Translator, type Tone, type Turn } from './mt.ts'; import { Speaker, blend, validProfile, type VoiceProfile } from './tts.ts'; import { ModelStore } from './models.ts';
+import { Lore, askName } from './lore.ts'; import { RATE, down24to16, prosody, rmsDb } from './audio.ts'; import { LANGS, speechUnits, type Lang } from '../shared/langs.ts'; import type { Stage } from '../shared/catalog.ts'; import type { Caps, EngineStatus, LoreInput, Piece, ProbeResult, SpeakRequest } from '../shared/types.ts';
+const require = createRequire(import.meta.url);
+export interface EngineOpts { nativeDir: string; modelsDir: string; logDir: string; vadModel: string; device?: 'auto' | 'cpu' | number; /** resolves sherpa-onnx-node; overridden in packaged builds */ sherpa?: any; attach?: Record<'ear' | 'mind' | 'mouth', { port: number; token: string }> }
+/** Validates and normalises an enrolment recording (trim by relative level, gentle gain to -22 dBFS). Throws a user-facing reason code. */
+export function prepareVoiceClip(p: Float32Array): Float32Array {
+  let clip = 0; const hist = new Uint32Array(1001); for (const v of p) { const m = Math.abs(v); if (m > 0.985) clip++; hist[Math.min(1000, Math.round(m * 1000))]++; } let acc = 0, peak = 1000; while (peak > 0 && (acc += hist[peak]) < p.length * 0.002) peak--; const pk = peak / 1000;
+  if (pk < 0.012) throw new Error('voice-too-quiet'); if (clip > p.length * 0.002) throw new Error('voice-clipped'); const th = Math.max(0.003, pk * 0.06); let a = 0, b = p.length; while (a < b && Math.abs(p[a]) < th) a++; while (b > a && Math.abs(p[b - 1]) < th) b--; const x = p.slice(Math.max(0, a - RATE / 5), Math.min(p.length, b + RATE / 5));
+  if (x.length < RATE * 4) throw new Error('voice-too-short'); const g = Math.min(8, 10 ** ((-22 - rmsDb(x)) / 20), 0.95 / Math.max(pk, 0.01)); return x.map(v => Math.max(-1, Math.min(1, v * g)));
+}
+const bare = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+export class Engine extends EventEmitter {
+  readonly models: ModelStore; private o: EngineOpts; private ear?: NativeServer; private mind?: NativeServer; private mouth?: NativeServer; private hear!: Hear; /** names, words and background of the current conversation */ readonly lore = new Lore((n, from, to) => this.mt && this.mind?.state === 'ready' ? askName((t, l) => this.mt!.translate(t, l), n, from, to) : Promise.resolve(undefined));
+  private mt?: Translator; private tts?: Speaker; private streams = new Map<string, { who: Tongues; seg: Segmenter; base: { f0: number; db: number; n: number } }>(); private gpus: Gpu[] = []; private gpu?: Gpu; private aborts = new Map<string, AbortController>(); private probeResult?: ProbeResult; private stages: Stage[] = [];
+  constructor(o: EngineOpts) { super(); this.o = o; this.models = new ModelStore(o.modelsDir, s => this.emit('model', s)); }
+  status(): EngineStatus { const st = (s?: NativeServer) => s?.state ?? 'stopped'; return { hear: st(this.ear), translate: st(this.mind), speak: st(this.mouth), device: this.gpu ? this.gpu.name : 'CPU', onGpu: !!this.gpu, gpus: this.gpus, errors: [this.ear, this.mind, this.mouth].flatMap(s => s?.state === 'failed' ? [s.lastError] : []), probe: this.probeResult, pids: [this.ear, this.mind, this.mouth].flatMap(s => s?.pid ? [s.pid] : []) }; }
+  caps(): Caps { const s = this.status(); return { hear: s.hear === 'ready', translate: s.translate === 'ready', speak: s.speak === 'ready' && this.probeResult?.verdict !== 'captions', power: this.gpu && !this.gpu.integrated ? 3 : this.probeResult?.verdict === 'smooth' ? 2 : 1 }; }
+  private changed = () => this.emit('status', this.status());
+  async detect() { this.gpus = await listGpus(path.join(this.o.nativeDir, 'llama')); const d = this.o.device ?? 'auto'; this.gpu = d === 'cpu' ? undefined : typeof d === 'number' ? this.gpus.find(g => g.index === d) : [...this.gpus].filter(g => !g.integrated && g.totalMB >= 3500).sort((a, b) => b.totalMB - a.totalMB)[0]; return this.gpus; }
+  setDevice(d: 'auto' | 'cpu' | number) { this.o.device = d; }
+  /** Starts every stage whose model files are present. Stages start in parallel and are useful independently. */
+  async start(want: Stage[] = ['hear', 'translate', 'speak']): Promise<EngineStatus> {
+    const at = this.o.attach; if (!at) await reapStale(this.o.logDir); await this.detect(); const { nativeDir } = this.o, g = this.gpu, llama = path.join(nativeDir, 'llama'); const jobs: Promise<unknown>[] = []; this.stages = want; const threads = process.env.JT_THREADS ?? String(Math.max(2, Math.min(8, Math.floor((await import('node:os')).cpus().length / 2))));
+    const idle = g ? '1' : threads; // with the work on the graphics card, more threads only spin: 1.5 s of processor time per sentence instead of 0.15
+    const lite = !this.models.ready(['asr', 'asr-audio']) || (!g && this.models.ready(['asr-lite', 'asr-lite-audio'])), [asr, audio] = lite ? ['asr-lite', 'asr-lite-audio'] : ['asr', 'asr-audio'];
+    if (want.includes('hear') && !this.ear && this.models.ready([asr, audio])) {
+      this.models.retire(); this.ear = new NativeServer({ name: 'ear', exe: path.join(llama, 'llama-server.exe'), cwd: llama, args: port => ['-m', this.models.path(asr), '--mmproj', this.models.path(audio), '--host', '127.0.0.1', '--port', String(port), '-c', '2560', '-np', '2', '--kv-unified', '-ctk', 'q8_0', '-ctv', 'q8_0', '-fa', 'on', '-b', '1024', '-ub', '256', '-t', idle, '--cache-ram', '0', '--no-webui', ...(g ? ['-ngl', '99', '--device', `Vulkan${g.index}`] : ['-ngl', '0', '--device', 'none', '--no-mmproj-offload'])] }, this.o.logDir, this.changed);
+      { const at = () => this.ear!.base, key = () => this.ear!.token, hints = () => this.lore.hearing(this.heard); this.hear = unprompted(recogniser(at, key, () => hints().prompt), recogniser(at, key, () => ''), hints); } jobs.push((at ? this.ear.attach(at.ear) : this.ear.start()).then(() => this.hear(new Float32Array(16000)).catch(() => {})));
+    }
+    if (want.includes('translate') && !this.mind && this.models.ready(['mt'])) {
+      this.mind = new NativeServer({ name: 'mind', exe: path.join(llama, 'llama-server.exe'), cwd: llama, args: port => ['-m', this.models.path('mt'), '--host', '127.0.0.1', '--port', String(port), '-c', '4096', '-np', '2', '--kv-unified', '-b', '1024', '-ub', '256', '-t', idle, '--cache-ram', '0', '--no-webui', ...(g ? ['-ngl', '99', '--device', `Vulkan${g.index}`] : ['-ngl', '0', '--device', 'none'])] }, this.o.logDir, this.changed);
+      this.mt = new Translator(() => this.mind!.base, () => this.mind!.token); jobs.push((at ? this.mind.attach(at.mind) : this.mind.start()).then(() => this.mt!.translate('你好', 'en').catch(() => {})));
+    }
+    if (want.includes('speak') && !this.mouth && this.models.ready(['tts', 'tts-codec'])) {
+      this.mouth = new NativeServer({ name: 'mouth', exe: path.join(llama, 'tts-server.exe'), cwd: llama, args: port => ['--model', this.models.path('tts'), '--codec', this.models.path('tts-codec'), '--port', String(port), '--device', g ? `Vulkan${g.index}` : 'CPU', '--max-batch', g ? '3' : '1'] }, this.o.logDir, this.changed);
+      this.tts = new Speaker(() => this.mouth!.base, () => this.mouth!.token); jobs.push((at ? this.mouth.attach(at.mouth) : this.mouth.start()).then(() => this.tts!.speakAll({ text: 'Ready.', lang: 'en' }).catch(() => {})));
+    }
+    const r = await Promise.allSettled(jobs); for (const x of r) if (x.status === 'rejected') this.emit('fault', String(x.reason?.message ?? x.reason)); this.changed(); return this.status();
+  }
+  async stop() { for (const s of this.streams.values()) s.seg.close(); this.streams.clear(); await Promise.all([this.ear, this.mind, this.mouth].map(s => s?.stop())); this.ear = this.mind = this.mouth = undefined; this.mt = undefined; this.tts = undefined; }
+  async restart() { const s = this.stages; await this.stop(); return this.start(s); }
+
+  // ---- hearing -------------------------------------------------------------------------------------------------------
+  private makeVad() { const sherpa = this.o.sherpa ?? require('sherpa-onnx-node'); const v = new sherpa.Vad({ sileroVad: { model: this.o.vadModel, threshold: 0.5, minSpeechDuration: 0.12, minSilenceDuration: 0.1, windowSize: 512, maxSpeechDuration: 60 }, sampleRate: 16000, numThreads: 1, provider: 'cpu', debug: false }, 30); return (f: Float32Array) => { v.acceptWaveform(f); const d: boolean = v.isDetected(); while (!v.isEmpty()) v.pop(); return d; }; }
+  /** Languages spoken into this computer right now; names are hinted in their spelling. */
+  private get heard(): Lang[] { return [...new Set([...this.streams.values()].flatMap(s => [s.who.main?.(), ...s.who.list()]))].filter(l => l !== undefined); }
+  setLore(x: LoreInput) { return this.lore.set(x); }
+  /** `expressive`: also extract a per-utterance voice embedding so pitch and mood can follow the speaker. */
+  openStream(id: string, o: { expressive: boolean; langs?: Lang[] }) {
+    const who = new Tongues(o.langs ?? []);
+    if (this.streams.has(id) || this.ear?.state !== 'ready') return false; const base = { f0: NaN, db: NaN, n: 0 };
+    const seg = new Segmenter(this.makeVad(), settled(this.hear, who), {
+      speech: (uid, active) => this.emit('speech', { stream: id, uid, active }), partial: (uid, seq, text, lang) => this.emit('partial', { stream: id, uid, seq, text: lang ? this.lore.unify(text, lang) : text, lang }), tentative: (uid, seq, text, lang) => this.emit('tentative', { stream: id, uid, seq, text: this.lore.unify(text, lang), lang }), end: uid => this.emit('utteranceEnd', { stream: id, uid }), dropped: (uid, seq) => this.emit('dropped', { stream: id, uid, seq }), error: e => this.emit('fault', e.message),
+      piece: p => { const dur = p.audio.length / RATE, a16 = down24to16(p.audio), pr = prosody(a16); let mood = 0; if (base.n >= 2 && dur > 0.9 && Number.isFinite(pr.f0)) mood = Math.min(1.5, Math.abs(pr.f0 - base.f0) / 4.5 + Math.max(0, pr.db - base.db - 2) / 8); if (Number.isFinite(pr.f0)) { const k = base.n < 4 ? 1 / (base.n + 1) : mood > 0.6 ? 0.03 : 0.12; base.f0 = base.n ? base.f0 + (pr.f0 - base.f0) * k : pr.f0; base.db = base.n ? base.db + (pr.db - base.db) * k : pr.db; base.n++; }
+        const out: Piece = { stream: id, uid: p.uid, seq: p.seq, text: this.lore.unify(p.text, p.lang), lang: p.lang, startMs: p.startMs, endMs: p.endMs, nonverbal: p.nonverbal, conf: p.conf, weak: p.weak, mood: +mood.toFixed(2), asrMs: Math.round(p.asrMs) };
+        if (o.expressive && this.tts && this.mouth?.state === 'ready' && !p.nonverbal && dur >= 0.8) this.tts.extract(p.audio, true).then(v => this.emit('piece', { ...out, spk: v.spk }), () => this.emit('piece', out)); else this.emit('piece', out); },
+    }, this.gpu ? FAST : SLOW, Math.floor(Date.now() / 1000) - 1_700_000_000, who); // ids keep rising across restarts, so listeners never mistake new speech for a repeat
+    this.streams.set(id, { who, seg, base }); return true;
+  }
+  pushAudio(id: string, pcm24k: Float32Array) { this.streams.get(id)?.seg.push(pcm24k); }
+  flushStream(id: string) { return this.streams.get(id)?.seg.flush() ?? Promise.resolve(); }
+  closeStream(id: string) { this.streams.get(id)?.seg.close(); this.streams.delete(id); }
+
+  // ---- translating & speaking ------------------------------------------------------------------------------------------
+  async translate(text: string, to: Lang, o: { context?: Turn[]; tone?: Tone } = {}) {
+    if (!this.mt || this.mind?.state !== 'ready') throw new Error('translator-unavailable'); const context = this.gpu ? o.context : o.context?.slice(-2);
+    return this.lore.empty ? this.mt.translate(text, to, { ...o, context }) : this.lore.show(await this.mt.translate(text, to, { ...o, context, hints: this.lore.hints(text, to), rev: this.lore.version }), to);
+  }
+  /** Streams 24 kHz PCM. Calm or short speech uses the enrolled voice (most recognisable); the further someone departs from their normal voice, the more the current utterance takes over (most expressive). */
+  async speak(r: SpeakRequest, onAudio: (pcm: Int16Array) => void): Promise<{ firstMs: number; totalMs: number; seconds: number }> {
+    if (!this.tts || this.mouth?.state !== 'ready') throw new Error('voice-unavailable'); if (r.voice && !validProfile(r.voice)) throw new Error('invalid-voice'); const ac = new AbortController(); this.aborts.set(r.id, ac); const t0 = performance.now(); let first = 0, n = 0;
+    const k = Math.min(1, Math.max(0, ((r.spkSec ?? 0) - 0.6) / 1.6) * (0.2 + (r.mood ?? 0) * 0.8)), spk = r.voice && r.spk ? blend(r.voice.spk, r.spk, k) : r.voice?.spk ?? r.spk;
+    try { for await (const c of this.tts.speak({ text: this.lore.say(r.text, r.lang), lang: r.lang, spk, signal: ac.signal })) { if (!first) first = performance.now() - t0; n += c.length; onAudio(c); } return { firstMs: Math.round(first), totalMs: Math.round(performance.now() - t0), seconds: n / RATE }; } finally { this.aborts.delete(r.id); }
+  }
+  cancelSpeak(id: string) { this.aborts.get(id)?.abort(); }
+
+  // ---- voice enrolment -------------------------------------------------------------------------------------------------
+  /** Turns one recording the user made on purpose into a shareable voice description. The recording itself is not kept. */
+  async enrol(pcm24k: Float32Array, speaks: Lang[]): Promise<{ profile: VoiceProfile; lang: Lang; text: string }> {
+    if (!this.tts) throw new Error('voice-unavailable'); const x = prepareVoiceClip(pcm24k);
+    const y = x.length > RATE * 20 ? x.slice(0, RATE * 20) : x; const heard = await settled(this.hear, new Tongues(speaks))(down24to16(y)); const lang = new Tongues(speaks).of(heard.text, heard.lang); if (!lang || bare(heard.text).length < 12) throw new Error('voice-unclear');
+    return { profile: { v: 2, id: 'v' + randomBytes(8).toString('hex'), spk: (await this.tts.extract(y, true)).spk }, lang, text: heard.text };
+  }
+  /** With explicit permission, derives a temporary voice from what a participant says during the call. */
+  async voiceFromCall(pcm24k: Float32Array): Promise<VoiceProfile | undefined> { if (!this.tts || pcm24k.length < RATE * 4) return undefined; const e = await this.tts.extract(pcm24k, true); return { v: 2, id: 'c' + randomBytes(8).toString('hex'), spk: e.spk }; }
+
+  // ---- honest self-test ------------------------------------------------------------------------------------------------
+  /** Runs a real sentence through every stage and reports what this computer can actually do. */
+  async probe(): Promise<ProbeResult> {
+    const s = this.status(), r: ProbeResult = { asrMs: 0, mtMs: 0, voiceFirstMs: 0, voiceRtf: 0, verdict: 'none', at: Date.now() }; const med = (x: number[]) => x.sort((a, b) => a - b)[x.length >> 1]; let sample = new Float32Array(0);
+    if (s.speak === 'ready') { const f: number[] = [], k: number[] = []; for (let i = 0; i < 3; i++) { const p: Int16Array[] = []; const m = await this.speak({ id: 'probe', text: 'It was great talking with you today, see you tomorrow.', lang: 'en' }, c => p.push(c)); f.push(m.firstMs); k.push(m.totalMs / 1000 / Math.max(0.5, m.seconds)); sample = Float32Array.from(p.flatMap(c => [...c]), v => v / 32768); } r.voiceFirstMs = med(f); r.voiceRtf = +med(k).toFixed(2); }
+    if (s.hear === 'ready') { const x = sample.length ? down24to16(sample) : Float32Array.from({ length: 48000 }, (_, i) => Math.sin(i / 9) * 0.1 * Math.sin(i / 3000)), t: number[] = []; for (let i = 0; i < 3; i++) { const a = performance.now(); await this.hear(x); t.push(performance.now() - a); } r.asrMs = Math.round(med(t)); }
+    if (s.translate === 'ready') { const t: number[] = []; for (const q of ['今天聊得很开心，我们明天见。', '你晚上有空吗？一起吃饭吧。', '这个周末我想去爬山。']) { const a = performance.now(); await this.translate(q + ' '.repeat(Date.now() % 7), 'en').catch(() => ''); t.push(performance.now() - a); } r.mtMs = Math.round(med(t)); }
+    const e2e = r.asrMs + r.mtMs + r.voiceFirstMs; r.verdict = s.hear !== 'ready' || s.translate !== 'ready' ? 'none' : s.speak !== 'ready' || r.voiceRtf > 1.05 ? 'captions' : e2e < 700 && r.voiceRtf < 0.6 ? 'smooth' : 'ok'; this.probeResult = r; this.changed(); return r;
+  }
+  setProbe(p?: ProbeResult) { this.probeResult = p; }
+}
+export { LANGS, speechUnits };
