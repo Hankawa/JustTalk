@@ -1,6 +1,6 @@
 // Speech recognition. One model (Qwen3-ASR) hears everything: live captions, final text, and which language it is. It runs in the same llama.cpp
 // runtime as the translator and is asked to CONTINUE the text that is already settled, so every pass hears the whole sentence and nothing is guessed
-// from a fragment. docs/EXPERIMENTS-2.md explains why this replaced the two-model design of 0.1.0.
+// from a fragment. docs/research/2-real-talk.md explains why this replaced the two-model design of 0.1.0.
 import { request } from './http.ts';
 import { wav16 } from './audio.ts';
 import { type Lang, isLang, scriptLang, speechUnits } from '../shared/langs.ts';

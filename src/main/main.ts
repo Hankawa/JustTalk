@@ -130,7 +130,7 @@ ipcMain.handle('update:install', async () => {
   quitting = true;
   store.flushIfPending();
   await stopEngine(); // the installer cannot replace files that are in use
-  updater.install(true);
+  updater.install(!E2E);
 });
 
 // ---- engine -----------------------------------------------------------------------------------------------------------------

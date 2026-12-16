@@ -1,0 +1,32 @@
+// Builds the Windows installer and the files the updater needs, into release/.
+//   node scripts/dist.mjs                          the real one
+//   node scripts/dist.mjs --lab [--as 0.2.2]       a separate "JustTalk Lab" for trying installation and updates next to a normal JustTalk
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+const lab = process.argv.includes('--lab'),
+  as = process.argv[process.argv.indexOf('--as') + 1],
+  version = lab && process.argv.includes('--as') ? as : JSON.parse(fs.readFileSync('package.json', 'utf8')).version,
+  notes = `release-notes/${version}.md`,
+  run = (...a) => execFileSync(process.execPath, a, { stdio: 'inherit' });
+if (!lab && !fs.existsSync(notes)) throw new Error(`write ${notes} first: it is shown to everybody who updates`);
+if (!fs.existsSync('resources/native/audio/audiocpp_server.exe')) throw new Error('run "npm run native" first');
+run('scripts/build.mjs', '--prod');
+run(
+  'node_modules/electron-builder/cli.js',
+  '--win',
+  'nsis',
+  '--publish',
+  'never',
+  ...(fs.existsSync(notes) ? [`-c.releaseInfo.releaseNotesFile=${notes}`] : []),
+  ...(lab
+    ? [
+        '-c.appId=app.justtalk.lab',
+        '-c.productName=JustTalk Lab',
+        `-c.extraMetadata.version=${version}`,
+        '-c.extraMetadata.name=justtalk-lab',
+        '-c.extraMetadata.productName=JustTalk Lab',
+        `-c.directories.output=.lab/lab-release/${version}`,
+        '-c.nsis.artifactName=JustTalk-Lab-${version}.${ext}',
+      ]
+    : []),
+);

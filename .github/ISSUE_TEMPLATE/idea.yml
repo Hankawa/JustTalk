@@ -1,0 +1,11 @@
+name: Idea / 建议
+description: Something that would make talking with friends better / 让聊天更好的想法
+labels: [idea]
+body:
+  - type: textarea
+    id: situation
+    attributes: { label: In which situation would it help? / 在什么情况下会用到？ }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: What do you have in mind? / 你的想法 }

@@ -1,4 +1,4 @@
-// Passing on model files between friends. Only a fallback for slow or unreachable download sites, see docs/decisions.
+// Passing on model files between friends. Only a fallback for slow or unreachable download sites, see docs/research/3-sharing.md.
 //
 // What can be asked for is named by its SHA-256 and has to be in the receiver's own catalogue, so nothing but the standard models ever travels, and
 // the receiver checks every piece itself (engine/models.ts). The transfer uses a connection of its own, direct only: it never costs anybody's relay
@@ -6,7 +6,7 @@
 const BLOCK = 64 << 10;
 const PART = 16 << 10;
 const QUEUE_MS = 60; // how much waiting in line the transfer may cause
-// Beyond about half a megabyte under way, Chromium's data channels collapse to a few kilobytes per second on links with 30 ms and more (docs/EXPERIMENTS-3.md).
+// Beyond about half a megabyte under way, Chromium's data channels collapse to a few kilobytes per second on links with 30 ms and more (docs/research/3-sharing.md).
 const MAX_WINDOW = 6;
 const AHEAD = 12;
 

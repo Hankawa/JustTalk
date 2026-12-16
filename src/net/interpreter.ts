@@ -126,7 +126,7 @@ export class Interpreter {
       if (needsAny(p.lang, d.to, this.members))
         void this.ai.translate(p.text, d.lang, this.opts(who, p.uid ?? -1, p.text)).catch(() => {});
   }
-  /** Context rescues short, ambiguous lines but costs accuracy on self-contained ones (docs/EXPERIMENTS.md), so it is rationed: earlier parts of the same utterance always, other people's turns only for short lines. */
+  /** Context rescues short, ambiguous lines but costs accuracy on self-contained ones (docs/research/1-models.md), so it is rationed: earlier parts of the same utterance always, other people's turns only for short lines. */
   private opts(who: string, uid: number, text: string) {
     const short = speechUnits(text) < 13,
       now = Date.now();

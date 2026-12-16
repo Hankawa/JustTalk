@@ -223,7 +223,7 @@ export class Lore {
     }
     return text;
   }
-  /** A long sentence explains itself; background only distracts from it (docs/EXPERIMENTS-2.md) unless they share a word. */
+  /** A long sentence explains itself; background only distracts from it (docs/research/2-real-talk.md) unless they share a word. */
   private touches(text: string) {
     const t = text.toLowerCase();
     return (

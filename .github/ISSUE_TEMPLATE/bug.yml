@@ -1,0 +1,28 @@
+name: Problem / 问题反馈
+description: Something does not work as it should / 某个功能不正常
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't post friend codes of others, invite links, recordings of people who did not agree, or `justtalk.json`.
+        请不要公开他人的好友代码、邀请链接、未经同意的录音或 `justtalk.json`。
+  - type: input
+    id: version
+    attributes: { label: Version / 版本, placeholder: 0.2.1 }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: What happened, and what did you expect? / 发生了什么，期望是什么？ }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: Steps / 重现步骤 }
+  - type: input
+    id: computer
+    attributes: { label: Graphics card, processor, memory / 显卡、处理器、内存 }
+  - type: textarea
+    id: more
+    attributes:
+      label: Network, languages, logs / 网络环境、语言、日志
+      description: For calls that don't connect, say where both of you are and whether it shows "Direct" or "Relayed". / 无法连接时，请说明双方所在地区以及显示“直连”还是“经中继”。

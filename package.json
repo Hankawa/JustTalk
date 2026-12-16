@@ -16,8 +16,11 @@
     "test:engine": "node --experimental-strip-types --no-warnings test/engine/live.ts",
     "test:e2e": "node test/e2e/run.mjs",
     "relay": "node relay/server.mjs",
-    "dist": "node scripts/build.mjs --prod && electron-builder --win nsis --publish never",
-    "demo": "node scripts/demo.mjs"
+    "dist": "node scripts/dist.mjs",
+    "demo": "node scripts/demo.mjs",
+    "pieces": "node --experimental-strip-types --no-warnings scripts/pieces.mjs",
+    "format": "prettier --write .",
+    "check": "npm run typecheck && npm test && prettier --check ."
   },
   "dependencies": {
     "sherpa-onnx-node": "^2.0.4",

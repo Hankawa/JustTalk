@@ -97,7 +97,7 @@ export const CATALOG: ModelFile[] = [
       ...at('qwen-talker-0.6b-base-Q8_0.gguf', 'Serveurperso/Qwen3-TTS-GGUF', 'lechaochao/Qwen3-TTS-GGUF_Q8'),
       'https://modelscope.cn/models/tardigrade4ai/Qwen3-TTS-GGUF/resolve/master/qwen-talker-0.6b-base-Q8_0.gguf',
     ],
-    // Q4_K_M never emits end-of-speech when cloning: see docs/EXPERIMENTS.md
+    // Q4_K_M never emits end-of-speech when cloning: see docs/research/1-models.md
     title: 'Qwen3-TTS 0.6B',
     source: 'huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base',
     license: 'Apache-2.0',

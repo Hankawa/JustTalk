@@ -1,80 +1,75 @@
+<div align="center">
+
+<img src="resources/logo.svg" width="96" alt="">
+
 # JustTalk
 
-每个人说自己的语言，同时听到其他人用自己的语言、以他们本人的音色说话。
-识别、翻译和配音都在参与者自己的电脑上完成，语音在参与者之间直接传输。
+Voice chat for friends who don't share a language.<br>
+Everyone speaks their own and hears the others in theirs, in the speaker's own voice.
 
-![四人房间](docs/room.png)
+**English** · [简体中文](README.zh.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-## 安装
+</div>
 
-运行 `release/JustTalk-Setup-0.2.0.exe`（137 MB）。安装包没有代码签名，Windows 提示时点“更多信息 > 仍要运行”。
+![A call between four people who speak English, Korean, Japanese and Chinese](docs/images/call.webp)
 
-第一次打开会依次引导你：起名字、选语言、检查麦克风、下载翻译能力（有独立显卡 4.3 GB，没有则 3.3 GB）、录 12 秒声音。
-之后把你的好友码发给朋友，或开一个房间发邀请链接。
+JustTalk is a voice and text chat app for Windows: friends, groups, rooms, direct messages. Speech recognition, translation and voices run on the participants' own computers. There is no JustTalk server and no account.
 
-**从 0.1.0 升级**：直接运行新安装包，好友、群组和声音都会保留。首页底部会提示下载一次新的识别模型（1.6 GB），旧模型自动清理。
-请让朋友也升级：一个人说的话由他自己的电脑识别，他不升级，你听到的仍是旧版的识别质量。
+- **Languages**: Chinese, English, Japanese, Korean, German, French, Spanish, Italian, Portuguese, Russian, Indonesian, Thai, Vietnamese
+- **Captions** with the original underneath, corrections, and replay of the last sentences
+- **Names and in-jokes**: nicknames are recognised, and each group can note what it talks about
+- **Profiles** with pictures, group chat that catches up after being offline, do not disturb
+- **Friends help out**: if your computer can't translate in time, another one in the call does it for you
 
-| | 完整语音 | 仅字幕 |
+| | |
+|---|---|
+| ![Home screen](docs/images/home.webp) | ![Group chat in the dark theme](docs/images/group-dark.webp) |
+
+## Install
+
+1. Download `JustTalk-Setup-x.y.z.exe` from [Releases](https://github.com/Hankawa/JustTalk/releases) and run it. It is not code-signed, so Windows asks first: **More info › Run anyway**.
+2. Choose a name and the language you want to hear. Download the models when asked.
+3. Send your friend code to somebody, or create a room and share the link.
+
+You can join calls while the models are downloading, as long as somebody in the call has them.
+
+| | Full | Captions only |
 |---|---|---|
-| 显卡 | 显存 8 GB 以上的独立显卡；4–6 GB 自动改用小模型 | 不需要 |
-| 或处理器 | 性能较强的 6 核以上 | 4 核以上 |
-| 内存 | 12 GB | 8 GB |
+| Graphics card | 8 GB (with 4–6 GB a smaller recognition model is used) | not needed |
+| or processor | fast, 6 cores or more | 4 cores |
+| Memory | 12 GB | 8 GB |
+| Download | 4.3 GB | 3.0 GB |
 
-达不到要求也能加入：房间里只要有一台电脑够强，就会自动替你翻译。
+Windows 10 or 11, 64-bit. **Hearing speech in Indonesian, Thai or Vietnamese** needs an extra 3 GB voice pack and a graphics card with 8 GB; without it you get captions. Nobody else has to install it.
 
-## 让它更懂你们
+Upgrading: run the new installer, or use **Settings › About and updates**. Friends, chats, your voice and the models are kept.
 
-- **昵称自动生效**。房间、群组和好友的名字会用来辅助识别和翻译，不需要填写。别人还会怎么叫你，可以写在“设置 > 我”。
-- **背景**。在群组页、私聊或通话右上角的便签图标里，用平常的话写几句你们是谁、常聊什么；容易听错的词可以单独加，等号后面写别的叫法或意思。群组的背景全员共用，好友的默认只存在你的电脑上。
-- **听错了怎么办**。软件没把握时会标出来；鼠标移到自己的话上点“更正”，所有人的字幕和译音都会跟着改，还可以让它记住那个词。听不懂别人的话，点“没听明白”，对方会看到。
-- **听得懂一点外语**。点对方头像，可以改成听原声、只看字幕。
+## Good to know
 
-## 一个人先体验
+- Translation makes mistakes, especially with slang, sarcasm and names that are also ordinary words. The original is always shown.
+- A short sentence is heard about 0.6 s after the speaker stops (median, one computer with an RTX 5080, no network delay). Games that load the graphics card make it slower.
+- Participants connect directly, so they can see each other's IP address. A TURN relay can be configured to avoid that.
+- Calls between different networks have had little testing. [Reports](https://github.com/Hankawa/JustTalk/issues) are welcome.
 
-需要 [Node.js](https://nodejs.org) 24 以上。先打开 JustTalk，开一个房间，点“复制邀请链接”，然后运行：
+## Privacy
+
+Recordings, chats and keys stay on your computer. People in a call receive your voice, captions and profile, and, if you allow it, a description of your voice (1024 numbers, no recording). Public Nostr relays carry encrypted messages so that friends can find each other. Details: [architecture and security](docs/ARCHITECTURE.md).
+
+Please only use voices of people who agree.
+
+## Development
+
+Needs [Node.js](https://nodejs.org) 24 or newer on Windows.
 
 ```powershell
 npm install
 node node_modules/electron/install.js
-npm run build
-npm run demo -- "粘贴邀请链接"
-```
-
-说日语、韩语和英语的三位模拟朋友会进入房间聊天，还会互相叫名字，由你的电脑实时识别、翻译和配音。
-他们的台词和声音是预先合成的，不对应任何真人；真人说话比这更含糊，实际效果以和朋友通话为准。
-
-想比较不同音色方案，用浏览器打开 `demo/samples/index.html`。
-
-## 开发
-
-```powershell
-npm install
-node node_modules/electron/install.js   # npm 默认拦截安装脚本时需要
-npm run native                          # 下载固定版本的推理运行时并校验
+npm run native
 npm start
 ```
 
-| 命令 | 作用 |
-|---|---|
-| `npm test` | 单元测试 |
-| `node test/e2e/social.mjs` | 好友、呼叫、代劳、TURN |
-| `node test/e2e/run.mjs` | 四客户端、四语言 |
-| `node test/e2e/lore.mjs` | 昵称、背景、更正、原声模式 |
-| `node test/e2e/upgrade.mjs` | 从 0.1.0 升级 |
-| `npm run dist` | 生成安装包 |
-| `npm run relay` | 启动自建联络服务器 |
+See [CONTRIBUTING](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md), [self-hosting](docs/SELF-HOSTING.md) and the [research notes](docs/research) (in Chinese).
 
-端到端测试需要模型和评测语音，路径见 `test/engine/harness.ts`。
-重新编译语音合成服务：`node scripts/fetch-native.mjs --build-tts`，需要 Visual Studio 的 C++ 工具。
+## Licence
 
-## 文档
-
-- [完成情况与已知问题](docs/STATUS.md)
-- [性能与验收报告](docs/PERFORMANCE.md)
-- [第二轮实验：真实口语、昵称与背景](docs/EXPERIMENTS-2.md)
-- [第一轮实验：模型选型](docs/EXPERIMENTS.md)
-- [架构、隐私与安全](docs/ARCHITECTURE.md)
-- [自建服务器](docs/SELF-HOSTING.md)
-
-代码采用 MIT 许可。第三方组件与模型见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+JustTalk's own code: [MIT](LICENSE). Components and models: [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).

@@ -1,0 +1,73 @@
+<div align="center">
+
+<img src="resources/logo.svg" width="96" alt="">
+
+# JustTalk
+
+和语言不同的朋友直接语音聊天。<br>
+每个人说自己的语言，听到的是自己的语言，声音仍是对方本人的。
+
+[English](README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md)
+
+</div>
+
+![四个说不同语言的人在通话](docs/images/call.zh.webp)
+
+JustTalk 是一款 Windows 语音和文字聊天软件，有好友、群组、房间和私信。识别、翻译和配音都在参与者自己的电脑上进行，没有 JustTalk 服务器，也不需要注册账号。
+
+- **语言**：中文、英语、日语、韩语、德语、法语、西班牙语、意大利语、葡萄牙语、俄语、印尼语、泰语、越南语
+- **字幕**：附带原文，可以更正，可以重听刚才的话
+- **名字和梗**：能认出昵称，每个群组可以记下常聊的内容和用语
+- **个人资料**：头像、简介；群聊会补齐离线时错过的消息；支持勿扰
+- **互相帮忙**：你的电脑跟不上时，由通话中的其他电脑代为翻译
+
+![主页](docs/images/home.zh.webp)
+
+## 安装
+
+1. 从 [Releases](https://github.com/Hankawa/JustTalk/releases) 下载 `JustTalk-Setup-x.y.z.exe` 并运行。安装包没有代码签名，Windows 提示时选择“更多信息 › 仍要运行”。
+2. 填写昵称，选择想听的语言，按提示下载模型。
+3. 把好友代码发给朋友，或创建房间并发送邀请链接。
+
+模型下载期间也能加入通话，只要通话中有人已经装好。
+
+| | 完整安装 | 仅字幕 |
+|---|---|---|
+| 显卡 | 8 GB 显存（4–6 GB 会使用较小的识别模型） | 不需要 |
+| 或处理器 | 性能较强的 6 核以上 | 4 核 |
+| 内存 | 12 GB | 8 GB |
+| 下载 | 4.3 GB | 3.0 GB |
+
+需要 64 位 Windows 10 或 11。**用印尼语、泰语或越南语收听**需要额外的 3 GB 语音包和 8 GB 显存的显卡，没有时显示字幕。其他人不需要安装它。
+
+升级：直接运行新安装包，或使用“设置 › 关于与更新”。好友、聊天记录、声音和模型都会保留。
+
+## 使用前了解
+
+- 翻译会出错，尤其是网络用语、反话，以及恰好是日常词语的名字。界面始终显示原文。
+- 短句说完约 0.6 秒后听到译音（中位数，同一台 RTX 5080 电脑，不含网络延迟）。同时运行占用显卡的游戏会变慢。
+- 参与者之间直接连接，因此能看到彼此的 IP 地址。可以配置 TURN 中继来避免。
+- 跨网络通话的测试还不多，欢迎[反馈](https://github.com/Hankawa/JustTalk/issues)。
+
+## 隐私
+
+录音、聊天记录和密钥保存在自己的电脑上。通话对象会收到你的语音、字幕和个人资料；经你允许，还会收到声音特征（1024 个数字，不含录音）。公共 Nostr 中继只传递加密消息，用来让好友找到彼此。详见[架构与安全](docs/zh/ARCHITECTURE.md)。
+
+请只使用已获得本人同意的声音。
+
+## 开发
+
+需要 Windows 和 [Node.js](https://nodejs.org) 24 以上。
+
+```powershell
+npm install
+node node_modules/electron/install.js
+npm run native
+npm start
+```
+
+另见[参与开发](CONTRIBUTING.md)、[架构](docs/zh/ARCHITECTURE.md)、[自建服务器](docs/SELF-HOSTING.md)、[当前状态与已知问题](docs/STATUS.md)和[研究记录](docs/research)。
+
+## 许可
+
+JustTalk 自身代码采用 [MIT](LICENSE) 许可。组件与模型见 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md)。

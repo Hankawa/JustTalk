@@ -66,7 +66,7 @@ export class Updater {
       ? 'damaged'
       : /ENOSPC/.test(m)
         ? 'disk'
-        : /ENOTFOUND|ETIMEDOUT|ECONN|EAI_AGAIN|ERR_(?:INTERNET|NAME|CONNECTION|TIMED|NETWORK|PROXY)|socket|timeout/i.test(
+        : /ENOTFOUND|ETIMEDOUT|ECONN|EAI_AGAIN|ERR_(?:INTERNET|NAME|CONNECTION|TIMED|NETWORK|PROXY|EMPTY|ADDRESS|SSL|TUNNEL)|socket|timeout/i.test(
               m,
             )
           ? 'offline'
