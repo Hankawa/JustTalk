@@ -56,6 +56,12 @@ The desktop program and the browser version are one product. They share identity
 3. Update `src/shared/catalog.ts` (pinned size and SHA-256, at least two independent sources), then run `npm run pieces <folder>`.
 4. Add replaced files to `RETIRED`, update `THIRD-PARTY-NOTICES.md`.
 
+## Commits
+
+No `Co-Authored-By` lines for AI tools. Every commit message ends with this line instead:
+
+    JustChat is an independent project created and maintained by Hankawa, with AI-assisted development.
+
 ## Releasing
 
 1. Set the version in `package.json`. Patch for anything compatible; minor when peers on the previous version lose a function.
