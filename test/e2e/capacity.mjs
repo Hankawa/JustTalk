@@ -1,5 +1,5 @@
 // How many people without any model can one computer serve? One desktop program with models, up to seven browsers with none, real read speech
-// (FLEURS) in each person's language. For every sentence: from the end of the speech to the first translated sound at each listener; sentences that
+// (FLEURS, brought to normal speech loudness: many recordings are 40 dB quieter than a microphone) in each person's language. For every sentence: from the end of the speech to the first translated sound at each listener; sentences that
 // never arrive; sentences that arrive as captions only. Beside it, what the computer is doing.
 //   node test/e2e/capacity.mjs [--exe=<JustChat.exe>] [--langs=mixed|same] [--steps=1,2,3,4,5,6,7] [--each=8] [--overlap] [--game="6 90 1600 900"] [--built]
 // Everything runs on this computer, so the browsers' own decoding is paid here as well; the network between them is the loopback.
@@ -41,9 +41,13 @@ const clips = set => {
     .map(r => path.join(LAB, 'data/fleurs', set, 'dev', r[1]));
 };
 const pcm = f => {
-  const b = execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], {
-    maxBuffer: 1 << 26,
-  });
+  const b = execFileSync(
+    'ffmpeg',
+    ['-v', 'error', '-i', f, '-af', 'loudnorm=I=-23:TP=-2', '-ac', '1', '-ar', '16000', '-f', 's16le', '-'],
+    {
+      maxBuffer: 1 << 26,
+    },
+  );
   return Array.from(new Int16Array(b.buffer, b.byteOffset, b.length / 2));
 };
 const gpu = () =>
@@ -133,9 +137,7 @@ try {
       const listeners = [P, ...B].filter(c => !who.includes(c));
       const marks = await Promise.all(listeners.map(c => c.page.evaluate('window.__got.length')));
       const ends = await Promise.all(
-        who.map(s =>
-          s === P ? speak(P, pcm(zh[k % zh.length])) : speak(s, pcm(s.clips[k % s.clips.length])),
-        ),
+        who.map(s => (s === P ? speak(P, pcm(zh[k % zh.length])) : speak(s, pcm(s.clips[k % s.clips.length])))),
       );
       await sleep(9000);
       for (const [li, l] of listeners.entries()) {
@@ -171,6 +173,9 @@ try {
         p50: q(delays, 0.5),
         startP50: q(fromStart, 0.5),
         lostLog,
+        providerLines: await P.state(s =>
+          s.call.lines.map(x => ({ who: x.who.slice(0, 6), at: x.at, text: x.text, out: x.out, outLang: x.outLang })),
+        ),
         p90: q(delays, 0.9),
         captionsOnly: missing.audio,
         lost: missing.text,
