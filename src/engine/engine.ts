@@ -15,6 +15,8 @@ import { RATE, down24to16, prosody, rmsDb } from './audio.ts';
 import { LANG, LANGS, speechUnits, type Lang } from '../shared/langs.ts';
 import type { Stage } from '../shared/catalog.ts';
 import type { Caps, EngineStatus, LoreInput, Piece, ProbeResult, SpeakRequest } from '../shared/types.ts';
+/** sentences the voice server makes together on a graphics card (bench/ttsbatch.mjs: 12 s of voice per second alone, 21 with three) */
+const TTS_BATCH = 3;
 export interface EngineOpts {
   nativeDir: string;
   modelsDir: string;
@@ -69,6 +71,8 @@ export class Engine extends EventEmitter {
   private wantWorld = false;
   /** Real sentences tell more than a test at some other moment: which voice is falling behind right now. */
   private slow = { first: false, world: false };
+  /** sentences being spoken right now, per voice server */
+  private inFlight = { first: 0, world: 0 };
   private paces = { first: [] as number[], world: [] as number[] };
   private again: Partial<Record<'first' | 'world', { timer: any; wait: number }>> = {};
   private streams = new Map<string, { who: Tongues; seg: Segmenter; base: { f0: number; db: number; n: number } }>();
@@ -106,14 +110,10 @@ export class Engine extends EventEmitter {
       speak: s.speak === 'ready' && !this.slow.first && (!!this.gpu || this.probeResult?.verdict !== 'captions'),
       writes: LANGS.map(l => l.code),
       says: LANGS.filter(l => !l.world || this.canWorld()).map(l => l.code),
-      power:
-        this.slow.first || this.slow.world
-          ? 1
-          : this.gpu && !this.gpu.integrated
-            ? 3
-            : this.probeResult?.verdict === 'smooth'
-              ? 2
-              : 1,
+      // what the computer is, not how it is doing: falling behind stops its dubbing above and puts it last among helpers below,
+      // but it still recognises and translates, so that people who depend on it keep their captions (docs/research/14-shared-compute.md)
+      power: this.gpu && !this.gpu.integrated ? 3 : this.probeResult?.verdict === 'smooth' ? 2 : 1,
+      ...(this.slow.first || this.slow.world ? { busy: true } : {}),
     };
   }
   private changed = () => this.emit('status', this.status());
@@ -270,7 +270,7 @@ export class Engine extends EventEmitter {
             '--device',
             g ? `Vulkan${g.index}` : 'CPU',
             '--max-batch',
-            g ? '3' : '1',
+            g ? String(TTS_BATCH) : '1',
           ],
         },
         this.o.logDir,
@@ -550,10 +550,13 @@ export class Engine extends EventEmitter {
     let first = 0,
       n = 0;
     const k = Math.min(1, Math.max(0, ((r.spkSec ?? 0) - 0.6) / 1.6) * (0.2 + (r.mood ?? 0) * 0.8)),
-      spk = r.voice && r.spk ? blend(r.voice.spk, r.spk, k) : (r.voice?.spk ?? r.spk);
+      spk = r.voice && r.spk ? blend(r.voice.spk, r.spk, k) : (r.voice?.spk ?? r.spk),
+      far = !!LANG[r.lang].world,
+      // Only a sentence that did not have to queue says how fast this computer is. Many at once (two people talking, seven languages)
+      // only wait their turn; judging by them switched off every voice for half a minute although the server keeps up (docs/research/14).
+      crowd = ++this.inFlight[far ? 'world' : 'first'];
     try {
-      const far = !!LANG[r.lang].world,
-        voice = far ? this.worldTts! : this.tts;
+      const voice = far ? this.worldTts! : this.tts;
       if (far && this.extra?.state !== 'ready') throw new Error('voice-unavailable');
       // the extra voice keeps the enrolled character: its reference is made once per person, not per sentence
       for await (const c of voice.speak({
@@ -567,9 +570,11 @@ export class Engine extends EventEmitter {
         onAudio(c);
       }
       const total = performance.now() - t0;
-      if (n / RATE > 0.8 && r.id !== 'probe') this.pace(far ? 'world' : 'first', total / 1000 / (n / RATE));
+      if (n / RATE > 0.8 && r.id !== 'probe' && crowd <= (far || !this.gpu ? 1 : TTS_BATCH))
+        this.pace(far ? 'world' : 'first', total / 1000 / (n / RATE));
       return { firstMs: Math.round(first), totalMs: Math.round(total), seconds: n / RATE };
     } finally {
+      this.inFlight[far ? 'world' : 'first']--;
       this.aborts.delete(r.id);
     }
   }

@@ -348,3 +348,10 @@ test('a computer that holds back is used only when no other can', () => {
   assert.equal(assignee(s, b, [s, b])!.id, 's');
   assert.equal(assignee(b, s, [s, b, free])!.id, 's');
 });
+test('a helper that falls behind still gives captions', () => {
+  const sp = { spread: true },
+    a = M('a', ['ja'], { caps: { ...none, ...sp } }),
+    b = M('b', ['ko'], { caps: { ...none, ...sp } }),
+    slow = M('h', ['zh'], { caps: C({ ...sp, speak: false, busy: true }) });
+  assert.deepEqual(assignee(a, b, [a, b, slow]), { id: 'h', audio: false });
+});

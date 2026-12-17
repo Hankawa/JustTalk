@@ -644,7 +644,7 @@ export class App {
   }
   private async refreshCaps() {
     const raw = await this.ai.caps().catch(() => NO),
-      c: Caps = { ...raw, spread: true, ...(this.state.set.holdBack && raw.translate ? { busy: true } : {}) };
+      c: Caps = { ...raw, spread: true, ...((this.state.set.holdBack || raw.busy) && raw.translate ? { busy: true } : {}) };
     if (JSON.stringify(c) === JSON.stringify(this.caps)) return;
     const had = this.caps.hear;
     this.caps = c;
@@ -1816,7 +1816,7 @@ export class App {
   private get lends(): number {
     const s = this.state;
     if (!this.caps.translate || this.caps.paid) return 0;
-    if (!this.caps.hear || this.caps.power < 2 || s.call || s.me.dnd || s.set.lend === 'no') return 1;
+    if (!this.caps.hear || this.caps.power < 2 || this.caps.busy || s.call || s.me.dnd || s.set.lend === 'no') return 1;
     if (Date.now() < this.resting) return 1;
     return s.set.lend === 'yes' ? 3 : 2;
   }
