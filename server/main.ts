@@ -142,7 +142,9 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
     cloud: cloud(e),
     adminToken: e.ADMIN_TOKEN && e.ADMIN_TOKEN.length >= 20 ? e.ADMIN_TOKEN : undefined,
     ...(e.DOWNLOAD_DIR ? { downloads: path.resolve(e.DOWNLOAD_DIR) } : {}),
-    ...(e.DATA_DIR ? { mailbox: path.join(path.resolve(e.DATA_DIR), 'mailbox.db'), pushDir: path.resolve(e.DATA_DIR) } : {}),
+    ...(e.DATA_DIR
+      ? { mailbox: path.join(path.resolve(e.DATA_DIR), 'mailbox.db'), pushDir: path.resolve(e.DATA_DIR) }
+      : {}),
     ...(e.TURN_SECRET && e.TURN_URLS ? { turn: { urls: list(e.TURN_URLS), secret: e.TURN_SECRET } } : {}),
   };
 }

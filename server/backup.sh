@@ -1,17 +1,18 @@
 #!/bin/bash
 # Daily copy of what the server keeps (installed by scripts/deploy.mjs as the user timer justtalk-backup; no root).
 #   ~/justtalk-web/backups/<date>/   on this disk, with env (secrets), readable by this user only
-#   $BACKUP_COPY/<date>/             a second disk if BACKUP_COPY is set in env; databases only, never env
+#   $BACKUP_COPY/<date>/             a second disk if BACKUP_COPY is set in env; databases only, never env or the push key
 # SQLite files are copied with VACUUM INTO, which gives a complete file even while the service writes. 30 of each are kept.
 # Restore: systemctl --user stop justtalk-web; cp backups/<date>/*.db data/; systemctl --user start justtalk-web
 set -euo pipefail
 cd ~/justtalk-web
 umask 077
-stamp=$(date +%Y%m%d-%H%M)
+stamp=$(date +%Y%m%d-%H%M%S)
 dir=backups/$stamp
 mkdir -p "$dir"
 shopt -s nullglob
 for f in data/*.db; do
+  rm -f "$dir/$(basename "$f")"
   node -e '
     const { DatabaseSync } = require("node:sqlite");
     const db = new DatabaseSync(process.argv[1], { readOnly: true });
@@ -26,7 +27,8 @@ ls -1d backups/*/ | sort | head -n -30 | xargs -r rm -rf --
 copy=$(sed -n 's/^BACKUP_COPY=//p' env 2>/dev/null | tail -1)
 if [ -n "$copy" ] && [ -d "$(dirname "$copy")" ]; then
   mkdir -p "$copy/$stamp"
-  for f in "$dir"/*; do [ "$(basename "$f")" = env ] || cp -p "$f" "$copy/$stamp/"; done
+  # the second disk may be NTFS, which keeps no owners and lets everybody read: plain copies, and no secrets (env, the push key)
+  for f in "$dir"/*; do case "$(basename "$f")" in env | vapid.json) ;; *) cp "$f" "$copy/$stamp/" ;; esac; done
   ls -1d "$copy"/*/ | sort | head -n -30 | xargs -r rm -rf --
 fi
 echo "backup $stamp: $(ls "$dir" | wc -l) files, $(du -sh "$dir" | cut -f1)"
