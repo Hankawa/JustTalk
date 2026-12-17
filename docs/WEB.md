@@ -96,6 +96,25 @@ node scripts/deploy.mjs ld --installer
 
 上传后先核对校验值，再最后放上 `latest.yml`，所以已安装的程序不会看到传了一半的文件。保留最新两个版本的安装包和三个版本的 blockmap（更新时只下载变化的部分）。**这一步就是发布**：所有已安装的程序都会收到提示。
 
+## 离线消息、推送和备份（0.4.1）
+
+**信箱**：对方不在线时，私信和回执在 justchat.party 的中继里等对方（`relay/mailbox.mjs`，`~/justtalk-web/data/mailbox.db`）。每封信外面用一次性密钥签名，中继只看得到收件人，看不到发件人和内容；21 天后删除，每人最多 500 封，每个连接每小时最多 300 封。只有我们自己的中继保存信件，公共中继不会收到。
+
+**推送**：网页版在设置里打开“网页关闭时也通知”后，浏览器向自己的推送服务（Google、Mozilla、Microsoft、Apple）登记，服务器记下地址（`data/push.db`，每个身份最多 5 个浏览器）。私信或来电的信件存进信箱时，服务器把这封仍然加密的信转给推送服务，由浏览器的 service worker 在本机解开，显示是谁、说了什么。服务器的推送密钥在 `data/vapid.json`，换掉它所有浏览器都要重新登记。
+
+已知限制：
+- 中国大陆的 Chrome 走 Google 的推送服务，通常连不上，收不到推送。Edge（Microsoft）在 2026-12-17 实测可用；大陆的 Edge 和 Firefox 没有测过。
+- iPhone 和 iPad 只有先“添加到主屏幕”、再从主屏幕打开的网页才能收到推送（Apple 的规定）。
+- 电脑版不需要推送：它在后台运行时自己就能收到。
+
+**备份**：用户级定时任务 `justtalk-backup.timer` 每天 4:20 把 `data/` 里的数据库（`VACUUM INTO`，写入中也完整）、推送密钥和 `env` 复制到 `~/justtalk-web/backups/<时间>/`，保留 30 份。`env` 里设置 `BACKUP_COPY=<目录>` 后，再复制一份到另一块硬盘（目前是 `~/toshiba_8t/justchat-backup`）。那块盘是 NTFS，任何本机用户都能读，所以 `env` 和推送密钥不放在那里。
+
+```powershell
+ssh ld systemctl --user start justtalk-backup.service
+```
+
+恢复：停止服务，把某一份备份里的 `*.db` 复制回 `data/`，再启动。离开这栋房子的异地备份目前没有（需要你选一个地方，例如云盘）。
+
 ## 无法直连的网络：TURN 中继
 
 两边都在对称 NAT 后面，或者 UDP 被封时，需要中继。网络研究和证据见 [research/13-network.md](research/13-network.md)。

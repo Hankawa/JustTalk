@@ -2,6 +2,19 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.1 – 2026-12-17
+
+### Added
+- Mailboxes: kind 1059 in our own relays keeps a sealed copy of `dm` and `dmok` for 21 days (`relay/mailbox.mjs`, `Signal.mail`); a message for somebody offline arrives when they come back. A new state `stored` says so
+- One identity on several devices at once (`otherDevice`, `syncOut`/`syncIn`, `mine` in `app.ts`): messages, friends, groups, profile and removals follow by mail to oneself; a call moves to the device that joined last; friends see the best ability of a person's devices (`dv` in `pres`); a device seen for the first time is announced; Settings › Identity lists the devices
+- Recovery code (`newRecovery`, `recoverySk` in `crypto.ts`, `recover` in `app.ts`): its public half travels as `rk`; a move signed with it (kind 25054, `rv`) is accepted by friends without asking and retires the old key (`revoked`)
+- Web push (`server/push.ts`, `src/web/sw.ts`): RFC 8291 and VAPID with Node's own crypto; letters tagged `push` are forwarded sealed and opened by the service worker
+- Daily server backups (`server/backup.sh`, user timer), with a copy on a second disk
+- The web version suggests the desktop program on Windows computers (`AppHint`, also in the "nobody can translate" strip)
+
+### Changed
+- Devices of one identity no longer stop each other (`dev` with `v: 2`); 0.4.0 devices still step aside for a newer one
+
 ## 0.4.0 – 2026-12-17
 
 ### Changed

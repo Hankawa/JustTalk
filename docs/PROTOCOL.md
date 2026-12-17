@@ -48,7 +48,7 @@ Compatible changes may be released in any order.
 |---|---|
 | Relays, sealed for one person (NIP-44, kind 25050, tag `p`) | finding each other, friends, direct messages, ringing, connection set-up |
 | Relays, sealed for a group (tag `r`, key from the group's secret) | who is there, group messages, channels |
-| Mailboxes: our own relays keep kind 1059 for 21 days (0.4.1) | an envelope of kind 25050 exactly as it was sent live, sealed again for the recipient and signed with a key used once: the relay sees for whom, not from whom. Only `dm`, `dmok`, `mine` and `sync` count when they come out of a mailbox |
+| Mailboxes: our own relays keep kind 1059 for 21 days, or less as its `expiration` says; tag `push` (`msg`, `call`) also sends it to the recipient's browsers as a web push (0.4.1) | an envelope of kind 25050 exactly as it was sent live, sealed again for the recipient and signed with a key used once: the relay sees for whom, not from whom. Only `dm`, `dmok`, `mine` and `sync` count when they come out of a mailbox |
 | Data channel `ctl` between two people in a call | everything during a call, as JSON |
 | Data channel `bulk` | translated speech as Opus |
 | Connections of their own | pictures and sound of a shared screen |
@@ -57,13 +57,13 @@ Unless noted, messages exist since 0.2.0.
 
 ### Profile, part of several messages
 
-`name`, `hue`, `hears`; since 0.2.1 `av`, `face`, `bio`, `learning`, `dnd`, `ver`; since 0.3.0 `ai` (0–3, what this computer does for others: nothing, messages, whole calls after asking, whole calls) and `min`.
+`name`, `hue`, `hears`; since 0.2.1 `av`, `face`, `bio`, `learning`, `dnd`, `ver`; since 0.3.0 `ai` (0–3, what this computer does for others: nothing, messages, whole calls after asking, whole calls) and `min`; since 0.4.1 `rk`, the public half of the recovery code. A friend keeps the first `rk` it sees and never takes another.
 
 ### Between friends
 
 | `t` | Meaning | Since |
 |---|---|---|
-| `freq` `fok` `fdel` | request, accepted, removed. `was`, `proof`: a new key for somebody known (0.2.2) | |
+| `freq` `fok` `fdel` | request, accepted, removed. `was`, `proof`: a new key for somebody known (0.2.2); `rv`: the move signed with the recovery code (kind 25054, `content` the old key, tag `p` the new one): friends who know that `rk` accept at once and ignore the old key from then on (0.4.1) | |
 | `pres` | here; `ask`: say so too; `dv`: from which of their devices (0.4.1): ability and busy are the best of the devices heard in the last 100 s | |
 | `dm` `dmok` | message, received | |
 | `ring` `unring` `nope` | call into a room, stopped, declined | |
