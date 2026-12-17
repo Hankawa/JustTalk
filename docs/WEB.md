@@ -38,24 +38,69 @@ ssh <ssh 主机> journalctl --user -u justtalk-web -n 100
 
 **临时地址的限制**：隧道重启后地址会变，之前发出的链接失效；Cloudflare 不保证可用性。只适合试用。
 
-## 换成正式域名
+## 正式域名：justchat.party
 
-代码里没有写死任何域名，更换时不需要改代码。
+网页、信令中继和 TURN 凭证都在 miniPC（Ubuntu 22.04，局域网 192.168.3.100）上，和同一台机器上的其他网站共用 nginx 的 80/443 端口。Windows 工作站不是长期在线的服务器：它的显卡只在主人开着电脑版、愿意帮忙时才参与翻译。
 
-1. 把域名解析到服务器。
-2. 按 [server/nginx.conf](../server/nginx.conf) 添加一个站点（需要 root），申请证书。
-3. 在 `~/justtalk-web/env` 中把 `IP_HEADER` 改为 `x-real-ip`，重启服务。
-4. 停用隧道：`systemctl --user disable --now justtalk-tunnel`。
+代码里有一个固定地址：`WEB_HOME = 'https://justchat.party/'`（`src/net/crypto.ts`）。邀请链接、电脑版领取 TURN 凭证、默认的第一个信令中继都用它。换域名时改这一处，并在 `src/net/signal.ts` 的 `DEFAULT_RELAYS` 和 `src/renderer/index.html` 的 CSP 里同步。
 
-浏览器的数据跟随域名。换域名后，用户需要用身份卡把身份带到新地址，因此**正式域名最好在大范围使用之前确定**。
+### 前提（需要域名所有者确认）
+
+| 项 | 现状（2026-12-17 实测） | 要做的 |
+|---|---|---|
+| A 记录 | 118.237.120.185，与 miniPC 出口一致 | 无 |
+| AAAA 记录 | 指向一个不属于 miniPC 的 IPv6 地址 | 删除；或者先给 miniPC 开 IPv6、在路由器放行 80/443，再改成 miniPC 的地址 |
+| Cloudflare 代理 | 仅 DNS（灰色云） | 保持。代理模式在中国大陆常常更慢，WebSocket 也会受限制 |
+| 80/443 转发 | 已转发到 miniPC（其他网站在用） | 无 |
+
+### 第一次安装（需要 root，由服务器主人执行）
+
+```powershell
+node scripts/deploy.mjs ld
+```
+
+```powershell
+ssh -t ld sudo bash ~/justtalk-web/root-setup.sh justchat.party
+```
+
+`root-setup.sh` 只新增一个 nginx 站点（`/etc/nginx/sites-available/justchat`），先用 `nginx -t` 检查，失败就撤回，不碰其他站点；用 certbot 的 webroot 方式申请证书（不停 nginx），续期后自动重载。证书申请时 certbot 会询问邮箱和条款，需要本人回答。
+
+装好以后：
+
+1. 在 `~/justtalk-web/env` 中设置 `IP_HEADER=x-real-ip`，然后 `systemctl --user restart justtalk-web`。
+2. 确认 https://justchat.party 能打开后，停用临时隧道：`systemctl --user disable --now justtalk-tunnel`。
+
+### 运行
+
+- 服务：用户级 systemd `justtalk-web`，开机自启（Linger），崩溃 2 秒后重启，内存 512 MB、两核 CPU 上限，只监听 127.0.0.1:8787。
+- 证书：certbot 自带的定时任务续期，`--deploy-hook` 重载 nginx。
+- 日志：nginx 不记访问日志；服务日志只有事件，没有内容、昵称、地址。`node scripts/deploy.mjs ld --status` 查看版本、内存、连接数。
+- 限制：请求体 64 KB，信令中继按连接和按事件限速（`relay/server.mjs`）。
+- 更新：`node scripts/deploy.mjs ld`，不需要 root；失败自动退回上一版。
+
+浏览器的数据跟随域名。从临时地址换到 justchat.party 时，已在临时地址上使用的人需要用身份卡把身份带过来。
 
 品牌名出现在 `src/renderer/locales`、`src/web/index.html`、`scripts/build-web.mjs` 和 `resources/logo.svg`。
 
-## 无法直连的网络
+## 无法直连的网络：TURN 中继
 
-部分手机网络无法与对方直连，需要 TURN 中继。在有公网地址的机器上运行 coturn，启用 `use-auth-secret`，然后填写 `TURN_URLS` 和 `TURN_SECRET`。网页会自动领取 6 小时有效的临时凭证。
+两边都在对称 NAT 后面，或者 UDP 被封时，需要中继。网络研究和证据见 [research/13-network.md](research/13-network.md)。
 
-语音经过中继时仍然加密，但流量由这台机器承担：每个方向约 50 kbit/s。
+```powershell
+ssh -t ld sudo bash ~/justtalk-web/turn-setup.sh justchat.party
+```
+
+它安装 Ubuntu 自带的 coturn，生成共享密钥，复用网站的证书（续期后自动复制），并把 `TURN_URLS`、`TURN_SECRET` 写进 `~/justtalk-web/env`。之后要在路由器上把这些端口转发到 192.168.3.100：
+
+| 协议 | 端口 |
+|---|---|
+| UDP、TCP | 3478 |
+| TCP | 5349 |
+| UDP | 49160–49260 |
+
+然后 `systemctl --user restart justtalk-web`。网页和电脑版都会自动领取 6 小时有效的临时凭证（`/api/ice`）。
+
+中继不转发到私有地址，每个会话最多 1 MB/s，总量 50 Mbit/s。语音经过中继时仍然加密，每人每个方向约 50 kbit/s；共享画面约 4 Mbit/s。
 
 ## 付费翻译服务
 

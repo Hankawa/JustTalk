@@ -1,4 +1,4 @@
-// Installing, upgrading and updating for real, with a "JustTalk Lab" that shares nothing with a normal JustTalk.
+// Installing, upgrading and updating for real, with a "JustChat Lab" that shares nothing with a normal JustChat. Before 0.4.0 it was called JustTalk Lab.
 //   node scripts/dist.mjs --lab
 //   node test/e2e/install.mjs        needs .lab/lab-release/{0.2.1,0.2.2,0.3.0}; older ones are built from their tags the same way
 import fs from 'node:fs';
@@ -16,7 +16,10 @@ const ok = (n, c, i = '') => {
 };
 const R = path.join(LAB, 'lab-release'),
   dir = path.join(LAB, 'lab-app'),
-  exe = path.join(dir, 'JustTalk Lab.exe'),
+  // the program and its installer took the name JustChat in 0.4.0; whatever is installed decides which one is there
+  named = v => (v >= '0.4.0' ? 'JustChat' : 'JustTalk'),
+  exes = ['JustChat', 'JustTalk'].map(n => path.join(dir, n + ' Lab.exe')),
+  exeNow = () => exes.find(f => fs.existsSync(f)) ?? exes[0],
   models = path.join(LAB, 'e2e', 'lab-models');
 fs.rmSync(dir, { recursive: true, force: true });
 // an update left over from the last run would be used without downloading anything
@@ -32,11 +35,11 @@ const stamp = () =>
     .join();
 const before = stamp();
 const version = () =>
-  execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Item '${exe}').VersionInfo.ProductVersion`])
+  execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Item '${exeNow()}').VersionInfo.ProductVersion`])
     .toString()
     .trim();
 const install = v =>
-  spawnSync(path.join(R, v, `JustTalk-Lab-${v}.exe`), ['/S', `/D=${dir}`], { windowsVerbatimArguments: true });
+  spawnSync(path.join(R, v, `${named(v)}-Lab-${v}.exe`), ['/S', `/D=${dir}`], { windowsVerbatimArguments: true });
 
 // a small web server in the place of GitHub, which can be broken on purpose
 let mode = 'good',
@@ -63,7 +66,9 @@ await new Promise(f => feed.listen(0, '127.0.0.1', f));
 const url = `http://127.0.0.1:${feed.address().port}`;
 const start = (o = {}) =>
   launch('installed', {
-    exe,
+    get exe() {
+      return exeNow();
+    },
     models,
     fresh: !!o.db,
     wav: path.join(LAB, 'silence.wav'),
@@ -187,7 +192,8 @@ try {
   await sleep(500);
   const pids = await c.state(s => s.engine.pids);
   await c.page.locator('.about .btn.main').click();
-  for (let i = 0; i < 90 && !(fs.existsSync(exe) && version().startsWith(NEW)); i++) await sleep(1000);
+  for (let i = 0; i < 90 && !(fs.existsSync(path.join(dir, named(NEW) + ' Lab.exe')) && version().startsWith(NEW)); i++)
+    await sleep(1000);
   ok(`${NEW} is installed`, version().startsWith(NEW), version());
   await sleep(4000);
   const alive = pids.filter(p => {
@@ -219,10 +225,10 @@ function J(x) {
 }
 await c?.close();
 await sleep(1500);
-const un = path.join(dir, 'Uninstall JustTalk Lab.exe');
+const un = path.join(dir, `Uninstall ${named(NEW)} Lab.exe`);
 if (fs.existsSync(un)) spawnSync(un, ['/S']);
-for (let i = 0; i < 30 && fs.existsSync(exe); i++) await sleep(500);
-ok('uninstalling removes the program', !fs.existsSync(exe));
+for (let i = 0; i < 30 && exes.some(f => fs.existsSync(f)); i++) await sleep(500);
+ok('uninstalling removes the program', !exes.some(f => fs.existsSync(f)));
 ok('but not the data', fs.existsSync(path.join(LAB, 'e2e', 'installed', 'justtalk.json')));
 feed.close();
 console.log(`\n${pass} passed, ${fail} failed`);

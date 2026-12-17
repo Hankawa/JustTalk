@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const arg = n => process.argv.find(a => a.startsWith(`--${n}=`))?.slice(n.length + 3),
   version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version,
-  lab = v => `.lab/lab-release/${v}/win-unpacked/JustTalk Lab.exe`,
+  lab = v => `.lab/lab-release/${v}/win-unpacked/${v >= '0.4.0' ? 'JustChat' : 'JustTalk'} Lab.exe`,
   exe = arg('exe') ?? lab(version),
   only = arg('only')?.split(','),
   /** the last of every minor version that is still supported, and its first */ OLD = ['0.3.0'],

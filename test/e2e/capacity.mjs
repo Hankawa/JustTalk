@@ -85,10 +85,12 @@ const ears = c =>
     `(()=>{const m=window.__jt.mixer,p=m.play.bind(m),seen=new Set();window.__got=[];m.play=(i,k,x)=>{if(x&&!seen.has(i+k)){seen.add(i+k);window.__got.push([i,Date.now()])}p(i,k,x)}})()`,
   );
 await ears(P);
+/** plays a sentence into somebody's microphone: [start, end] in this computer's time */
 const speak = (c, x) =>
   c.page.evaluate(
-    `new Promise(ok=>{const m=window.__jt.mixer,f=Float32Array.from(${J(x)},v=>v/32768),b=m.ctx.createBuffer(1,f.length,16000);b.copyToChannel(f,0);const s=m.ctx.createBufferSource();s.buffer=b;s.connect(m.mic.gain);const at=Date.now();s.onended=()=>ok(at+b.duration*1000);s.start()})`,
+    `new Promise(ok=>{const m=window.__jt.mixer,f=Float32Array.from(${J(x)},v=>v/32768),b=m.ctx.createBuffer(1,f.length,16000);b.copyToChannel(f,0);const s=m.ctx.createBufferSource();s.buffer=b;s.connect(m.mic.gain);const at=Date.now();s.onended=()=>ok([at,at+b.duration*1000]);s.start()})`,
   );
+const zh = clips('cmn_hans_cn');
 const B = [],
   results = [];
 const pk = c => c.state(s => s.me.pk);
@@ -114,9 +116,14 @@ try {
     );
     for (const c of B) await c.wait(`s=>s.call&&s.call.people.length===${n}&&s.call.people.every(p=>p.ready)`, 90000);
     await sleep(3000);
+    // the newest person says one sentence that is not counted: first use of a stream, first voice for a language
+    await speak(B[n - 1], pcm(B[n - 1].clips[39 % B[n - 1].clips.length]));
+    await sleep(8000);
     const load = [],
       timer = setInterval(() => load.push(gpu()), 1000),
       delays = [],
+      fromStart = [],
+      lostLog = [],
       missing = { audio: 0, text: 0 },
       expected = { n: 0 };
     let cpu0 = process.cpuUsage();
@@ -127,7 +134,7 @@ try {
       const marks = await Promise.all(listeners.map(c => c.page.evaluate('window.__got.length')));
       const ends = await Promise.all(
         who.map(s =>
-          s === P ? speak(P, pcm(B[0].clips[(k * 7) % B[0].clips.length])) : speak(s, pcm(s.clips[k % s.clips.length])),
+          s === P ? speak(P, pcm(zh[k % zh.length])) : speak(s, pcm(s.clips[k % s.clips.length])),
         ),
       );
       await sleep(9000);
@@ -140,23 +147,30 @@ try {
           if (sameLang) continue;
           expected.n++;
           const g = got.find(([i]) => i === spk);
-          if (g) delays.push(g[1] - ends[si]);
-          else {
-            const line = await l.state(`s=>s.call.lines.some(x=>x.who==='${spk}'&&x.at>${ends[si] - 12000}&&x.out)`);
-            missing[line ? 'audio' : 'text']++;
+          if (g) {
+            delays.push(g[1] - ends[si][1]);
+            fromStart.push(g[1] - ends[si][0]);
+          } else {
+            const lines = await l.state(
+              `s=>s.call.lines.filter(x=>x.who==='${spk}'&&x.at>${ends[si][0] - 2000}).map(x=>({text:x.text,out:x.out,outLang:x.outLang,at:x.at}))`,
+            );
+            missing[lines.some(x => x.out) ? 'audio' : 'text']++;
+            lostLog.push({ k, from: s === P ? 'provider' : s.lang, to: l === P ? 'provider' : l.lang, lines });
           }
         }
       }
     }
     clearInterval(timer);
     const cpu = process.cpuUsage(cpu0),
-      e = await P.state(s => ({ caps: s.engine && window.__jt.caps, slow: s.engine?.slow })),
+      e = await P.state((s, a) => ({ caps: a.caps, slow: s.engine?.slow })),
       row = {
         browsers: n,
         langs: [...new Set(B.map(c => c.lang))].length,
         overlap,
         heard: `${delays.length}/${expected.n}`,
         p50: q(delays, 0.5),
+        startP50: q(fromStart, 0.5),
+        lostLog,
         p90: q(delays, 0.9),
         captionsOnly: missing.audio,
         lost: missing.text,
@@ -169,7 +183,7 @@ try {
       };
     results.push(row);
     console.log(
-      `${String(n).padStart(2)} browsers, ${row.langs} languages${overlap ? ', two at once' : ''}: heard ${row.heard}, median ${row.p50} ms, slowest tenth ${row.p90} ms, captions only ${row.captionsOnly}, lost ${row.lost} | GPU ${row.gpu}% (max ${row.gpuMax}), ${row.vramMB} MB, provider ${row.providerSlow ? 'falling behind' : 'keeps up'}, power ${row.power}`,
+      `${String(n).padStart(2)} browsers, ${row.langs} languages${overlap ? ', two at once' : ''}: heard ${row.heard}, from end of speech: median ${row.p50} ms, slowest tenth ${row.p90} ms (from start ${row.startP50}), captions only ${row.captionsOnly}, lost ${row.lost} | GPU ${row.gpu}% (max ${row.gpuMax}), ${row.vramMB} MB, provider ${row.providerSlow ? 'falling behind' : 'keeps up'}, power ${row.power}`,
     );
   }
 } catch (e) {
