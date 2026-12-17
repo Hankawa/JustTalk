@@ -644,7 +644,11 @@ export class App {
   }
   private async refreshCaps() {
     const raw = await this.ai.caps().catch(() => NO),
-      c: Caps = { ...raw, spread: true, ...((this.state.set.holdBack || raw.busy) && raw.translate ? { busy: true } : {}) };
+      c: Caps = {
+        ...raw,
+        spread: true,
+        ...((this.state.set.holdBack || raw.busy) && raw.translate ? { busy: true } : {}),
+      };
     if (JSON.stringify(c) === JSON.stringify(this.caps)) return;
     const had = this.caps.hear;
     this.caps = c;

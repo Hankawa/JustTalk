@@ -18,7 +18,12 @@ const load16 = (f: string) => {
   return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 };
 const files = ['mdzh', 'mdja']
-  .flatMap(d => fs.readdirSync(path.join(LAB, 'data/conv', d)).filter(f => f.endsWith('.wav')).map(f => path.join(LAB, 'data/conv', d, f)))
+  .flatMap(d =>
+    fs
+      .readdirSync(path.join(LAB, 'data/conv', d))
+      .filter(f => f.endsWith('.wav'))
+      .map(f => path.join(LAB, 'data/conv', d, f)),
+  )
   .slice(0, 8);
 let frames = 0,
   differ = 0,
@@ -29,7 +34,14 @@ for (const f of files) {
   const x = load16(f),
     v = new sherpa.Vad(
       {
-        sileroVad: { model, threshold: 0.5, minSpeechDuration: 0.12, minSilenceDuration: 0.1, windowSize: 512, maxSpeechDuration: 60 },
+        sileroVad: {
+          model,
+          threshold: 0.5,
+          minSpeechDuration: 0.12,
+          minSilenceDuration: 0.1,
+          windowSize: 512,
+          maxSpeechDuration: 60,
+        },
         sampleRate: 16000,
         numThreads: 1,
         provider: 'cpu',
