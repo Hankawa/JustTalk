@@ -1904,11 +1904,22 @@ export class App {
     if (serving !== (c.serving ?? 0)) this.patchCall({ serving });
     if (lost !== !!c.lost || (!lost && c.asked)) this.patchCall({ lost, ...(lost ? {} : { asked: undefined }) });
     if (!lost || this.state.call?.asked || c.people.some(p => p.helper)) return;
-    // the first of those who are stuck asks, so that one friend is not asked by everybody
-    const first = all.filter(m => !m.caps.hear && m.hears.length).sort((a, b) => (a.id < b.id ? -1 : 1))[0],
+    // The first of those who are stuck asks, so that one friend is not asked by everybody. The first may know nobody who can help,
+    // though (helpers are friends of one person, not of all), so the next ones ask too, each a little later, if still nobody helps.
+    const stuck = all.filter(m => !m.caps.hear && m.hears.length).sort((a, b) => (a.id < b.id ? -1 : 1)),
+      rank = stuck.indexOf(me),
       free = this.helpers().find(f => this.able.get(f.pk) === 3);
-    if (first === me && free) this.askHelp(free.pk);
+    if (rank < 0 || !free) return;
+    if (rank === 0) return this.askHelp(free.pk);
+    clearTimeout(this.askLater);
+    this.askLater = setTimeout(() => {
+      const now = this.state.call;
+      if (now?.secret !== c.secret || !now.lost || now.asked || now.people.some(p => p.helper)) return;
+      const f = this.helpers().find(x => this.able.get(x.pk) === 3);
+      if (f) this.askHelp(f.pk);
+    }, rank * 6000);
   }
+  private askLater?: any;
   // ---- the paid service, for browsers when nobody else can do it ------------------------------------------------------------------
   private cloudTimer?: any;
   /** Would I be without a translated voice, or not understood, if it depended on computers alone? Other people's paid service does not count: everybody pays
@@ -2519,7 +2530,8 @@ export class App {
   /** A relay of our own, for networks that cannot reach each other directly. Short-lived access, asked for when needed; none when it isn't set up. */
   private home?: { at: number; servers: Promise<RTCIceServer[]> };
   private homeIce(): Promise<RTCIceServer[]> {
-    if (this.state.set.turn.url) return Promise.resolve([]);
+    // a relay of one's own, or no public servers at all: then nothing of ours is asked either (AGENTS.md, principle 1)
+    if (this.state.set.turn.url || (!jt.web && !this.state.set.publicRelays)) return Promise.resolve([]);
     if (!this.home || Date.now() - this.home.at > 3600e3)
       this.home = {
         at: Date.now(),

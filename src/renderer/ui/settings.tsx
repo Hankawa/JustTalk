@@ -474,6 +474,7 @@ function Network() {
         ))}
       </ul>
       <Switch label={t('net.public')} on={x.publicRelays} set={v => put({ publicRelays: v })} />
+      <p className="sub">{t('net.public.d')}</p>
       <NetCheck />
       <label className="field">
         <span>{t('net.own')}</span>

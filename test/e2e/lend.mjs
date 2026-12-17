@@ -183,6 +183,9 @@ try {
           await c
             .state(s => ({
               l: s.lending,
+              lends: window.__jt.lends,
+              caps: window.__jt.caps,
+              able: [...window.__jt.able],
               w: s.wantsHelp,
               f: s.friends.map(f => [f.name, f.state]),
               call: s.call && { lost: s.call.lost, asked: s.call.asked, p: s.call.people, l: s.call.lines.slice(-3) },
