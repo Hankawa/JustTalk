@@ -13,6 +13,7 @@ import type { Gateway } from './cloud/gateway.ts';
 import { cloud } from './cloud/setup.ts';
 import { Files } from './files.ts';
 import { Downloads } from './downloads.ts';
+import { Push } from './push.ts';
 import { limiter, log } from './util.ts';
 
 export interface Options {
@@ -26,11 +27,17 @@ export interface Options {
   /** for /admin; the page does not exist without it */ adminToken?: string;
   /** the desktop program for download and as the update feed, see downloads.ts */ downloads?: string;
   /** where mail for people who are offline is kept (relay/mailbox.mjs); none: the relay keeps nothing */ mailbox?: string;
+  /** web push (push.ts): its keys and subscriptions live here */ pushDir?: string;
 }
 export async function start(o: Options) {
   const files = new Files(o.root),
     downloads = o.downloads ? new Downloads(o.downloads) : undefined,
-    relay = createRelay({ maxConnections: 3000, mailbox: o.mailbox }),
+    push = o.pushDir ? new Push(o.pushDir) : undefined,
+    relay = createRelay({
+      maxConnections: 3000,
+      mailbox: o.mailbox,
+      onMail: push ? (pk: string, e: unknown, urgent: boolean) => push.letter(pk, e, urgent) : undefined,
+    }),
     ask = limiter(30, 60e3),
     visits = limiter(60, 60e3),
     manage = o.adminToken && o.cloud ? admin(o.adminToken, o.cloud) : undefined,
@@ -60,9 +67,28 @@ export async function start(o: Options) {
   const server = http.createServer(async (q, r) => {
     const p = pathOf(q);
     if (manage && p.startsWith('/admin') && (await manage(q, r, p, address(q)))) return;
+    if (p === '/api/push' && q.method === 'POST' && push) {
+      if (!ask(address(q))) return json(r, 429, { error: 'slow-down' });
+      let body = '';
+      for await (const c of q) {
+        body += c;
+        if (body.length > 8192) return json(r, 413, { error: 'too-large' });
+      }
+      try {
+        const res = push.subscribe(JSON.parse(body));
+        return json(r, res.ok ? 200 : 400, res);
+      } catch {
+        return json(r, 400, { ok: false });
+      }
+    }
     if (q.method !== 'GET' && q.method !== 'HEAD') return json(r, 405, { error: 'method' });
     if (p === '/config.json')
-      return json(r, 200, { relays: [own(q), ...(o.relays ?? [])], ice: !!o.turn, cloud: o.cloud?.public });
+      return json(r, 200, {
+        relays: [own(q), ...(o.relays ?? [])],
+        ice: !!o.turn,
+        cloud: o.cloud?.public,
+        ...(push ? { push: push.vapid } : {}),
+      });
     if (p === '/api/ice') {
       if (!ask(address(q))) return json(r, 429, { error: 'slow-down' });
       // the desktop program asks for it too, from a page without an origin
@@ -93,6 +119,7 @@ export async function start(o: Options) {
     close: () =>
       new Promise<void>(ok => {
         relay.close();
+        push?.close();
         o.cloud?.close();
         server.closeAllConnections();
         server.close(() => ok());
@@ -115,7 +142,7 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
     cloud: cloud(e),
     adminToken: e.ADMIN_TOKEN && e.ADMIN_TOKEN.length >= 20 ? e.ADMIN_TOKEN : undefined,
     ...(e.DOWNLOAD_DIR ? { downloads: path.resolve(e.DOWNLOAD_DIR) } : {}),
-    ...(e.DATA_DIR ? { mailbox: path.join(path.resolve(e.DATA_DIR), 'mailbox.db') } : {}),
+    ...(e.DATA_DIR ? { mailbox: path.join(path.resolve(e.DATA_DIR), 'mailbox.db'), pushDir: path.resolve(e.DATA_DIR) } : {}),
     ...(e.TURN_SECRET && e.TURN_URLS ? { turn: { urls: list(e.TURN_URLS), secret: e.TURN_SECRET } } : {}),
   };
 }

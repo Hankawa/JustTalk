@@ -8,7 +8,8 @@ import { createMailbox, MAIL } from './mailbox.mjs';
 export const KIND = 25050;
 /** The relay without a web server of its own: hand it connections with `wss.handleUpgrade`. */
 /** `mailbox`: a file (or ':memory:') to keep mail in; without it mail is refused like everything else that is not signalling. */
-export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, mailPerHour = 300 } = {}) {
+/** `onMail(pk, event, urgent)`: a kept letter that asks for a push (tag `push`: `msg` or `call`). */
+export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, mailPerHour = 300, onMail } = {}) {
   const clients = new Map(),
     box = mailbox ? createMailbox(mailbox) : undefined;
   const stats = { forwarded: 0, rejected: 0 };
@@ -78,7 +79,12 @@ export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, m
           if (++c.mail > mailPerHour) return no('rate-limited: too much mail');
           if (!verifyEvent(e)) return no('invalid: bad signature');
           const why = box.keep(e);
-          return why ? no(why) : ws.send(JSON.stringify(['OK', e.id, true, '']));
+          if (why) return no(why);
+          ws.send(JSON.stringify(['OK', e.id, true, '']));
+          const push = e.tags.find(t => t[0] === 'push')?.[1];
+          if (onMail && (push === 'msg' || push === 'call'))
+            onMail(e.tags.find(t => t[0] === 'p')[1], e, push === 'call');
+          return;
         }
         if (e?.kind !== KIND || !Array.isArray(e.tags) || typeof e.content !== 'string')
           return no('blocked: only signalling envelopes are accepted');

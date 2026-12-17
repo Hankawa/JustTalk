@@ -239,8 +239,9 @@ export class Signal {
       // 64 digits that are no key: one such friend must not keep the others from hearing of me
     }
   }
-  /** Live, and also left in the mailboxes for when `to` comes back. `stored`: a mailbox has it. */
-  mail(to: string, data: unknown, stored?: () => void) {
+  /** Live, and also left in the mailboxes for when `to` comes back. `stored`: a mailbox has it. `push`: their closed browsers hear of it
+   *  (a message, or a call that is worth it only for `days` of a minute). */
+  mail(to: string, data: unknown, stored?: () => void, o: { push?: 'msg' | 'call'; days?: number } = {}) {
     const ev = this.send(to, data, 20e3);
     if (!ev || !this.boxes.size) return;
     const once = generateSecretKey(),
@@ -251,7 +252,8 @@ export class Signal {
           created_at: now,
           tags: [
             ['p', to],
-            ['expiration', String(now + MAIL_DAYS * 86400)],
+            ['expiration', String(now + Math.round((o.days ?? MAIL_DAYS) * 86400))],
+            ...(o.push ? [['push', o.push]] : []),
           ],
           content: seal(pairKey(once, to), ev),
         },

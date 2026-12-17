@@ -1201,10 +1201,15 @@ export class App {
     this.putDm(pk, d);
     if (this.several) this.signal.mail(this.state.me.pk, { t: 'mine', to: pk, id: d.id, text: d.text, at: d.at });
     // live if they are there, and in the mailbox for when they are not
-    this.signal.mail(pk, { t: 'dm', id: d.id, text: d.text, at: d.at }, () => {
-      if (this.state.dms[pk]?.find(x => x.id === d.id)?.state === 'sending')
-        this.patchDm(pk, d.id, { state: 'stored' });
-    });
+    this.signal.mail(
+      pk,
+      { t: 'dm', id: d.id, text: d.text, at: d.at },
+      () => {
+        if (this.state.dms[pk]?.find(x => x.id === d.id)?.state === 'sending')
+          this.patchDm(pk, d.id, { state: 'stored' });
+      },
+      { push: 'msg' },
+    );
   }
   private putDm(pk: string, d: Dm) {
     const l = this.state.dms[pk] ?? [];
@@ -2751,6 +2756,11 @@ export class App {
     const go = () => this.signal.send(pk, { t: 'ring', secret, room: this.state.me.name }, 0);
     this.patchCall({ ringing: pk });
     go();
+    // a browser of theirs that is closed hears of it by push; out of a mailbox a ring never counts (LATE)
+    this.signal.mail(pk, { t: 'ring', secret, room: this.state.me.name }, undefined, {
+      push: 'call',
+      days: 60 / 86400,
+    });
     let n = 0;
     clearInterval(this.ringTimer);
     this.ringTimer = setInterval(() => {
