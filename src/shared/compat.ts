@@ -4,7 +4,7 @@
 // How long old versions are supported, and what to do when a change breaks them: docs/PROTOCOL.md.
 
 /** The oldest version this one can work with. Raise it only together with a new minor version, and say so in the release notes. */
-export const OLDEST = '0.2.0';
+export const OLDEST = '0.3.0';
 
 /** What appeared when. Ask `knows` instead of comparing versions in other places. */
 const SINCE = {

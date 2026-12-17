@@ -146,6 +146,8 @@ for (const [size, device] of Object.entries(sizes)) {
       secret: 'c'.repeat(20),
       name: '周末小队',
       kind: 'group',
+      group: G,
+      ch: '',
       since: now - 754e3,
       people: P.map(person),
       lines: [],

@@ -1,97 +1,180 @@
-// The rooms of a group. A group without extra channels shows none of this: its conversation and its voice room are simply there.
+// The channels of a group: written ones, and voice ones that have their own written conversation. The same click does the same everywhere:
+// a written channel opens, a voice channel is joined and opened. Everything else is in the channel's menu.
 import { useState } from 'react';
 import { app, spot, type Group } from '../app.ts';
-import type { ChannelKind } from '../../net/place.ts';
+import { roomOf, VOICE, type Channel, type ChannelKind } from '../../net/place.ts';
 import { Dialog, I, IconBtn, Seg, Sure, useApp, useT } from './common.tsx';
-import { Faces } from './face.tsx';
+import { Float, Item, More, useMenu, type MenuHandle } from './menu.tsx';
+import { InRoom } from './people.tsx';
 
-const Row = ({
-  g,
-  ch,
-  kind,
-  name,
-  done,
-}: {
-  g: Group;
-  ch: string;
-  kind: ChannelKind;
-  name: string;
-  done?: () => void;
-}) => {
+export const fixed = (c: Channel) => c.id === '' || c.id === VOICE;
+export const iconOf = (k: ChannelKind) => (k === 'voice' ? 'headset' : 'hash');
+export type Edit = (id?: string, kind?: ChannelKind) => void;
+
+/** What can be done with one channel. */
+export function ChannelMenu({ m, g, c, edit }: { m: MenuHandle; g: Group; c: Channel; edit: Edit }) {
   const s = useApp(),
     t = useT(),
-    v = s.view,
-    inside = s.call?.group === g.secret && (s.call.ch ?? '') === ch && kind === 'voice',
-    here = kind === 'voice' ? app.inVoice(g.secret, ch) : [],
-    // the voice room every group has is not a page of its own
-    on = v.k === 'group' && v.secret === g.secret && (v.ch ?? '') === ch && !(kind === 'voice' && !ch),
-    n = kind === 'voice' && !ch ? 0 : (s.unread[spot(g.secret, ch)] ?? 0);
-  const join = () => {
-    done?.();
-    if (inside) app.go({ k: 'call' });
-    else void app.joinVoice(g.secret, ch);
-  };
+    may = app.mayManage(g),
+    inside = app.inRoom(g.secret, c.id),
+    n = s.unread[spot(g.secret, c.id)] ?? 0,
+    same = app.channels(g).filter(x => x.kind === c.kind && !fixed(x)),
+    i = same.findIndex(x => x.id === c.id),
+    done = (f: () => void) => () => {
+      m.close();
+      f();
+    };
   return (
-    <div className={'chan' + (on ? ' on' : '') + (here.length || inside ? ' live' : '')}>
-      <button
-        onClick={() => {
-          if (kind === 'voice' && !ch) return join();
-          done?.();
-          app.go({ k: 'group', secret: g.secret, ch: ch || undefined });
-        }}
-      >
-        <I n={kind === 'voice' ? 'headset' : 'chat'} s={16} />
-        <span>{name}</span>
-        {kind === 'voice' && app.showing(g.secret, ch) && <I n="screen" s={15} />}
-        {!!here.length && <Faces pks={here} size={20} max={4} />}
-        {!!n && <em className={'badge num' + (g.mute ? ' quiet' : '')}>{n > 99 ? '99+' : n}</em>}
-      </button>
-      {kind === 'voice' && (
-        <IconBtn
-          n={inside ? 'wave' : 'door'}
-          s={16}
-          label={t(inside ? 'ch.back' : 'g.join')}
-          on={inside}
-          onClick={join}
+    <Float m={m} label={c.name}>
+      <h4 className="mhead">
+        <I n={iconOf(c.kind)} s={16} />
+        {c.name}
+      </h4>
+      {c.kind === 'voice' ? (
+        inside ? (
+          <Item icon="leave" label={t('ch.leave')} act={done(() => app.hangup())} />
+        ) : (
+          <>
+            <Item icon="headset" label={t('g.join')} act={done(() => app.openChannel(g.secret, c.id))} />
+            <Item
+              icon="chat"
+              label={t('ch.read')}
+              hint={t('ch.read.d')}
+              act={done(() => app.go({ k: 'group', secret: g.secret, ch: c.id }))}
+            />
+          </>
+        )
+      ) : (
+        <Item icon="chat" label={t('ch.open')} act={done(() => app.openChannel(g.secret, c.id))} />
+      )}
+      {!!n && <Item icon="check" label={t('ch.markread')} act={done(() => app.markRead(spot(g.secret, c.id)))} />}
+      <Item icon={may ? 'pen' : 'info'} label={t(may ? 'ch.edit' : 'ch.info')} act={done(() => edit(c.id))} />
+      {may && !fixed(c) && i > 0 && (
+        <Item icon="up" label={t('ch.up')} act={done(() => app.moveChannel(g.secret, c.id, -1))} />
+      )}
+      {may && !fixed(c) && i >= 0 && i < same.length - 1 && (
+        <Item icon="lower" label={t('ch.down')} act={done(() => app.moveChannel(g.secret, c.id, 1))} />
+      )}
+      {may && (
+        <Item
+          icon="plus"
+          label={t(c.kind === 'voice' ? 'ch.addvoice' : 'ch.addtext')}
+          act={done(() => edit(undefined, c.kind))}
         />
       )}
-    </div>
+    </Float>
   );
-};
-/** All rooms of a group: beside it in the list, or behind the name of the channel where there is no room for a list. */
-export function ChannelList({ g, done }: { g: Group; done?: () => void }) {
+}
+
+function Row({ g, c, edit, done }: { g: Group; c: Channel; edit: Edit; done?: () => void }) {
+  const s = useApp(),
+    t = useT(),
+    m = useMenu(),
+    v = s.view,
+    inside = app.inRoom(g.secret, c.id),
+    on = v.k === 'group' && v.secret === g.secret && (v.ch ?? '') === c.id,
+    voice = c.kind === 'voice',
+    lively = voice && app.inVoice(g.secret, roomOf(c.id)).some(p => s.live[g.secret]?.[p]?.active),
+    n = s.unread[spot(g.secret, c.id)] ?? 0;
+  return (
+    <>
+      <div
+        className={
+          'chan' + (on ? ' on' : '') + (inside ? ' inside' : '') + (n ? ' unread' : '') + (m.at ? ' menu' : '')
+        }
+        {...m.bind}
+      >
+        <button
+          onClick={() => {
+            done?.();
+            app.openChannel(g.secret, c.id);
+          }}
+          title={voice ? t(inside ? 'ch.here' : 'g.join') : undefined}
+        >
+          <I n={iconOf(c.kind)} s={17} />
+          <span>{c.name}</span>
+          {lively && !inside && <I n="wave" s={14} />}
+          {!!n && <em className={'badge num' + (g.mute ? ' quiet' : '')}>{n > 99 ? '99+' : n}</em>}
+        </button>
+        <More m={m} label={t('ch.menu', { a: c.name })} />
+        <ChannelMenu m={m} g={g} c={c} edit={edit} />
+      </div>
+      {voice && <InRoom g={g} id={c.id} />}
+    </>
+  );
+}
+/** Written channels, then voice channels, each with a plus for those who may add one. */
+export function ChannelTree({ g, done }: { g: Group; done?: () => void }) {
   useApp();
   const t = useT(),
-    all = app.place(g).channels,
-    part = (k: ChannelKind) => all.filter(c => c.kind === k);
+    [edit, setEdit] = useState<{ id?: string; kind?: ChannelKind }>(),
+    all = app.channels(g),
+    may = app.mayManage(g),
+    open: Edit = (id, kind) => setEdit({ id, kind });
   return (
     <div className="chans">
-      <Row g={g} ch="" kind="text" name={t('ch.main')} done={done} />
-      {part('text').map(c => (
-        <Row key={c.id} g={g} ch={c.id} kind="text" name={c.name} done={done} />
+      {(['text', 'voice'] as const).map(kind => (
+        <div key={kind} className="cat" role="group" aria-label={t(kind === 'text' ? 'ch.texts' : 'ch.voices')}>
+          <div className="cathead">
+            <span>{t(kind === 'text' ? 'ch.texts' : 'ch.voices')}</span>
+            {may && (
+              <IconBtn
+                n="plus"
+                s={15}
+                label={t(kind === 'voice' ? 'ch.addvoice' : 'ch.addtext')}
+                onClick={() => open(undefined, kind)}
+              />
+            )}
+          </div>
+          {all
+            .filter(c => c.kind === kind)
+            .map(c => (
+              <Row key={c.id || 'main'} g={g} c={c} edit={open} done={done} />
+            ))}
+        </div>
       ))}
-      <Row g={g} ch="" kind="voice" name={t('ch.voice')} done={done} />
-      {part('voice').map(c => (
-        <Row key={c.id} g={g} ch={c.id} kind="voice" name={c.name} done={done} />
-      ))}
+      {edit && <ChannelDialog g={g} id={edit.id} kind={edit.kind} close={() => setEdit(undefined)} />}
     </div>
   );
 }
 
-export function ChannelDialog({ g, id, close }: { g: Group; id?: string; close: () => void }) {
+/** Adding, changing or only reading about a channel; who may not change it reads its description and rules. */
+export function ChannelDialog({
+  g,
+  id,
+  kind: k0,
+  close,
+}: {
+  g: Group;
+  id?: string;
+  kind?: ChannelKind;
+  close: () => void;
+}) {
   const t = useT(),
-    c = app.channel(g, id),
-    [name, setName] = useState(c?.name ?? ''),
+    c = id === undefined ? undefined : app.channel(g, id),
+    may = app.mayManage(g),
+    own = c && app.place(g).channels.find(x => x.id === c.id),
+    [name, setName] = useState(c ? (own?.name ?? '') : ''),
     [about, setAbout] = useState(c?.about ?? ''),
-    [kind, setKind] = useState<ChannelKind>(c?.kind ?? 'text');
+    [kind, setKind] = useState<ChannelKind>(c?.kind ?? k0 ?? 'text');
+  if (c && !may)
+    return (
+      <Dialog title={c.name} onClose={close}>
+        <div className="stack">
+          <p className="sub">{t(c.kind === 'voice' ? 'ch.voice.d' : 'ch.text.d')}</p>
+          {c.about ? <p className="bio long">{c.about}</p> : <p className="sub">{t('ch.noabout')}</p>}
+        </div>
+      </Dialog>
+    );
   return (
-    <Dialog title={t(c ? 'ch.edit' : 'ch.add')} onClose={close}>
+    <Dialog title={t(c ? 'ch.edit' : kind === 'voice' ? 'ch.addvoice' : 'ch.addtext')} onClose={close}>
       <form
         className="stack"
         onSubmit={e => {
           e.preventDefault();
-          const made = app.setChannel(g.secret, id, { kind, name, about });
+          const made = app.setChannel(g.secret, c?.id, { kind, name: name.trim(), about: about.trim() });
           close();
+          // a new voice channel opens without switching on anybody's microphone
           if (!c && made) app.go({ k: 'group', secret: g.secret, ch: made });
         }}
       >
@@ -102,13 +185,20 @@ export function ChannelDialog({ g, id, close }: { g: Group; id?: string; close: 
             set={setKind}
             o={[
               ['text', t('ch.text')],
-              ['voice', t('ch.voice')],
+              ['voice', t('ch.voice.kind')],
             ]}
           />
         )}
+        {!c && <p className="sub">{t(kind === 'voice' ? 'ch.voice.d' : 'ch.text.d')}</p>}
         <label className="field">
           <span>{t('ch.name')}</span>
-          <input autoFocus maxLength={32} value={name} onChange={e => setName(e.target.value)} />
+          <input
+            autoFocus
+            maxLength={32}
+            value={name}
+            placeholder={c && fixed(c) ? c.name : undefined}
+            onChange={e => setName(e.target.value)}
+          />
         </label>
         <label className="field">
           <span>{t('ch.about')}</span>
@@ -122,7 +212,7 @@ export function ChannelDialog({ g, id, close }: { g: Group; id?: string; close: 
           <small>{t('ch.about.d')}</small>
         </label>
         <div className="acts end">
-          {c && (
+          {c && !fixed(c) && (
             <Sure
               label={t('ch.delete')}
               sure={t('ch.delete.sure')}
@@ -132,55 +222,11 @@ export function ChannelDialog({ g, id, close }: { g: Group; id?: string; close: 
               }}
             />
           )}
-          <button className="btn main" disabled={!name.trim()}>
+          <button className="btn main" disabled={!(c && fixed(c)) && !name.trim()}>
             {t(c ? 'save' : 'create')}
           </button>
         </div>
       </form>
     </Dialog>
-  );
-}
-/** In the panel of a group: the same rooms, with the means to arrange them. */
-export function ChannelAdmin({ g }: { g: Group }) {
-  useApp();
-  const t = useT(),
-    [edit, setEdit] = useState<string>(),
-    all = app.place(g).channels,
-    may = app.mayManage(g);
-  if (!all.length && !may) return null;
-  return (
-    <>
-      <h3>{t('ch')}</h3>
-      {!!all.length && (
-        <div className="chans">
-          {(['text', 'voice'] as const).flatMap(kind =>
-            all
-              .filter(c => c.kind === kind)
-              .map((c, i, l) => (
-                <div key={c.id} className="chan">
-                  <button onClick={() => app.go({ k: 'group', secret: g.secret, ch: c.id })}>
-                    <I n={kind === 'voice' ? 'headset' : 'chat'} s={16} />
-                    <span>{c.name}</span>
-                  </button>
-                  {may && i > 0 && (
-                    <IconBtn n="up" s={15} label={t('ch.up')} onClick={() => app.moveChannel(g.secret, c.id, -1)} />
-                  )}
-                  {may && i === 0 && l.length > 1 && (
-                    <IconBtn n="lower" s={15} label={t('ch.down')} onClick={() => app.moveChannel(g.secret, c.id, 1)} />
-                  )}
-                  {may && <IconBtn n="pen" s={15} label={t('ch.edit')} onClick={() => setEdit(c.id)} />}
-                </div>
-              )),
-          )}
-        </div>
-      )}
-      {may && (
-        <button className="btn soft" onClick={() => setEdit('')}>
-          <I n="plus" s={17} />
-          {t('ch.add')}
-        </button>
-      )}
-      {edit !== undefined && <ChannelDialog g={g} id={edit || undefined} close={() => setEdit(undefined)} />}
-    </>
   );
 }

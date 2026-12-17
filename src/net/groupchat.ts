@@ -52,7 +52,7 @@ export function checkMessage(secret: string, m: any, now = Date.now()): WireMsg 
     m.at > now + 120_000 ||
     typeof m.id !== 'string' ||
     typeof m.sig !== 'string' ||
-    (m.c !== undefined && !(typeof m.c === 'string' && /^[a-z0-9]{8}$/.test(m.c)))
+    (m.c !== undefined && !(typeof m.c === 'string' && /^(?:[a-z0-9]{8}|voice)$/.test(m.c)))
   )
     return undefined;
   try {

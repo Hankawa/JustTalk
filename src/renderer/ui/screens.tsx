@@ -6,6 +6,7 @@ import { jt, type Source } from '../engine-client.ts';
 import type { ScreenMode } from '../../net/screens.ts';
 import { Dialog, I, IconBtn, Pop, Seg, Spin, Switch, useApp, useT } from './common.tsx';
 import { Face } from './face.tsx';
+import { Float, Item, useMenu } from './menu.tsx';
 
 /** Phones cannot show their screen from a browser. */
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -17,21 +18,31 @@ const fill = (box: HTMLElement | null) => {
 export const canShow = 'getDisplayMedia' in (navigator.mediaDevices ?? {});
 
 /** The button in the bar of a call, with everything one may want to change while something is shown. */
-export function ShowButton({ c }: { c: Call }) {
+/** `small`: an icon, for the bar at the bottom of the list */
+export function ShowButton({ c, small }: { c: Call; small?: boolean }) {
   const t = useT(),
     [dlg, setDlg] = useState(false),
     [menu, setMenu] = useState(false);
   if (!canShow) return null;
   return (
     <span className="anchor">
-      <button
-        className={'ctl' + (c.show ? ' on' : '')}
-        aria-pressed={!!c.show}
-        onClick={() => (c.show ? setMenu(!menu) : setDlg(true))}
-      >
-        <I n="screen" s={22} />
-        <span>{t(c.show ? 'scr.on' : 'scr')}</span>
-      </button>
+      {small ? (
+        <IconBtn
+          n="screen"
+          label={t(c.show ? 'scr.on' : 'scr')}
+          on={!!c.show}
+          onClick={() => (c.show ? setMenu(!menu) : setDlg(true))}
+        />
+      ) : (
+        <button
+          className={'ctl' + (c.show ? ' on' : '')}
+          aria-pressed={!!c.show}
+          onClick={() => (c.show ? setMenu(!menu) : setDlg(true))}
+        >
+          <I n="screen" s={22} />
+          <span>{t(c.show ? 'scr.on' : 'scr')}</span>
+        </button>
+      )}
       {c.show && (
         <Pop open={menu} close={() => setMenu(false)} kind="menu up">
           <button
@@ -277,6 +288,55 @@ function Own({
   return win ? createPortal(children(win.document), win.document.body) : null;
 }
 
+/** One picture somebody shows, with everything that can be done with it behind a right click or a long press. */
+function Shown({
+  c,
+  id,
+  full,
+  fill,
+  own,
+  children,
+}: {
+  c: Call;
+  id: string;
+  full: boolean;
+  fill: () => void;
+  own: () => void;
+  children: ReactNode;
+}) {
+  const t = useT(),
+    m = useMenu(),
+    x = c.shows.find(v => v.id === id)!,
+    done = (f: () => void) => () => {
+      m.close();
+      f();
+    };
+  return (
+    <div className="scr" onDoubleClick={fill} {...m.bind}>
+      {children}
+      <Float m={m} label={app.nameOf(id)}>
+        <h4 className="mhead">
+          <Face p={app.look(id)} size={22} />
+          {app.nameOf(id)}
+        </h4>
+        <Item
+          icon="max"
+          label={t(full ? 'scr.small' : 'scr.full')}
+          act={done(() => void (full ? document.exitFullscreen() : fill()))}
+        />
+        {!full && !touch && <Item icon="popout" label={t('scr.own')} act={done(own)} />}
+        {x.audio && (
+          <Item
+            icon={x.volume ? 'speak' : 'cc'}
+            label={t(x.volume ? 'scr.quiet' : 'scr.loud')}
+            act={done(() => app.setShowVolume(id, x.volume ? 0 : 1))}
+          />
+        )}
+        <Item icon="x" label={t('scr.leave')} act={done(() => app.watch(id, false))} />
+      </Float>
+    </div>
+  );
+}
 /** Everything that is shown by others: cards to choose from, and the pictures that were chosen. */
 export function Watch({ c }: { c: Call }) {
   const t = useT(),
@@ -359,10 +419,17 @@ export function Watch({ c }: { c: Call }) {
                 </Own>
               </div>
             ) : (
-              <div key={x.id} className="scr" onDoubleClick={() => fill(box.current)}>
+              <Shown
+                key={x.id}
+                c={c}
+                id={x.id}
+                full={full}
+                fill={() => fill(box.current)}
+                own={() => setOwn([...own, x.id])}
+              >
                 <Screen id={x.id} sound />
                 {tools(x.id, 'here')}
-              </div>
+              </Shown>
             ),
           )}
           {full && <Subs c={c} />}

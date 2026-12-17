@@ -60,13 +60,21 @@ try {
   await d.page.evaluate(`window.__jt.createGroup('周末',${J(pks)})`);
   let g = await d.state(s => s.groups[0].secret);
   for (const x of [a, b, o]) if (x) await x.wait(s => s.groups.length === 1, 20000);
-  ok('a group without channels looks as before', !(await d.page.locator('.side .chans').count()));
+  await d.page.locator('.side .item', { hasText: '周末' }).click();
+  ok('a new group shows its two channels', (await d.page.locator('.side .cat').count()) === 2);
+  await d.page.locator('.side .item.home').click();
   const add = (x, kind, name, about) =>
     x.page.evaluate(`window.__jt.setChannel('${g}',undefined,${J({ kind, name, about })})`);
   const games = await add(d, 'text', 'games', 'Everything about VRChat and other games'),
     movie = await add(d, 'voice', 'Movie night', 'Quiet company is fine');
-  const names = x => x.state(s => window.__jt.place(s.groups[0]).channels.map(c => c.name));
-  for (const x of [a, b]) await x.wait(s => window.__jt.place(s.groups[0]).channels.length === 2, 20000);
+  const names = x =>
+    x.state(s =>
+      window.__jt
+        .place(s.groups[0])
+        .channels.slice(2)
+        .map(c => c.name),
+    );
+  for (const x of [a, b]) await x.wait(s => window.__jt.place(s.groups[0]).channels.slice(2).length === 2, 20000);
   ok('channels appear for everybody', (await names(a)).join() === 'games,Movie night');
   ok(
     'members know who founded the group',
@@ -124,7 +132,8 @@ try {
     s =>
       window.__jt
         .place(s.groups[0])
-        .channels.map(c => c.name)
+        .channels.slice(2)
+        .map(c => c.name)
         .sort()
         .join() === 'Movie night,planning',
     30000,
@@ -205,7 +214,14 @@ try {
   await d.page.evaluate(`window.__jt.setCrew('${g}',{admins:['${apk}']})`);
   await a.wait(s => window.__jt.mayManage(s.groups[0]), 20000);
   await add(a, 'text', 'books', '');
-  await b.wait(s => window.__jt.place(s.groups[0]).channels.some(c => c.name === 'books'), 20000);
+  await b.wait(
+    s =>
+      window.__jt
+        .place(s.groups[0])
+        .channels.slice(2)
+        .some(c => c.name === 'books'),
+    20000,
+  );
   await d.page.evaluate(`window.__jt.setCrew('${g}',{admins:[]})`);
   await a.wait(s => !window.__jt.mayManage(s.groups[0]), 20000);
   await sleep(1000);
@@ -219,7 +235,7 @@ try {
   await d.page.evaluate(`window.__jt.removeMember('${g}','${bpk}')`);
   g = await d.state(s => s.groups[0].secret);
   await a.wait(`s=>s.groups.length===1&&s.groups[0].secret==='${g}'`, 20000);
-  await a.wait(s => window.__jt.place(s.groups[0]).channels.length === 3, 30000);
+  await a.wait(s => window.__jt.place(s.groups[0]).channels.slice(2).length === 3, 30000);
   ok('after removing somebody the others move to a new key', g !== before, J(await names(a)));
   ok('with their conversation', (await texts(a, '')).join() === 'Hello everybody');
   await a.page.evaluate(`window.__jt.sendGroup('${g}','Only for us')`);

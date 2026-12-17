@@ -11,7 +11,7 @@ const KIND = 25053;
 export const MAX_CHANNELS = 30;
 export type ChannelKind = 'text' | 'voice';
 export interface Channel {
-  /** '' is the conversation and the voice room every group has; they cannot be deleted */ id: string;
+  /** '' is the conversation and VOICE the voice room every group has; they cannot be deleted */ id: string;
   kind: ChannelKind;
   name: string;
   about: string;
@@ -21,7 +21,8 @@ export interface Founder {
   pk: string;
   n: string;
 }
-/** `ch:<id>`: a channel, or null when it was deleted. `meta`: name, picture and introduction of the group. `crew`: who may change these. */
+/** `ch:<id>`: a channel, or null when it was deleted. `meta`: name, picture and introduction of the group, and names and descriptions of the two channels
+ *  every group has. `crew`: who may change these. `hush`: who may not speak or write for now (0.3.1). */
 export interface Rec {
   k: string;
   v: any;
@@ -39,7 +40,15 @@ export interface Place {
   admins: string[];
   /** every member may change channels and the introduction */ open: boolean;
   founder?: string;
+  /** may neither speak nor write, decided by those who manage the group; only ordinary members can be held back */ hush: string[];
+  /** since when */ hushAt: number;
 }
+/** The voice room every group has. Its room is the group itself, so that versions before 0.3.1 meet there too; its messages carry this name. */
+export const VOICE = 'voice';
+/** Which room a channel's voice is in: the voice room every group has is the group itself. */
+export const roomOf = (id: string) => (id === VOICE ? '' : id);
+/** Which written conversation belongs to a room. */
+export const chatOf = (room: string) => room || VOICE;
 
 // ---- founding ---------------------------------------------------------------------------------------------------------------------
 const secretOf = (f: Founder) => tokenFrom(sha(utf8(`jt-group:${f.pk}:${f.n}`)), 20);
@@ -69,6 +78,8 @@ const channelValue = (v: any) =>
           pos: Number.isFinite(v.pos) ? +v.pos : 0,
         }
       : undefined;
+/** Name and description of a channel that is always there. An empty name keeps the usual one, in everybody's language. */
+const own = (v: any) => ({ name: str(v?.name, 32).trim(), about: text(v?.about) });
 /** Keeps line breaks, which `str` does not. */
 const text = (x: unknown) =>
   typeof x === 'string'
@@ -87,7 +98,12 @@ function value(k: string, v: any): any {
       name: str(v.name, 40).trim(),
       av: typeof v.av === 'string' && /^[0-9a-f]{32}$/.test(v.av) ? v.av : '',
       about: text(v.about),
+      ...(v.text ? { text: own(v.text) } : {}),
+      ...(v.voice ? { voice: own(v.voice) } : {}),
     };
+  if (k === 'hush') return { pks: Array.isArray(v.pks) ? [...new Set(v.pks.filter(isPk))].slice(0, 200) : [] };
+  // never kept: somebody is asked to leave a voice room, and everybody there stops listening to them
+  if (k === 'kick') return isPk(v.pk) && typeof v.room === 'string' ? { pk: v.pk, room: str(v.room, 20) } : undefined;
   if (k === 'crew')
     return { admins: Array.isArray(v.admins) ? v.admins.filter(isPk).slice(0, 30) : [], open: v.open === true };
   return undefined;
@@ -141,6 +157,7 @@ export function mergeRecs(have: Rec[], more: Rec[], f: Founder | undefined): Rec
     crew = crewOf(all, f),
     best = new Map<string, Rec>();
   for (const r of all) {
+    if (r.k === 'kick') continue;
     if (r.k === 'crew' ? !f || r.by !== f.pk : !may(r.by, crew, f)) continue;
     if (later(r, best.get(r.k))) best.set(r.k, r);
   }
@@ -159,15 +176,38 @@ export function readPlace(recs: Rec[], f?: Founder): Place {
       .map(r => ({ id: r.k.slice(3), ...channelValue(r.v)! }))
       .sort((a, b) => a.pos - b.pos || (a.id < b.id ? -1 : 1))
       .slice(0, MAX_CHANNELS);
+  const fixed = (id: string, kind: ChannelKind, x?: { name: string; about: string }): Channel => ({
+      id,
+      kind,
+      name: x?.name ?? '',
+      about: x?.about ?? '',
+      pos: kind === 'text' ? -1e9 : -1e9,
+    }),
+    hushRec = recs.find(r => r.k === 'hush'),
+    held: string[] = hushRec?.v?.pks ?? [];
   return {
     ...(m ? { name: m.name || undefined, av: m.av || undefined } : {}),
     about: m?.about ?? '',
     metaAt: meta?.at ?? 0,
-    channels,
+    // the two that every group has come first; their names are empty unless somebody gave them one
+    channels: [fixed('', 'text', m?.text), fixed(VOICE, 'voice', m?.voice), ...channels],
     admins: crew.admins,
     open: crew.open,
     founder: f?.pk,
+    hush: held.filter(pk => pk !== f?.pk && !crew.admins.includes(pk)),
+    hushAt: hushRec?.at ?? 0,
   };
+}
+/** A signed request to leave a voice room, which only counts when its author may manage the group. */
+export function kickOf(
+  secret: string,
+  r: any,
+  recs: Rec[],
+  f: Founder | undefined,
+): { pk: string; room: string } | undefined {
+  const k = r?.k === 'kick' ? checkRec(secret, r) : undefined;
+  if (!k || Date.now() - k.at > 60_000 || !manages(k.by, recs, f) || k.v.pk === f?.pk) return undefined;
+  return k.v;
 }
 /** Short sign of "I know exactly these records". */
 export const digest = (recs: Rec[]) =>

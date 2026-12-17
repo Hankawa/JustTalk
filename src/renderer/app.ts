@@ -36,7 +36,7 @@ import {
 import { isLang, LANG, scriptLang, speechUnits, type Lang } from '../shared/langs.ts';
 import { latinLang } from '../shared/latin.ts';
 import { CATALOG, filesFor, type Stage } from '../shared/catalog.ts';
-import { fit, knows, OLDEST } from '../shared/compat.ts';
+import { fit, OLDEST } from '../shared/compat.ts';
 import { akas, background, caps, langs, num, ownWords, readPiece, str, writePiece } from '../net/wire.ts';
 import { fromEngine, Lend, LENT } from './lend.ts';
 import {
@@ -45,8 +45,12 @@ import {
   found,
   manages,
   MAX_CHANNELS,
+  chatOf,
+  kickOf,
   mergeRecs,
   newChannel,
+  roomOf,
+  VOICE,
   provenFounder,
   readPlace,
   voiceRoom,
@@ -103,6 +107,10 @@ export interface Settings {
   duck: boolean;
   showMode: ScreenMode;
   showSound: boolean;
+  /** what was said shows among the written messages of a voice channel */ spoken: boolean;
+  /** how I hear somebody, whatever the call: `o` their own voice, `d` the translation, `m` not at all */
+  tune: Record<string, { o?: number; d?: number; m?: 1 }>;
+  /** people I don't want to hear from; only this computer knows */ blocked: string[];
   /** browsers only: the person has agreed that a paid service may recognise and translate for them */
   cloud: boolean;
   /** the voice gets better from ordinary talk; stays on this computer */
@@ -158,6 +166,8 @@ export interface Presence {
   voice: number;
   /** which one, when the group has several */ ch?: string;
   /** shows a screen there */ show?: boolean;
+  /** has the microphone off */ muted?: boolean;
+  /** said something in the last minute */ active?: boolean;
   ver?: string;
 }
 export type View =
@@ -320,6 +330,9 @@ const DEF: Settings = {
   duck: true,
   showMode: 'motion',
   showSound: true,
+  spoken: true,
+  tune: {},
+  blocked: [],
   learnVoice: true,
   voiceAsked: false,
   learnTold: false,
@@ -1082,8 +1095,17 @@ export class App {
     this.up({ dms });
     void jt.save('dms', dms);
   }
+  /** what the window asks for: a dialog by its name; set by the interface so that menus anywhere can open settings */
+  ask?: (d: string) => void;
+  markRead(id: string) {
+    if (this.state.unread[id]) this.up({ unread: { ...this.state.unread, [id]: 0 } });
+  }
   /** Opening a conversation marks it read. */
   go(view: View) {
+    // a group's voice is one of its channels and is seen there
+    const c = this.state.call;
+    if (view.k === 'call' && c?.group && this.group(c.group))
+      view = { k: 'group', secret: c.group, ch: chatOf(c.ch ?? '') };
     const id = view.k === 'dm' ? view.pk : view.k === 'group' ? spot(view.secret, view.ch) : '';
     this.up({ view, ...(id && this.state.unread[id] ? { unread: { ...this.state.unread, [id]: 0 } } : {}) });
   }
@@ -1195,10 +1217,12 @@ export class App {
     const own = this.loreFor(s).about.trim();
     if (s?.kind === 'group') {
       const g = this.group(s.id),
-        c = g && this.channel(g, ch);
+        c = g && this.channel(g, ch),
+        // the two every group has say nothing about the group unless somebody named them
+        named = c && (c.id === '' || c.id === VOICE ? !!this.place(g!).channels.find(x => x.id === c.id)?.name : true);
       if (c?.about.trim()) return `这个频道：${c.about.trim()}`;
       const b = own || (g ? this.place(g).about.trim() : '');
-      return [c ? `这个频道：${c.name}。` : '', b && (c ? '所在的群：' : '这个群：') + b].join('');
+      return [named ? `这个频道：${c!.name}。` : '', b && (named ? '所在的群：' : '这个群：') + b].join('');
     }
     if (s?.kind === 'friend') {
       const f = this.friend(s.id);
@@ -1300,7 +1324,7 @@ export class App {
         ...(paid ? [] : [...me.words, ...(c?.people ?? []).flatMap(p => p.words ?? [])].map(w => ({ w, aka: [] }))),
         ...(f && paid ? [] : [...b.words, ...(f?.got?.words ?? [])]),
       ],
-      about: this.aboutOf(s, at ? undefined : c?.ch),
+      about: this.aboutOf(s, at ? undefined : chatOf(c?.ch ?? '')),
       langs: [...new Set([...me.hears, ...(c?.people ?? []).flatMap(p => p.hears), ...(f?.hears ?? [])])],
     };
   }
@@ -1405,7 +1429,7 @@ export class App {
         } else if (f?.state === 'out') {
           this.patchFriend(from, { ...card, state: 'friend', seen: Date.now() }, true);
           this.signal.send(from, { t: 'fok', ...this.meCard() });
-        } else if (!f && this.state.friends.filter(x => x.state === 'in').length < 30) {
+        } else if (!f && !this.blocked(from) && this.state.friends.filter(x => x.state === 'in').length < 30) {
           const was = this.cameFrom(from, d);
           this.saveFriends([
             ...this.state.friends,
@@ -1435,6 +1459,7 @@ export class App {
         }
         break;
       case 'dm':
+        if (this.blocked(from)) break;
         if (isFriend && typeof d.text === 'string' && typeof d.id === 'string') {
           this.signal.send(from, { t: 'dmok', id: d.id });
           const m: Dm = {
@@ -1477,7 +1502,7 @@ export class App {
         this.patchDm(from, str(d.id, 20), { state: 'sent' });
         break;
       case 'ring':
-        if (!isFriend || typeof d.secret !== 'string' || !parseInvite(d.secret)) break;
+        if (!isFriend || this.blocked(from) || typeof d.secret !== 'string' || !parseInvite(d.secret)) break;
         if (this.state.me.dnd) this.signal.send(from, { t: 'nope', secret: d.secret, busy: 1 });
         else if (this.state.call) {
           if (this.state.call.secret !== d.secret) this.signal.send(from, { t: 'nope', secret: d.secret, busy: 1 });
@@ -1525,7 +1550,9 @@ export class App {
       case 'group': {
         const old = typeof d.was === 'string' ? this.state.groups.find(g => groupProof(g.secret) === d.was) : undefined,
           f = provenFounder(str(d.secret, 20), d.f);
-        if (old && f && old.founder?.pk === from && f.pk === from) {
+        // the founder moved the group; in a group that had none, any member may have founded it anew
+        const fromMember = old && !old.founder && old.members.some(m => m.pk === from);
+        if (old && f && (old.founder?.pk === from || fromMember) && f.pk === from) {
           if (!this.group(d.secret)) this.succeed(old, { ...old, secret: d.secret, founder: f, recs: [] });
           break;
         }
@@ -1618,8 +1645,11 @@ export class App {
         voice: typeof d.c === 'string' ? now + 50e3 : 0,
         ch: typeof d.c === 'string' ? str(d.c, 8) : undefined,
         show: !!d.s,
+        muted: !!d.m,
+        active: !!d.a,
         ver: was?.ver,
       });
+    else if (d.t === 'gkick') this.kicked(g, d.r);
     else if (d.t === 'gp') this.takeRecs(secret, d.r, d.f, from);
     else if (d.t === 'ghi') {
       const c = readCard(from, d);
@@ -2000,19 +2030,40 @@ export class App {
   group(secret: string | undefined) {
     return this.state.groups.find(g => g.secret === secret);
   }
-  /** Members who are here with a version that knows no channels. */
-  behind(g: Group): string[] {
-    return this.around(g.secret).filter(pk => !knows(this.state.live[g.secret]?.[pk]?.ver ?? '9', 'channels'));
-  }
   mayManage(g: Group, pk = this.state.me.pk) {
     return manages(pk, g.recs ?? [], g.founder);
   }
-  channel(g: Group, id: string | undefined): Channel | undefined {
-    return id ? this.place(g).channels.find(c => c.id === id) : undefined;
+  /** All channels of a group, the two every group has first, each with a name in my language if nobody gave it one. */
+  channels(g: Group): Channel[] {
+    return this.place(g).channels.map(c =>
+      c.name ? c : { ...c, name: this.t(c.kind === 'text' ? 'ch.main' : 'ch.voice') },
+    );
   }
-  /** What happens in one conversation of a group. */
+  /** `id`: '' is the group's own conversation, VOICE its voice room */
+  channel(g: Group, id: string | undefined): Channel | undefined {
+    return this.channels(g).find(c => c.id === (id ?? ''));
+  }
+  /** What happens in one conversation of a group, without what blocked or held back people wrote. */
   messagesOf(secret: string, ch = ''): GroupMsg[] {
-    return (this.state.gmsgs[secret] ?? []).filter(m => (m.c ?? '') === ch);
+    const g = this.group(secret),
+      p = g && this.place(g),
+      bl = this.state.set.blocked;
+    return (this.state.gmsgs[secret] ?? []).filter(
+      m => (m.c ?? '') === ch && !bl.includes(m.who) && !(p?.hush.includes(m.who) && m.at > p.hushAt),
+    );
+  }
+  /** Am I in the voice of this channel? */
+  inRoom(secret: string, id: string) {
+    const c = this.state.call;
+    return c?.group === secret && (c.ch ?? '') === roomOf(id);
+  }
+  /** What a click on a channel does, wherever it is: a written one opens, a voice one is joined and opened. */
+  openChannel(secret: string, id: string) {
+    const g = this.group(secret),
+      c = g && this.channel(g, id);
+    if (!c) return;
+    if (c.kind === 'voice' && !this.inRoom(secret, id)) void this.joinVoice(secret, id);
+    this.go({ k: 'group', secret, ch: id || undefined });
   }
   private patchGroup(secret: string, p: Partial<Group>) {
     this.saveGroups(this.state.groups.map(g => (g.secret === secret ? { ...g, ...p } : g)));
@@ -2035,6 +2086,10 @@ export class App {
       ...(newer ? { name: p.name ?? g.name, av: p.av, metaAt: p.metaAt } : {}),
     });
     if (newer && from && p.av) this.pictures.want(from, p.av, groupProof(secret));
+    if (this.state.call?.group === secret) {
+      if (p.hush.includes(this.state.me.pk)) this.setMuted(true);
+      for (const x of this.state.call.people) this.applyTune(x.id);
+    }
     if (newer && this.state.call?.group === secret) this.patchCall({ name: this.callName(secret, this.state.call.ch) });
     // somebody deleted the channel I am looking at
     const v = this.state.view;
@@ -2055,6 +2110,23 @@ export class App {
   setChannel(secret: string, id: string | undefined, c: { kind: ChannelKind; name: string; about: string }) {
     const g = this.group(secret);
     if (!g) return;
+    // the two every group has keep their names in the description of the group
+    if (id === '' || id === VOICE) {
+      const p = this.place(g),
+        m = g.recs?.find(r => r.k === 'meta')?.v ?? {};
+      this.write(secret, [
+        'meta',
+        {
+          ...m,
+          name: g.name,
+          av: g.av ?? '',
+          about: p.about,
+          [id ? 'voice' : 'text']: { name: c.name, about: c.about },
+        },
+      ]);
+      if (this.state.call?.group === secret) this.patchCall({ name: this.callName(secret, this.state.call.ch) });
+      return id;
+    }
     const all = this.place(g).channels,
       old = all.find(x => x.id === id);
     if (!old && all.length >= MAX_CHANNELS) return;
@@ -2069,7 +2141,8 @@ export class App {
       me = all.find(c => c.id === id),
       same = all.filter(c => c.kind === me?.kind),
       other = same[same.indexOf(me!) + by];
-    if (!me || !other) return;
+    // the two every group has stay first
+    if (!me || !other || !id || id === VOICE || !other.id || other.id === VOICE) return;
     const put = (c: Channel, pos: number): [string, unknown] => [
       'ch:' + c.id,
       { kind: c.kind, name: c.name, about: c.about, pos },
@@ -2078,6 +2151,7 @@ export class App {
     this.write(secret, put(me, other.pos), put(other, me.pos === other.pos ? me.pos - by : me.pos));
   }
   deleteChannel(secret: string, id: string) {
+    if (!id || id === VOICE) return;
     const c = this.state.call;
     if (c?.group === secret && c.ch === id) this.hangup();
     this.write(secret, ['ch:' + id, null]);
@@ -2096,13 +2170,28 @@ export class App {
   removeMember(secret: string, pk: string) {
     const g = this.group(secret),
       me = this.state.me.pk;
-    if (!g || g.founder?.pk !== me || pk === me) return;
+    // in a group without a founder, whoever removes somebody founds it anew
+    if (!g || pk === me || (g.founder ? !this.mayManage(g) || pk === g.founder.pk : !this.mayManage(g))) return;
+    if (g.founder && g.founder.pk !== me && this.place(g).admins.includes(pk)) return;
+    this.moveGroup(g, pk);
+  }
+  private moveGroup(g: Group, without?: string) {
+    const me = this.state.me.pk,
+      secret = g.secret,
+      pk = without ?? '';
     const { secret: next, founder } = found(me),
       keep = g.members.filter(m => m.pk !== pk && m.pk !== me),
       p = this.place(g),
-      recs = (g.recs ?? []).map(r =>
-        writeRec(next, this.sk, r.k, r.k === 'crew' ? { admins: p.admins.filter(a => a !== pk), open: p.open } : r.v),
-      );
+      recs = [
+        ...(g.recs ?? [])
+          .filter(r => r.k !== 'crew')
+          .map(r => writeRec(next, this.sk, r.k, r.k === 'hush' ? { pks: p.hush.filter(a => a !== pk) } : r.v)),
+        // the founder of a group that had none makes sure nobody loses what they could do before
+        writeRec(next, this.sk, 'crew', {
+          admins: g.founder ? p.admins.filter(a => a !== pk) : [],
+          open: g.founder ? p.open : true,
+        }),
+      ];
     const moved = { secret, until: Date.now() + 60 * 864e5, keep: keep.map(m => m.pk), next };
     this.up({ moved: [...this.state.moved.filter(m => m.until > Date.now()), moved] });
     void jt.save('moved', this.state.moved);
@@ -2140,32 +2229,84 @@ export class App {
   }
 
   // ---- voice rooms that are always there ----------------------------------------------------------------------------------------
-  private callName(secret: string, ch = '') {
+  /** `room`: '' is the voice room every group has */
+  private callName(secret: string, room = '') {
     const g = this.group(secret),
-      c = g && this.channel(g, ch);
+      c = g && this.channel(g, chatOf(room));
     return c ? c.name : (g?.name ?? '');
   }
   /** The group a room belongs to, for somebody who was called into it. */
   private whose(secret: string): { group?: string; ch?: string } {
     for (const g of this.state.groups) {
       if (g.secret === secret) return { group: secret, ch: '' };
-      const c = this.place(g).channels.find(c => c.kind === 'voice' && voiceRoom(g.secret, c.id) === secret);
+      const c = this.place(g).channels.find(
+        c => c.kind === 'voice' && c.id !== VOICE && voiceRoom(g.secret, c.id) === secret,
+      );
       if (c) return { group: g.secret, ch: c.id };
     }
     return {};
   }
-  joinVoice(secret: string, ch = '') {
-    const g = this.group(secret);
+  /** `id`: the channel, or the room itself; both lead to the same voice */
+  joinVoice(secret: string, id = '') {
+    const g = this.group(secret),
+      ch = roomOf(id);
     if (!g) return;
+    if (this.inRoom(secret, id)) return;
     return this.join(voiceRoom(secret, ch), this.callName(secret, ch), 'group', undefined, { group: secret, ch });
   }
+  // ---- keeping order: only for those who manage the group, and only as far as everybody's own program agrees -----------------------
+  /** Somebody may neither speak nor write in this group for now. Everybody's program holds to it; versions before 0.3.1 don't know it. */
+  hush(secret: string, pk: string, on: boolean) {
+    const g = this.group(secret);
+    if (!g || !this.mayManage(g)) return;
+    const now = this.place(g).hush.filter(x => x !== pk);
+    this.write(secret, ['hush', { pks: on ? [...now, pk] : now }]);
+    if (this.state.call?.group === secret) this.applyTune(pk);
+  }
+  /** Asks somebody to leave a voice room. They may come back; it is not a ban. */
+  kickVoice(secret: string, pk: string) {
+    const g = this.group(secret),
+      room = this.state.live[secret]?.[pk]?.ch ?? (this.state.call?.group === secret ? this.state.call.ch : '') ?? '';
+    if (!g || !this.mayManage(g) || pk === this.state.me.pk) return;
+    const r = writeRec(secret, this.sk, 'kick', { pk, room: voiceRoom(secret, room) });
+    this.signal.broadcast(secret, { t: 'gkick', r });
+    this.kicked(g, r);
+  }
+  /** people asked to leave the room I am in: no connection to them for a while */
+  private sentOff = new Map<string, number>();
+  private kicked(g: Group, raw: unknown) {
+    const k = kickOf(g.secret, raw, g.recs ?? [], g.founder),
+      c = this.state.call;
+    if (!k || !c || c.group !== g.secret || this.mesh?.room !== k.room) return;
+    if (k.pk === this.state.me.pk) {
+      this.hangup();
+      this.toast('toast.kicked');
+      return;
+    }
+    this.sentOff.set(k.pk, Date.now() + 120e3);
+    this.mesh?.cut(k.pk);
+  }
+  /** A group from before 0.3.0 has nobody who can prove to be in charge. Whoever founds it anew is, and everybody else moves along. */
+  foundAnew(secret: string) {
+    const g = this.group(secret);
+    if (!g || g.founder || !this.mayManage(g)) return;
+    this.moveGroup(g);
+  }
   private saidShow = false;
-  /** Tells the group in which of its rooms I am. The main room needs no words: its connections already show. */
+  /** when I last said something in a call, for "people are talking in there" */
+  private spoke = 0;
+  /** Tells the group in which of its rooms I am, whether I can be heard, show something, or have talked lately: what others see beside the room. */
   private sayWhere(here: boolean) {
     const c = this.state.call;
-    if (!c?.group || (!c.ch && !c.show && !this.saidShow)) return;
+    if (!c?.group) return;
     this.saidShow = here && !!c.show;
-    this.signal.broadcast(c.group, { t: 'gin', c: here ? (c.ch ?? '') : null, s: this.saidShow ? 1 : 0 });
+    this.signal.broadcast(c.group, {
+      t: 'gin',
+      c: here ? (c.ch ?? '') : null,
+      s: this.saidShow ? 1 : 0,
+      m: c.muted ? 1 : 0,
+      a: Date.now() - this.spoke < 60e3 ? 1 : 0,
+    });
   }
   inviteToGroup(g: Group, pks: string[]) {
     for (const p of pks) this.signal.send(p, { t: 'group', secret: g.secret, label: g.name, f: g.founder }, 60e3);
@@ -2335,7 +2476,7 @@ export class App {
               b = this.loreFor(s);
             // `place`: for a helper, who isn't in the group and cannot look its descriptions up
             if (s && s.kind !== 'friend')
-              this.mesh?.send(id, { t: 'lore', ...b, place: this.aboutOf(s, this.state.call?.ch) });
+              this.mesh?.send(id, { t: 'lore', ...b, place: this.aboutOf(s, chatOf(this.state.call?.ch ?? '')) });
           }
           if (this.state.call?.muted) this.mesh?.send(id, { t: 'mute', on: true });
         },
@@ -2346,7 +2487,10 @@ export class App {
           if (!this.state.call?.full) this.patchCall({ full: true });
         },
       },
-      { relayOnly: s.relayOnly && !!s.turn.url },
+      {
+        relayOnly: s.relayOnly && !!s.turn.url,
+        blocked: id => this.blocked(id) || (this.sentOff.get(id) ?? 0) > Date.now(),
+      },
     );
     this.mesh.start();
     this.company();
@@ -2414,11 +2558,13 @@ export class App {
   setMuted(m: boolean) {
     const c = this.state.call;
     if (!c || c.muted === m) return;
+    if (!m && this.hushed(this.state.me.pk)) return this.toast('toast.hushed');
     this.mixer.setMuted(m);
     this.mesh?.silence(m);
     this.patchCall({ muted: m });
     this.mesh?.sendAll({ t: 'mute', on: m });
     if (m) this.ai.flush('self');
+    this.sayWhere(true);
   }
   ptt(down: boolean) {
     if (!this.state.set.ptt || this.pttDown === down) return;
@@ -2426,8 +2572,41 @@ export class App {
     this.setMuted(!down);
   }
   setVolume(id: string, v: number) {
-    this.mixer.setVolume(id, v);
-    this.patchPerson(id, { volume: v });
+    this.tune(id, { o: v, d: v });
+  }
+  /** How I hear somebody: their own voice, their translated voice, or not at all. Only for me, and remembered for next time. */
+  tune(pk: string, p: { o?: number; d?: number; m?: boolean }) {
+    const was = this.state.set.tune[pk] ?? {},
+      next = { ...was, ...p, m: p.m === undefined ? was.m : p.m ? (1 as const) : undefined };
+    for (const k of ['o', 'd'] as const) if (next[k] === 1) delete next[k];
+    if (next.m === undefined) delete next.m;
+    const { [pk]: _x, ...rest } = this.state.set.tune;
+    this.setSetting({ tune: Object.keys(next).length ? { ...rest, [pk]: next } : rest });
+    this.applyTune(pk);
+  }
+  tuneOf(pk: string) {
+    const t = this.state.set.tune[pk] ?? {};
+    return { o: t.o ?? 1, d: t.d ?? 1, m: !!t.m || this.state.set.blocked.includes(pk) || this.hushed(pk) };
+  }
+  private applyTune(pk: string) {
+    if (!this.state.call?.people.some(p => p.id === pk)) return;
+    const t = this.tuneOf(pk);
+    this.mixer.setOwn(pk, t.m ? 0 : t.o, t.m ? 0 : t.d);
+    this.patchPerson(pk, { volume: t.m ? 0 : t.o });
+  }
+  /** Not to be heard from again on this computer: no messages, no calls, not heard in rooms. They are not told. */
+  block(pk: string, on: boolean) {
+    const l = this.state.set.blocked.filter(x => x !== pk);
+    this.setSetting({ blocked: on ? [...l, pk] : l });
+    this.applyTune(pk);
+  }
+  blocked(pk: string) {
+    return this.state.set.blocked.includes(pk);
+  }
+  /** Held back by the group I am talking in. */
+  hushed(pk: string, secret = this.state.call?.group) {
+    const g = this.group(secret);
+    return !!g && this.place(g).hush.includes(pk);
   }
   /** Listen to someone as they are, with captions only: for languages I half understand. Remembered for friends. */
   setPlain(id: string, plain: boolean) {
@@ -2478,7 +2657,7 @@ export class App {
     if (!t || !c) return;
     // in a group's room, or with a friend, what is typed belongs to that conversation and stays there
     if (this.group(c.group)) {
-      const m = this.sendGroup(c.group!, t, c.ch)!;
+      const m = this.sendGroup(c.group!, t, chatOf(c.ch ?? ''))!;
       this.mesh?.sendAll({ t: 'chat', id: m.id.slice(0, 16), text: t, m: wire(m) });
       return;
     }
@@ -2559,6 +2738,7 @@ export class App {
     if (p.plain) this.talk?.plain.add(id);
     this.lostSoon();
     this.patchCall({ ringing: undefined, people: [...c.people.filter(x => x.id !== id), p] });
+    this.applyTune(id);
     this.company();
     this.loreSoon();
   }
@@ -3080,6 +3260,9 @@ export class App {
       if (p.stream.startsWith(LENT)) return this.lend?.piece(p);
       const w: WirePiece = fromEngine(p);
       if (p.stream === 'self') {
+        // "people are talking in there", for those who look at the room from outside
+        if (Date.now() - this.spoke > 50e3) setTimeout(() => this.sayWhere(true), 100);
+        this.spoke = Date.now();
         this.learnFrom({ ...p, sec: w.sec });
         this.mesh?.sendAll({
           t: 'piece',

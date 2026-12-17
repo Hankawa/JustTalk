@@ -61,6 +61,12 @@ const PATHS: Record<string, string> = {
   idcard:
     'M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM8.500 12.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM5.500 15.500a3.200 3.200 0 0 1 6 0M14.500 10h4M14.500 14h4',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 11v5.500M12 7.500v.500',
+  more: 'M6 12h.01M12 12h.01M18 12h.01',
+  crown: 'M4 18h16M5 15 3.500 7l5 3.500L12 5l3.500 5.500 5-3.500L19 15z',
+  shield: 'M12 3 5 6v5c0 4.500 3 8 7 10 4-2 7-5.500 7-10V6z',
+  ban: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM5.600 5.600l12.800 12.800',
+  leave: 'M10 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M14 8l4 4-4 4M18 12H9',
+  hash: 'M9 4 7 20M17 4l-2 16M4.500 9h16M3.500 15h16',
 };
 export const I = ({ n, s = 20 }: { n: string; s?: number }) => (
   <svg
@@ -90,7 +96,7 @@ export const IconBtn = ({
 }: {
   n: string;
   label: string;
-  onClick: () => void;
+  onClick: (e?: React.MouseEvent<HTMLButtonElement>) => void;
   on?: boolean;
   kind?: string;
   disabled?: boolean;

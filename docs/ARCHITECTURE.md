@@ -46,6 +46,10 @@ A group may have up to 30 channels. Each is a small signed record (`src/net/plac
 
 Removing somebody cannot take away what they know. So the group gets a new key, the others receive it automatically from the founder, and the old one is abandoned.
 
+Channels are written or voice channels, and channels of one kind behave alike. Every group has one of each that cannot be deleted (`''` and `voice`). A voice channel has its own written conversation as well: what is typed is signed and kept like any message, what is said shows only during the call and is neither kept nor sent to anybody who isn't there. Both appear in one timeline and look different.
+
+Whatever can be done with a group, a channel, a person, a message or a shared screen is found at the thing: a click, a right click, a long press, or the visible more button. The menu of a person separates what counts only for me (mute, volumes, block; kept on this computer) from managing the group (holding back with a `hush` record, a signed `kick` out of a voice room), which everybody's program carries out.
+
 A voice channel is a room whose secret is derived from the group's secret and the channel's id. It exists without anybody creating or keeping it. Being alone or silent costs nothing: no recogniser runs while nobody is there to hear, muted microphones send no packets.
 
 ## Shared screens

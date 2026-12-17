@@ -1,4 +1,5 @@
 // The first screen: who is here, and the four things one can do about it.
+import { roomOf } from '../../net/place.ts';
 import { app } from '../app.ts';
 import { LANG } from '../../shared/langs.ts';
 import { CopyBtn, I, IconBtn, useApp, useT } from './common.tsx';
@@ -53,11 +54,12 @@ export function Home({ ask }: { ask: Ask }) {
     away = friends.filter(f => !app.online(f.pk)),
     // every room somebody is in, and I am not
     live = s.groups.flatMap(g =>
-      ['', ...app.place(g).channels.flatMap(c => (c.kind === 'voice' ? [c.id] : []))].flatMap(ch =>
-        app.inVoice(g.secret, ch).length && !(s.call?.group === g.secret && (s.call.ch ?? '') === ch)
-          ? [{ g, ch }]
-          : [],
-      ),
+      app
+        .channels(g)
+        .filter(c => c.kind === 'voice')
+        .flatMap(c =>
+          app.inVoice(g.secret, roomOf(c.id)).length && !app.inRoom(g.secret, c.id) ? [{ g, ch: c.id }] : [],
+        ),
     );
   return (
     <section className="page home">
@@ -71,9 +73,9 @@ export function Home({ ask }: { ask: Ask }) {
                 <GroupPic g={g} size={52} />
                 <span className="txt">
                   <b>{[g.name, app.channel(g, ch)?.name].filter(Boolean).join(' · ')}</b>
-                  <Faces pks={app.inVoice(g.secret, ch)} size={26} max={6} />
+                  <Faces pks={app.inVoice(g.secret, roomOf(ch))} size={26} max={6} />
                 </span>
-                <button className="btn main" onClick={() => void app.joinVoice(g.secret, ch)}>
+                <button className="btn main" onClick={() => app.openChannel(g.secret, ch)}>
                   {t('join')}
                 </button>
               </div>

@@ -139,7 +139,28 @@ await shot('channels', async () => {
   await channels(p, G, ui, { [P[0].pk]: 'chan2', [P[1].pk]: 'chan2' });
   await go({ k: 'group', secret: G, ch: 'chan0' });
 });
-await shot('channel-group', () => p.locator('.chat header .icon').last().click());
+await shot('member-menu', async () => {
+  if (!(await p.locator('.panel.members').count())) await p.locator('.chat header .icon').last().click();
+  await p.locator('.panel.members .prow button').nth(1).click();
+});
+await esc();
+await shot('channel-pick', async () => {
+  if (await p.locator('.panel.members').count()) await p.locator('.panel.members header .icon').last().click();
+  if (await p.locator('.chswitch .icon').isVisible()) await p.locator('.chswitch .icon').click();
+});
+await esc();
+await shot('group-menu', () => p.locator('.chat header .title').click());
+await esc();
+await shot('channel-menu', async () => {
+  const row = p.locator('.chan', { hasText: ui === 'zh' ? '日语角' : 'Japanese corner' }).first();
+  if (await row.isVisible()) await row.click({ button: 'right' });
+});
+await esc();
+await shot('group-settings', async () => {
+  await p.locator('.chat header .title').click();
+  await p.locator('.mfloat button').nth(1).click();
+});
+await shot('group-people', () => p.locator('.groupdlg .seg button').nth(1).click());
 await esc();
 await shot('add', async () => {
   await go({ k: 'home' });
@@ -211,6 +232,8 @@ const call = {
   secret: G,
   name: N[6],
   kind: 'group',
+  group: G,
+  ch: '',
   since: now - 754e3,
   muted: false,
   chat: [],
@@ -294,9 +317,18 @@ await shot('room8', () =>
     people: [...P, ...P.slice(0, 2).map(f => ({ ...f, pk: pk(f.name + '2'), name: f.name + '2' }))].map(f => person(f)),
   }),
 );
-await shot('alone', () => start({ ...call, people: [], lines: [], kind: 'room', name: N[0] }));
+await shot('alone', () => start({ ...call, group: undefined, people: [], lines: [], kind: 'room', name: N[0] }));
 await shot('ringing', () =>
-  start({ ...call, people: [], lines: [], kind: 'friend', ringing: P[0].pk, with: P[0].pk, name: N[1] }),
+  start({
+    ...call,
+    group: undefined,
+    people: [],
+    lines: [],
+    kind: 'friend',
+    ringing: P[0].pk,
+    with: P[0].pk,
+    name: N[1],
+  }),
 );
 await p.evaluate(() => window.__jt.up({ call: undefined, view: { k: 'home' } }));
 await shot('incoming', () => set({ incoming: { from: P[1].pk, secret: 'x', name: '', at: now } }));

@@ -50,14 +50,19 @@ try {
       for (let i = 0; i < 40 && !(await about(x)).includes(text); i++) await sleep(250);
       if (!(await about(x)).includes(text)) throw new Error('no description: ' + (await about(x)));
     };
-  await a.page.getByLabel('群组介绍').fill('我们常一起玩 VRChat，“模型”指虚拟形象。');
-  await a.page.getByLabel('群组介绍').blur();
+  // the settings of the group are behind its name
+  await a.page.locator('.chat header .title').click();
+  await a.page.locator('.mfloat button').nth(1).click();
+  await a.page.locator('dialog textarea').fill('我们常一起玩 VRChat，“模型”指虚拟形象。');
+  await a.page.locator('dialog input:not([type=file])').first().click();
+  await a.page.locator('dialog .seg button').nth(3).click();
   ok(
     'the description of the group is enough, there is no second field',
     (await a.page.locator('.lore textarea').count()) === 0,
   );
   await a.page.locator('.lore input').fill('开黑 = 一起打游戏');
   await a.page.locator('.lore form button').click();
+  await a.page.locator('dialog header .icon').click();
   await a.wait(s => s.groups[0].lore?.words.length === 1, 5000);
   await until(a, 'VRChat');
   ok('background and a word are saved from the group page', true);
@@ -146,9 +151,9 @@ try {
   await a.shot('lore-fixed');
   // original voice for somebody I half understand
   await c.page.locator('.seat', { hasText: 'はると' }).locator('.bubble').click();
-  await c.page.locator('.pop').getByRole('radio', { name: 'Original' }).click();
+  await c.page.locator('.mfloat').getByRole('radio', { name: 'Original' }).click();
   await c.shot('lore-plain');
-  await c.page.locator('.seat', { hasText: 'はると' }).locator('.bubble').click();
+  await c.page.keyboard.press('Escape');
   const n1 = await c.page.evaluate('window.__v.length'),
     na = await a.page.evaluate('window.__v.length');
   await say(b, 'ja');

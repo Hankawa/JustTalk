@@ -125,20 +125,19 @@
     display: block;
   }
   .web .side .item .faces,
-  .web .engine,
-  .web .callcard .icon {
+  .web .engine {
     display: flex;
   }
-  .web .callcard .icon {
-    justify-content: center;
-    align-items: center;
-  }
-  .web .callcard .txt {
+  .web .side .chans,
+  .web .dock .where .txt,
+  .web .gitem > .icon.more {
     display: grid;
   }
-  .web .callcard > button:first-child {
+  .web .dock .where {
     justify-content: flex-start;
-    padding: 6px 8px;
+  }
+  .web .dockbar {
+    flex-direction: row;
   }
   .web .side .end {
     position: static;

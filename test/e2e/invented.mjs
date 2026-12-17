@@ -31,9 +31,14 @@ export const channels = (p, secret, ui, here = {}) =>
           open: false,
           metaAt: 0,
           admins: [],
+          hush: [],
+          hushAt: 0,
           channels: w.list.map(([kind, name, about], i) => ({ id: 'chan' + i, kind, name, about, pos: i })),
         };
-      a.place = g => (g.secret === secret ? { ...real(g), ...made } : real(g));
+      a.place = g =>
+        g.secret === secret
+          ? { ...real(g), ...made, channels: [...real(g).channels.slice(0, 2), ...made.channels] }
+          : real(g);
       a.mayManage = () => true;
       a.inVoice = (s, ch) =>
         Object.entries(here)

@@ -1,14 +1,16 @@
 // A call: who is here, who is speaking, and what is being said.
 import { useEffect, useState } from 'react';
-import { app, type Call, type Person } from '../app.ts';
+import { app, type Call, type Group, type Person } from '../app.ts';
+import { chatOf } from '../../net/place.ts';
 import { fit } from '../../shared/compat.ts';
-import { friendCode } from '../../net/crypto.ts';
 import type { Line } from '../../net/interpreter.ts';
 import { LANG } from '../../shared/langs.ts';
-import { Back, CopyBtn, I, IconBtn, Pop, Range, Seg, Spin, useApp, useLevel, useStick, useT } from './common.tsx';
+import { Back, CopyBtn, I, IconBtn, Seg, Spin, useApp, useLevel, useStick, useT } from './common.tsx';
 import { Face, hue } from './face.tsx';
 import { Clock, type Ask } from './sidebar.tsx';
-import { Composer, Messages } from './chat.tsx';
+import { Composer, GroupHead, MsgRow, useMembers, type Msg } from './chat.tsx';
+import { PersonMenu } from './people.tsx';
+import { useMenu } from './menu.tsx';
 import { Background } from './background.tsx';
 import { Showing, ShowButton, Watch } from './screens.tsx';
 import { CloudDialog } from './web.tsx';
@@ -85,17 +87,16 @@ const HelperSeat = ({ p }: { p: Person }) => {
   );
 };
 /** One person at the table. The bubble grows and its mouth moves with the voice. */
-function Seat({ p, size }: { p: Person; size: number }) {
+function Seat({ p, size, g }: { p: Person; size: number; g?: Group }) {
   const s = useApp(),
     t = useT(),
-    [open, setOpen] = useState(false),
+    m = useMenu(),
     level = useLevel(() => app.mixer.level(p.id)),
     ok = linked(p),
     st = p.stats?.state ?? 'connecting',
     lang = p.speakingLang ?? p.hears[0],
     me = s.me.hears,
     foreign = lang && !me.includes(lang),
-    known = app.friend(p.id),
     mine = s.info?.version ?? '',
     ver = p.ready && mine ? fit(mine, p.ver, p.min) : 'same';
   return (
@@ -104,7 +105,14 @@ function Seat({ p, size }: { p: Person; size: number }) {
       className={'seat' + (ok ? '' : ' away') + (p.talking ? ' talking' : '') + (p.muted ? ' muted' : '')}
       style={hue(p.hue)}
     >
-      <button className="bubble" aria-expanded={open} aria-label={app.nameOf(p.id)} onClick={() => setOpen(!open)}>
+      <button
+        className="bubble"
+        aria-haspopup="menu"
+        aria-expanded={!!m.at}
+        aria-label={app.nameOf(p.id)}
+        onClick={e => m.openAt(e.currentTarget)}
+        {...m.bind}
+      >
         <Face p={{ ...p, pk: p.id }} size={size} />
         {p.muted && (
           <em title={t('muted')}>
@@ -129,39 +137,29 @@ function Seat({ p, size }: { p: Person; size: number }) {
       ) : (
         <small className={st === 'failed' ? 'badtxt' : ''}>{t('link.' + st)}</small>
       )}
-      <Pop open={open} close={() => setOpen(false)} kind="card2">
+      <PersonMenu m={m} pk={p.id} g={g}>
         {st === 'failed' && <p className="warn">{t('link.failed.d')}</p>}
         {ver !== 'same' && (
           <p className={ver.endsWith('must') ? 'warn' : 'note'}>{t('ver.' + ver, { a: p.ver ?? '0.2.0' })}</p>
         )}
-        <Range label={t('volume')} v={p.volume} max={2} set={v => app.setVolume(p.id, v)} />
-        <Seg
-          label={t('listen')}
-          v={p.plain ? 'plain' : 'auto'}
-          set={v => app.setPlain(p.id, v === 'plain')}
-          o={[
-            ['auto', t('listen.auto')],
-            ['plain', t('listen.plain')],
-          ]}
-        />
-        <dl>
-          <dt>{t('set.net')}</dt>
-          <dd className="num">
-            {t('link.' + st)}
-            {p.stats?.rttMs !== undefined && ` · ${p.stats.rttMs} ms`}
-          </dd>
-          <dt>{t('voice.label')}</dt>
-          <dd>{t(p.voice ? 'voice.own' : 'voice.generic')}</dd>
-        </dl>
+        {foreign && (
+          <Seg
+            label={t('listen')}
+            v={p.plain ? 'plain' : 'auto'}
+            set={v => app.setPlain(p.id, v === 'plain')}
+            o={[
+              ['auto', t('listen.auto')],
+              ['plain', t('listen.plain')],
+            ]}
+          />
+        )}
+        <p className="sub">
+          {t('link.' + st)}
+          {p.stats?.rttMs !== undefined && ` · ${p.stats.rttMs} ms`} · {t(p.voice ? 'voice.own' : 'voice.generic')}
+        </p>
         {p.ready && !p.caps.hear && !p.caps.translate && <p className="sub">{t('peer.noai')}</p>}
         {p.caps.paid && <p className="sub">{t('peer.cloud')}</p>}
-        {!known && p.ready && (
-          <button className="btn soft" onClick={() => app.addFriend(friendCode(p.id)) === 'ok' && setOpen(false)}>
-            <I n="userplus" s={17} />
-            {t('addfriend')}
-          </button>
-        )}
-      </Pop>
+      </PersonMenu>
     </div>
   );
 }
@@ -223,7 +221,12 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
       <div className="line">
         {!mine && <span className="av">{first && <Face p={who} size={36} />}</span>}
         <div className="body">
-          {first && !mine && <b>{who.name}</b>}
+          {first && !mine && (
+            <b>
+              <I n="wave" s={13} />
+              {who.name}
+            </b>
+          )}
           {edit !== undefined ? (
             <form
               className="pair"
@@ -283,21 +286,64 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
   );
 }
 
-type Side = 'chat' | 'bg' | undefined;
-export function CallView({ c, ask }: { c: Call; ask: Ask }) {
+type Side = 'bg' | undefined;
+type Item = { k: 'm'; at: number; who: string; m: Msg } | { k: 'l'; at: number; who: string; l: Line };
+/** Everything said and written in this conversation, in the order it happened. Said things live only as long as the call; written ones stay. */
+function Timeline({ c, g }: { c: Call; g?: Group }) {
   const s = useApp(),
     t = useT(),
+    me = s.me.pk,
+    held = (pk: string) => app.blocked(pk) || (!!g && app.place(g).hush.includes(pk)),
+    typed: Msg[] = g
+      ? app.messagesOf(g.secret, chatOf(c.ch ?? ''))
+      : c.with
+        ? (s.dms[c.with] ?? []).map(d => ({ ...d, who: d.mine ? me : c.with! }))
+        : c.chat.map(x => ({ ...x, system: x.system ? t('call.' + x.text, { a: x.name }) : undefined })),
+    items: Item[] = [
+      ...typed.filter(m => !held(m.who)).map(m => ({ k: 'm' as const, at: m.at, who: m.who, m })),
+      ...(s.set.spoken
+        ? c.lines.filter(l => !held(l.who)).map(l => ({ k: 'l' as const, at: l.at, who: l.who, l }))
+        : []),
+    ].sort((a, b) => a.at - b.at),
+    stick = useStick(items.length + (c.lines.at(-1)?.text ?? ''));
+  return (
+    <div className="msgs talk" {...stick} role="log" aria-label={t('captions')}>
+      <p className="sys spokennote">
+        <I n="lock" s={14} />
+        {t(s.set.spoken ? 'call.spoken.note' : 'call.spoken.off')}
+        <button className="btn text" onClick={() => app.setSetting({ spoken: !s.set.spoken })}>
+          {t(s.set.spoken ? 'call.spoken.hide' : 'call.spoken.show')}
+        </button>
+      </p>
+      {items.map((x, i) => {
+        const prev = items[i - 1],
+          next = items[i + 1],
+          first = !prev || prev.k !== x.k || prev.who !== x.who,
+          last = !next || next.k !== x.k || next.who !== x.who;
+        if (x.k === 'l') return <Said key={x.l.key} l={x.l} c={c} first={first} last={last} />;
+        if (x.m.system)
+          return (
+            <p key={x.m.id} className="sys">
+              {x.m.system}
+            </p>
+          );
+        const fresh = !prev || new Date(prev.at).toDateString() !== new Date(x.at).toDateString();
+        return <MsgRow key={x.m.id} m={x.m} first={first} last={last} fresh={fresh && !!prev} names g={g} />;
+      })}
+    </div>
+  );
+}
+export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Group; ch: string } }) {
+  const s = useApp(),
+    t = useT(),
+    g = group?.g,
+    mem = useMembers(g),
     [side, setSide] = useState<Side>(),
-    [read, setRead] = useState(0),
-    stick = useStick(c.lines),
     people = [...c.people].sort((a, b) => +!!a.helper - +!!b.helper || (a.id < b.id ? -1 : 1)),
     n = people.length + 1,
     watching = c.shows.some(x => x.watching),
-    size = watching ? 44 : (n <= 2 ? 132 : n <= 4 ? 112 : n <= 6 ? 92 : 76) - (side ? 18 : 0),
-    others = c.chat.filter(m => !m.system && !m.mine).length;
-  useEffect(() => {
-    if (side === 'chat') setRead(others);
-  }, [side, others]);
+    size = watching ? 44 : (n <= 2 ? 120 : n <= 4 ? 100 : n <= 6 ? 84 : 72) - (side || mem.panel.open ? 18 : 0),
+    held = !!g && app.place(g).hush.includes(s.me.pk);
   useEffect(() => {
     const k = (d: boolean) => (e: KeyboardEvent) => {
         if (e.code !== 'Space' || (e.target as HTMLElement).matches('input,textarea,select,button,summary')) return;
@@ -316,28 +362,36 @@ export function CallView({ c, ask }: { c: Call; ask: Ask }) {
       removeEventListener('blur', blur);
     };
   }, []);
-  const toggle = (x: Side) => setSide(side === x ? undefined : x);
+  const toggle = (x: Side) => setSide(side === x ? undefined : x),
+    paid = s.cloud?.busy && (
+      <small className="paid" title={t('cloud.busy.d')}>
+        <I n="globe" s={15} />
+        {t('cloud.busy')}
+      </small>
+    );
   return (
     <div className="split">
-      <section className={'call' + (c.lines.length || watching ? '' : ' quiet') + (watching ? ' watching' : '')}>
-        <header className="top">
-          <Back />
-          <span className="txt">
-            <b>{c.name}</b>
+      <section className={'call' + (watching ? ' watching' : '')}>
+        {g ? (
+          <GroupHead g={g} ch={group!.ch} panel={mem.panel}>
             <Clock at={c.since} />
-          </span>
-          {s.cloud?.busy && (
-            <small className="paid" title={t('cloud.busy.d')}>
-              <I n="globe" s={15} />
-              {t('cloud.busy')}
-            </small>
-          )}
-          <IconBtn n="note" label={t('bg')} on={side === 'bg'} onClick={() => toggle('bg')} />
-          <button className="btn soft" onClick={() => ask('invite')}>
-            <I n="userplus" s={18} />
-            {t('invite')}
-          </button>
-        </header>
+            {paid}
+          </GroupHead>
+        ) : (
+          <header className="top">
+            <Back />
+            <span className="txt">
+              <b>{c.name}</b>
+              <Clock at={c.since} />
+            </span>
+            {paid}
+            <IconBtn n="note" label={t('bg')} on={side === 'bg'} onClick={() => toggle('bg')} />
+            <button className="btn soft" onClick={() => ask('invite')}>
+              <I n="userplus" s={18} />
+              {t('invite')}
+            </button>
+          </header>
+        )}
         {c.micError && (
           <div className="strip bad">
             <I n="micoff" s={18} />
@@ -347,12 +401,13 @@ export function CallView({ c, ask }: { c: Call; ask: Ask }) {
             </button>
           </div>
         )}
+        {held && <div className="strip bad">{t('m.held.me')}</div>}
         {c.full && <div className="strip bad">{t('call.full')}</div>}
         {c.lost && <Lost c={c} />}
         <Showing c={c} />
         <Watch c={c} />
         <div className="stage" data-n={n}>
-          {people.map(p => (p.helper ? <HelperSeat key={p.id} p={p} /> : <Seat key={p.id} p={p} size={size} />))}
+          {people.map(p => (p.helper ? <HelperSeat key={p.id} p={p} /> : <Seat key={p.id} p={p} size={size} g={g} />))}
           {c.ringing && !people.some(p => p.id === c.ringing) && (
             <div className="seat ringing" style={hue(app.look(c.ringing).hue)}>
               <span className="bubble">
@@ -367,20 +422,20 @@ export function CallView({ c, ask }: { c: Call; ask: Ask }) {
         {!people.length && !c.ringing && (
           <div className="alone">
             <b>{t('call.alone')}</b>
-            <CopyBtn text={app.inviteLink(c.secret, c.name)} label={t('invite.copy')} kind="main" />
+            {g ? (
+              <small>{t('call.alone.group')}</small>
+            ) : (
+              <CopyBtn text={app.inviteLink(c.secret, c.name)} label={t('invite.copy')} kind="main" />
+            )}
           </div>
         )}
-        <div className="msgs talk" {...stick} role="log" aria-label={t('captions')}>
-          {!!people.length && !c.lines.length && <p className="sys">{t('call.silent')}</p>}
-          {c.lines.map((l, i) => (
-            <Said key={l.key} l={l} c={c} first={c.lines[i - 1]?.who !== l.who} last={c.lines[i + 1]?.who !== l.who} />
-          ))}
-        </div>
+        <Timeline c={c} g={g} />
+        {!held && <Composer label={t('chat.ph')} send={x => app.sendChat(x)} />}
         <footer className="bar">
           <button
             className={'ctl' + (c.muted ? ' off' : '')}
             aria-pressed={c.muted}
-            disabled={s.set.ptt}
+            disabled={s.set.ptt || held}
             onClick={() => app.setMuted(!c.muted)}
           >
             <I n={c.muted ? 'micoff' : 'mic'} s={22} />
@@ -396,22 +451,13 @@ export function CallView({ c, ask }: { c: Call; ask: Ask }) {
             <span>{t(s.set.aloud ? 'aloud' : 'aloud.off')}</span>
           </button>
           <ShowButton c={c} />
-          <button
-            className={'ctl' + (side === 'chat' ? ' on' : '')}
-            aria-pressed={side === 'chat'}
-            onClick={() => toggle('chat')}
-          >
-            <I n="chat" s={22} />
-            <span>{t('chat')}</span>
-            {side !== 'chat' && others > read && <em className="badge num">{others - read}</em>}
-          </button>
           <button className="ctl" onClick={() => ask('settings:audio')}>
             <I n="gear" s={22} />
             <span>{t('settings')}</span>
           </button>
           <button className="ctl hang" onClick={() => app.hangup()}>
             <I n="phone" s={22} />
-            <span>{t('hangup')}</span>
+            <span>{t(g ? 'ch.leave.short' : 'hangup')}</span>
           </button>
         </footer>
         {s.busy && (
@@ -421,20 +467,7 @@ export function CallView({ c, ask }: { c: Call; ask: Ask }) {
           </p>
         )}
       </section>
-      {side === 'chat' && (
-        <aside className="panel chatpanel">
-          <header>
-            <h2>{t('chat')}</h2>
-            <IconBtn n="x" label={t('close')} onClick={() => setSide(undefined)} />
-          </header>
-          <Messages
-            names
-            list={c.chat.map(m => ({ ...m, system: m.system ? t('call.' + m.text, { a: m.name }) : undefined }))}
-            empty={<p className="sys">{t('chat.empty')}</p>}
-          />
-          <Composer label={t('chat.ph')} send={x => app.sendChat(x)} auto />
-        </aside>
-      )}
+      {mem.aside}
       {side === 'bg' && (
         <aside className="panel">
           <IconBtn n="x" label={t('close')} kind="shut" onClick={() => setSide(undefined)} />

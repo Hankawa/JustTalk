@@ -5,7 +5,10 @@ import { LANG } from '../../shared/langs.ts';
 import type { TFn } from '../i18n.ts';
 import { I, IconBtn, Pop, useApp, useT, when } from './common.tsx';
 import { Face, Faces, GroupPic, type Dot } from './face.tsx';
-import { ChannelList } from './channels.tsx';
+import { ChannelDialog, ChannelTree } from './channels.tsx';
+import { GroupDialog, GroupMenu, InviteDialog, type GroupTab } from './group.tsx';
+import { More, useMenu } from './menu.tsx';
+import { ShowButton } from './screens.tsx';
 import { Tiles } from './home.tsx';
 import { KeepSafe } from './web.tsx';
 import { jt } from '../engine-client.ts';
@@ -49,26 +52,82 @@ function GroupItem({ g, t }: { g: Group; t: TFn }) {
   const s = useApp(),
     on = s.view.k === 'group' && s.view.secret === g.secret,
     voice = app.inVoice(g.secret),
-    m = s.gmsgs[g.secret]?.at(-1);
+    m = s.gmsgs[g.secret]?.at(-1),
+    menu = useMenu(),
+    [dlg, setDlg] = useState<string>(),
+    close = () => setDlg(undefined);
   return (
-    <button className={'item' + (on ? ' on' : '')} onClick={() => app.go({ k: 'group', secret: g.secret })}>
-      <GroupPic g={g} size={40} />
-      <span className="txt">
-        <b>{g.name}</b>
-        {voice.length ? (
-          <small className="live">
-            <I n="wave" s={14} />
-            {t('g.voice', { a: voice.length })}
+    <div className={'gitem' + (menu.at ? ' menu' : '')} {...menu.bind}>
+      <button className={'item' + (on ? ' on' : '')} onClick={() => app.go({ k: 'group', secret: g.secret })}>
+        <GroupPic g={g} size={40} />
+        <span className="txt">
+          <b>{g.name}</b>
+          {voice.length ? (
+            <small className="live">
+              <I n="wave" s={14} />
+              {t('g.voice', { a: voice.length })}
+            </small>
+          ) : (
+            <small>{m ? `${app.nameOf(m.who)}: ${m.out ?? m.text}` : t('g.none')}</small>
+          )}
+        </span>
+        <span className="end">
+          {voice.length ? <Faces pks={voice} size={20} max={3} /> : m && <time>{when(m.at, s.set.ui)}</time>}
+          <Unread ids={app.channels(g).map(c => spot(g.secret, c.id))} quiet={g.mute} />
+        </span>
+      </button>
+      <More m={menu} label={t('g.menu', { a: g.name })} />
+      <GroupMenu m={menu} g={g} open={setDlg} />
+      {(dlg === 'about' || dlg === 'members' || dlg === 'channels' || dlg === 'ai') && (
+        <GroupDialog g={g} tab={dlg as GroupTab} close={close} />
+      )}
+      {dlg === 'invite' && <InviteDialog g={g} close={close} />}
+      {dlg === 'newchannel' && <ChannelDialog g={g} close={close} />}
+    </div>
+  );
+}
+/** While I am in a call: where, and the few things one wants to reach from anywhere. */
+function VoiceDock() {
+  const s = useApp(),
+    t = useT(),
+    c = s.call!,
+    g = app.group(c.group),
+    here =
+      s.view.k === 'call' ||
+      (g && s.view.k === 'group' && s.view.secret === g.secret && app.inRoom(g.secret, s.view.ch ?? ''));
+  return (
+    <div className={'dock' + (here ? ' here' : '')} role="region" aria-label={t('dock')}>
+      <button className="where" onClick={() => app.go({ k: 'call' })} title={t('dock.back')}>
+        <I n="wave" s={18} />
+        <span className="txt">
+          <b>{t(c.people.length ? 'dock.on' : 'dock.alone')}</b>
+          <small>
+            {[g?.name, c.name]
+              .filter(Boolean)
+              .filter((x, i, l) => l.indexOf(x) === i)
+              .join(' · ')}{' '}
+            · <Clock at={c.since} />
           </small>
-        ) : (
-          <small>{m ? `${app.nameOf(m.who)}: ${m.out ?? m.text}` : t('g.none')}</small>
-        )}
-      </span>
-      <span className="end">
-        {voice.length ? <Faces pks={voice} size={20} max={3} /> : m && <time>{when(m.at, s.set.ui)}</time>}
-        <Unread ids={[g.secret, ...app.place(g).channels.map(c => spot(g.secret, c.id))]} quiet={g.mute} />
-      </span>
-    </button>
+        </span>
+      </button>
+      <div className="dockbar">
+        <IconBtn
+          n={c.muted ? 'micoff' : 'mic'}
+          label={t(c.muted ? 'unmute' : 'mute')}
+          kind={c.muted ? 'off' : ''}
+          disabled={s.set.ptt}
+          onClick={() => app.setMuted(!c.muted)}
+        />
+        <IconBtn
+          n={s.set.aloud ? 'speak' : 'cc'}
+          label={t(s.set.aloud ? 'aloud' : 'aloud.off')}
+          kind={s.set.aloud ? '' : 'off'}
+          onClick={() => app.setSetting({ aloud: !s.set.aloud })}
+        />
+        <ShowButton c={c} small />
+        <IconBtn n="phone" label={t(g ? 'ch.leave' : 'hangup')} kind="hang" onClick={() => app.hangup()} />
+      </div>
+    </div>
   );
 }
 function FriendItem({ f, t }: { f: Friend; t: TFn }) {
@@ -150,25 +209,6 @@ export function Sidebar({ ask }: { ask: Ask }) {
           </Pop>
         </div>
       </div>
-      {c && (
-        <div className={'callcard' + (s.view.k === 'call' ? ' on' : '')}>
-          <button onClick={() => app.go({ k: 'call' })}>
-            <I n="wave" />
-            <span className="txt">
-              <b>{c.name}</b>
-              <Clock at={c.since} />
-            </span>
-          </button>
-          <IconBtn
-            n={c.muted ? 'micoff' : 'mic'}
-            label={t(c.muted ? 'unmute' : 'mute')}
-            kind={c.muted ? 'off' : ''}
-            disabled={s.set.ptt}
-            onClick={() => app.setMuted(!c.muted)}
-          />
-          <IconBtn n="phone" label={t('hangup')} kind="hang" onClick={() => app.hangup()} />
-        </div>
-      )}
       <div className="list">
         {jt.web && <KeepSafe ask={ask} at="list" />}
         {jt.web && <Tiles ask={ask} />}
@@ -193,9 +233,7 @@ export function Sidebar({ ask }: { ask: Ask }) {
         {groups.map(g => (
           <Fragment key={g.secret}>
             <GroupItem g={g} t={t} />
-            {s.view.k === 'group' && s.view.secret === g.secret && !!app.place(g).channels.length && (
-              <ChannelList g={g} />
-            )}
+            {((s.view.k === 'group' && s.view.secret === g.secret) || c?.group === g.secret) && <ChannelTree g={g} />}
           </Fragment>
         ))}
         <Section title={t('friends')}>
@@ -206,6 +244,7 @@ export function Sidebar({ ask }: { ask: Ask }) {
           <FriendItem key={f.pk} f={f} t={t} />
         ))}
       </div>
+      {c && <VoiceDock />}
       <Me ask={ask} />
     </nav>
   );

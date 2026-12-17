@@ -91,6 +91,13 @@ export class Mesh {
   ids() {
     return [...this.peers.keys()];
   }
+  get room() {
+    return this.secret;
+  }
+  /** Ends the connection to somebody; whether they may come back is for `blocked` to say. */
+  cut(id: string) {
+    this.drop(id, true);
+  }
   get size() {
     return this.peers.size;
   }

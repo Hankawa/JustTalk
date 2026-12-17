@@ -7,6 +7,7 @@ import { Sidebar } from './ui/sidebar.tsx';
 import { Home } from './ui/home.tsx';
 import { DmView, GroupView } from './ui/chat.tsx';
 import { CallView } from './ui/call.tsx';
+import { chatOf } from '../net/place.ts';
 import { SettingsView } from './ui/settings.tsx';
 import { Onboarding } from './ui/onboarding.tsx';
 import { AddFriend, CallInvite, Incoming, Invited, JoinRoom, NewGroup } from './ui/dialogs.tsx';
@@ -63,15 +64,21 @@ function Stage({ ask }: { ask: (d: string) => void }) {
     v = s.view,
     f = v.k === 'dm' ? app.friend(v.pk) : undefined,
     g = v.k === 'group' ? s.groups.find(x => x.secret === v.secret) : undefined;
-  if (v.k === 'call' && s.call) return <CallView key={s.call.secret} c={s.call} ask={ask} />;
+  if (v.k === 'call' && s.call) {
+    // a group's voice is shown as its channel
+    const cg = s.groups.find(x => x.secret === s.call!.group);
+    if (cg) return <GroupView key={cg.secret} g={cg} ch={chatOf(s.call.ch ?? '')} ask={ask} />;
+    return <CallView key={s.call.secret} c={s.call} ask={ask} />;
+  }
   if (f) return <DmView key={f.pk} f={f} />;
-  if (g && v.k === 'group') return <GroupView key={g.secret} g={g} ch={v.ch} />;
+  if (g && v.k === 'group') return <GroupView key={g.secret} g={g} ch={v.ch} ask={ask} />;
   return <Home ask={ask} />;
 }
 function Root() {
   const s = useApp(),
     t = useT(),
     [dlg, ask] = useState<string>();
+  app.ask = ask;
   useEffect(() => {
     void app.boot();
   }, []);

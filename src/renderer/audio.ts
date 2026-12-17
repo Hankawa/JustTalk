@@ -269,19 +269,30 @@ export class Mixer {
     const v = this.voice(id);
     if (v.foreign === foreign) return;
     v.foreign = foreign;
-    v.orig.gain.setTargetAtTime(foreign ? this.bed : 1, this.ctx.currentTime, 0.06);
+    v.orig.gain.setTargetAtTime((foreign ? this.bed : 1) * (this.own.get(id)?.o ?? 1), this.ctx.currentTime, 0.06);
   }
   setBed(b: number) {
     this.bed = b;
-    for (const v of this.voices.values()) if (v.foreign) v.orig.gain.setTargetAtTime(b, this.ctx.currentTime, 0.06);
+    for (const [id, v] of this.voices)
+      if (v.foreign) v.orig.gain.setTargetAtTime(b * (this.own.get(id)?.o ?? 1), this.ctx.currentTime, 0.06);
   }
   setVolume(id: string, x: number) {
     this.voice(id).vol.gain.setTargetAtTime(x, this.ctx.currentTime, 0.03);
   }
+  /** how loud somebody's own voice and their translation are for me */
+  private own = new Map<string, { o: number; d: number }>();
+  setOwn(id: string, o: number, d: number) {
+    this.own.set(id, { o, d });
+    const v = this.voice(id),
+      t = this.ctx.currentTime;
+    v.orig.gain.setTargetAtTime((v.foreign ? this.bed : 1) * o, t, 0.06);
+    v.tts.gain.setTargetAtTime(this.ttsVol * d, t, 0.03);
+  }
   /** How loud translated voices are, apart from everything else. */
   setDub(x: number) {
     this.ttsVol = x;
-    for (const v of this.voices.values()) v.tts.gain.setTargetAtTime(x, this.ctx.currentTime, 0.03);
+    for (const [id, v] of this.voices)
+      v.tts.gain.setTargetAtTime(x * (this.own.get(id)?.d ?? 1), this.ctx.currentTime, 0.03);
   }
   /** Is a translated voice speaking at the moment? */
   get dubbing() {

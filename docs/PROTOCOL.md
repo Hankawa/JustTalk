@@ -12,7 +12,7 @@ The desktop program and the browser version are two clients of one network, toge
 
 ## How long old versions work
 
-Supported are the current minor version and the one before it, with all their patches. At the moment: 0.3.x and 0.2.x.
+Normally supported are the current minor version and the one before it, with all their patches. With 0.3.1 the owner ended support for 0.2.x early, because nobody used it any more: supported is 0.3.x.
 
 Older versions may stop working when, and only when, a change needs it: the cryptography, the identity, or a design that would otherwise have to be kept twice. Then:
 
@@ -82,11 +82,14 @@ Unless noted, messages exist since 0.2.0.
 | `gsync` | what somebody was missing; `p`: records (0.3.0) | 0.2.1 |
 | `gm` | message, signed (kind 25051); `c`: channel, part of the signature (0.3.0) | 0.2.1 |
 | `gmeta` | name and picture; ignored in groups with a founder unless sent by somebody who may | 0.2.1 |
-| `gp` | signed records (kind 25053): `ch:<id>`, `meta`, `crew` | 0.3.0 |
-| `gin` | I am in this voice channel; `s`: and show a screen | 0.3.0 |
+| `gp` | signed records (kind 25053): `ch:<id>`, `meta`, `crew`; `hush`: who may neither speak nor write for now (0.3.1). `meta` also names and describes the two channels every group has (`text`, `voice`, 0.3.1) | 0.3.0 |
+| `gin` | I am in this voice channel; `s`: and show a screen; `m`: with the microphone off, `a`: and said something in the last minute (0.3.1). Also for the voice room every group has since 0.3.1 | 0.3.0 |
+| `gkick` | a signed request (`kick` record) that somebody leaves a voice room; counts only from those who manage the group, for a minute | 0.3.1 |
 | `glore` | background notes | |
 
-A voice channel is a room whose secret is derived from the group's secret and the channel's id. Versions before 0.3.0 only see the main conversation and the main voice room, because they cannot check signatures that contain a channel.
+A voice channel is a room whose secret is derived from the group's secret and the channel's id. The voice room every group has is the group itself; its written messages carry the channel `voice` (0.3.1). Every voice channel has its own written conversation. What is said in a voice channel is not part of it: it is shown only to those who are there, during the call.
+
+Held back (`hush`) and asked to leave (`kick`) work because every program holds to them; a changed program could ignore them for itself, but nobody else hears or reads it then.
 
 ### In a call
 

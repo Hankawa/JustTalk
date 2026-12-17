@@ -2,6 +2,28 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.3.1 – 2026-12-17
+
+### Changed
+- Every voice channel behaves the same: a click joins it. The voice room every group has is a channel like the others (`VOICE`, `roomOf`, `chatOf` in `src/net/place.ts`) and has its own written conversation (messages with `c: 'voice'`)
+- A voice channel shows what is said and what is typed in one timeline (`Timeline` in `src/renderer/ui/call.tsx`); what is said lives only as long as the call
+- Groups, channels, people, messages and shared screens have menus at themselves: right click, long press, or the visible more button (`src/renderer/ui/menu.tsx`)
+- The side panel of a group lists its members; everything else is in the group's menu and settings dialog (`src/renderer/ui/group.tsx`, `src/renderer/ui/people.tsx`)
+- The call card at the top of the list became a bar at its bottom with the microphone, the translated voice, sharing and leaving
+- Group calls are shown as their voice channel
+- Support for 0.2.x ended early (`OLDEST` is 0.3.0), as decided by the owner
+
+### Added
+- Only for me: muting somebody, separate volumes for their own and their translated voice, blocking (`tune`, `blocked` in the settings)
+- For those who manage a group: holding somebody back (`hush` record), asking somebody to leave a voice room (signed `kick`, `gkick`)
+- A group from before 0.3.0 can be founded anew by one of its members; the others follow
+- Presence in voice rooms says who has the microphone off and whether people are talking (`gin` with `m`, `a`)
+- `test/e2e/groupui.mjs`: groups, channels, people, voice and text, also on a phone, only through the interface
+
+### Fixed
+- Removing members was only offered to provable founders behind a small pencil, so groups from before 0.3.0 could not remove anybody
+- A new voice channel no longer switches the microphone on when it is created
+
 ## 0.3.0 – 2026-12-17
 
 ### Added

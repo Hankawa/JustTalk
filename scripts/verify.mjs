@@ -11,7 +11,7 @@ const arg = n => process.argv.find(a => a.startsWith(`--${n}=`))?.slice(n.length
   lab = v => `.lab/lab-release/${v}/win-unpacked/JustTalk Lab.exe`,
   exe = arg('exe') ?? lab(version),
   only = arg('only')?.split(','),
-  /** the last of every minor version that is still supported, and its first */ OLD = ['0.2.2', '0.2.0'],
+  /** the last of every minor version that is still supported, and its first */ OLD = ['0.3.0'],
   out = '.lab/verify',
   TS = ['--experimental-strip-types', '--no-warnings'];
 if (!fs.existsSync(exe)) throw new Error(`${exe} is missing: node scripts/dist.mjs --lab`);
@@ -36,7 +36,8 @@ const T = (name, file, ...args) => ({ name, file, args }),
     T('lend', 'lend.mjs', X),
     T('move', 'move.mjs', X),
     T('move with ' + OLD[0], 'move.mjs', `--exe=${lab(OLD[0])}`),
-    T('channels', 'channels.mjs', X, `--old=${lab(OLD[0])}`),
+    T('channels', 'channels.mjs', X),
+    T('groups through the interface', 'groupui.mjs', X),
     T('screen', 'screen.mjs', X),
     T('cloud', 'cloud.mjs'),
     T('cloud, other protocol', 'cloud.mjs', '--soniox'),
@@ -46,9 +47,9 @@ const T = (name, file, ...args) => ({ name, file, args }),
     T('mixed', 'mixed.mjs', X),
     T('voice', 'voice.mjs', X),
     T('identity', 'identity.mjs', X),
-    ...['0.2.2', '0.2.1'].map(v => T('people with ' + v, 'people.mjs', X, `--old=${lab(v)}`)),
+    ...OLD.map(v => T('people with ' + v, 'people.mjs', X, `--old=${lab(v)}`)),
     T('firstrun', 'firstrun.mjs', path.resolve(exe)),
-    T('install', 'install.mjs'),
+    T('install', 'install.mjs', '--versions=0.2.2,0.3.0,0.3.1'),
   ].filter(t => !only || only.some(o => t.name.startsWith(o)));
 execFileSync(process.execPath, ['scripts/build-web.mjs'], { stdio: 'inherit' });
 let bad = 0;

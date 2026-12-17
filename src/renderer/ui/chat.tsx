@@ -1,14 +1,18 @@
 // Written conversations: with one friend, and in a group.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { app, type Friend, type Group } from '../app.ts';
+import { roomOf } from '../../net/place.ts';
 import { jt } from '../engine-client.ts';
 import { LANG } from '../../shared/langs.ts';
-import { Back, CopyBtn, EAGER, Empty, I, IconBtn, Pop, Sure, Switch, useApp, useStick, useT } from './common.tsx';
+import { Back, EAGER, Empty, I, IconBtn, Pop, useApp, useStick, useT } from './common.tsx';
 import { Face, Faces, GroupPic } from './face.tsx';
-import { dotOf, statusOf } from './sidebar.tsx';
-import { FriendPanel, usePictureFile } from './profile.tsx';
-import { Background } from './background.tsx';
-import { ChannelAdmin, ChannelList } from './channels.tsx';
+import { dotOf, statusOf, type Ask } from './sidebar.tsx';
+import { FriendPanel } from './profile.tsx';
+import { ChannelDialog, ChannelTree, iconOf } from './channels.tsx';
+import { Float, Item, More, useMenu } from './menu.tsx';
+import { MembersPanel, PersonMenu } from './people.tsx';
+import { GroupDialog, GroupMenu, InviteDialog, type GroupTab } from './group.tsx';
+import { CallView } from './call.tsx';
 
 export interface Msg {
   id: string;
@@ -57,12 +61,102 @@ const Text = ({ s }: { s: string }) => (
     )}
   </>
 );
-/** A conversation as people see it: runs of messages by the same person, days between them. */
-export function Messages({ list, empty, names }: { list: Msg[]; empty: ReactNode; names?: boolean }) {
+/** One written message. `first`/`last`: where a run of messages by the same person begins and ends. */
+export function MsgRow({
+  m,
+  first,
+  last,
+  fresh,
+  names,
+  g,
+}: {
+  m: Msg;
+  first: boolean;
+  last: boolean;
+  fresh: boolean;
+  names?: boolean;
+  g?: Group;
+}) {
   const s = useApp(),
     t = useT(),
-    me = s.me.pk,
-    stick = useStick(list);
+    menu = useMenu(),
+    who = useMenu(),
+    [orig, setOrig] = useState(false),
+    mine = m.who === s.me.pk,
+    shown = m.out && !orig ? m.out : m.text,
+    under = m.out ? (orig ? m.out : m.text) : undefined,
+    copy = (x: string) => () => {
+      void navigator.clipboard.writeText(x).then(() => app.toast('copied'));
+      menu.close();
+    };
+  return (
+    <div
+      className={'msg typed' + (mine ? ' mine' : '') + (first ? ' first' : '') + (last ? ' last' : '')}
+      {...menu.bind}
+    >
+      {fresh && <time className="day">{day(m.at, s.set.ui, t)}</time>}
+      <div className="line">
+        {!mine && (
+          <span className="av">
+            {last && (
+              <button className="facebtn" aria-label={app.nameOf(m.who)} onClick={e => who.openAt(e.currentTarget)}>
+                <Face p={app.look(m.who)} size={32} />
+              </button>
+            )}
+          </span>
+        )}
+        <div className="body">
+          {first && names && !mine && (
+            <button className="name" onClick={e => who.openAt(e.currentTarget)}>
+              {app.nameOf(m.who)}
+            </button>
+          )}
+          <div className={'bub' + (bare(m.text) ? ' bare' : '')}>
+            <p>
+              <Text s={shown} />
+            </p>
+            {under && <small>{under}</small>}
+          </div>
+        </div>
+        <time>
+          {m.sending
+            ? t('sending')
+            : new Date(m.at).toLocaleTimeString(s.set.ui, { hour: '2-digit', minute: '2-digit' })}
+        </time>
+        <More m={menu} />
+      </div>
+      <Float m={menu} label={t('msg.menu')}>
+        <Item icon="copy" label={t('msg.copy')} act={copy(m.text)} />
+        {m.out && <Item icon="copy" label={t('msg.copyout')} act={copy(m.out)} />}
+        {m.out && (
+          <Item
+            icon="globe"
+            label={t(orig ? 'msg.showout' : 'msg.showorig')}
+            act={() => {
+              setOrig(!orig);
+              menu.close();
+            }}
+          />
+        )}
+        {!mine && (
+          <Item
+            icon="user"
+            label={app.nameOf(m.who)}
+            act={() => {
+              const at = menu.at!;
+              menu.close();
+              who.open(at.x, at.y);
+            }}
+          />
+        )}
+      </Float>
+      {!mine && <PersonMenu m={who} pk={m.who} g={g} />}
+    </div>
+  );
+}
+/** A conversation as people see it: runs of messages by the same person, days between them. */
+export function Messages({ list, empty, names, g }: { list: Msg[]; empty: ReactNode; names?: boolean; g?: Group }) {
+  const stick = useStick(list);
   return (
     <div className="msgs" {...stick} role="log">
       {!list.length && empty}
@@ -71,36 +165,14 @@ export function Messages({ list, empty, names }: { list: Msg[]; empty: ReactNode
           next = list[i + 1],
           fresh = !prev || new Date(prev.at).toDateString() !== new Date(m.at).toDateString(),
           first = fresh || prev.who !== m.who || m.at - prev.at > BREAK || !!prev.system,
-          last = !next || next.who !== m.who || next.at - m.at > BREAK || !!next.system,
-          mine = m.who === me;
+          last = !next || next.who !== m.who || next.at - m.at > BREAK || !!next.system;
         if (m.system)
           return (
             <p key={m.id} className="sys">
               {m.system}
             </p>
           );
-        return (
-          <div key={m.id} className={'msg' + (mine ? ' mine' : '') + (first ? ' first' : '') + (last ? ' last' : '')}>
-            {fresh && <time className="day">{day(m.at, s.set.ui, t)}</time>}
-            <div className="line">
-              {!mine && <span className="av">{last && <Face p={app.look(m.who)} size={32} />}</span>}
-              <div className="body">
-                {first && names && !mine && <b>{app.nameOf(m.who)}</b>}
-                <div className={'bub' + (bare(m.text) ? ' bare' : '')}>
-                  <p>
-                    <Text s={m.out ?? m.text} />
-                  </p>
-                  {m.out && <small>{m.text}</small>}
-                </div>
-              </div>
-              <time>
-                {m.sending
-                  ? t('sending')
-                  : new Date(m.at).toLocaleTimeString(s.set.ui, { hour: '2-digit', minute: '2-digit' })}
-              </time>
-            </div>
-          </div>
-        );
+        return <MsgRow key={m.id} m={m} first={first} last={last} fresh={fresh} names={names} g={g} />;
       })}
     </div>
   );
@@ -248,75 +320,143 @@ export function DmView({ f }: { f: Friend }) {
   );
 }
 
-export function GroupView({ g, ch = '' }: { g: Group; ch?: string }) {
+/** Which group dialog is open: settings on one of their pages, inviting, a new channel, or the channel I am in. */
+type GroupDlg = GroupTab | 'invite' | 'newchannel' | 'channel' | undefined;
+/** The top of a group's page: the channel and its group, and behind them everything that can be done with both. */
+export function GroupHead({
+  g,
+  ch,
+  panel,
+  children,
+}: {
+  g: Group;
+  ch: string;
+  panel: { open: boolean; toggle: () => void };
+  children?: ReactNode;
+}) {
+  const t = useT(),
+    m = useMenu(),
+    pick = useMenu(),
+    [dlg, setDlg] = useState<GroupDlg>(),
+    c = app.channel(g, ch)!;
+  return (
+    <>
+      <header className="top">
+        <Back />
+        <button
+          className="item who title"
+          aria-haspopup="menu"
+          aria-expanded={!!m.at}
+          onClick={e => (m.at ? m.close() : m.openAt(e.currentTarget))}
+          {...m.bind}
+        >
+          <GroupPic g={g} size={40} />
+          <span className="txt">
+            <b>
+              <I n={iconOf(c.kind)} s={16} />
+              {c.name}
+            </b>
+            <small>{g.name}</small>
+          </span>
+          <I n="chev" s={16} />
+        </button>
+        <span className="chswitch">
+          <IconBtn n="hash" label={t('ch')} on={!!pick.at} onClick={e => pick.openAt(e!.currentTarget)} />
+        </span>
+        {children}
+        <IconBtn n="people" label={t('g.people')} on={panel.open} onClick={panel.toggle} />
+      </header>
+      <GroupMenu m={m} g={g} ch={ch} open={d => setDlg(d as GroupDlg)} />
+      <Float m={pick} label={t('ch')}>
+        <ChannelTree g={g} done={pick.close} />
+      </Float>
+      {(dlg === 'about' || dlg === 'members' || dlg === 'channels' || dlg === 'ai') && (
+        <GroupDialog g={g} tab={dlg} close={() => setDlg(undefined)} />
+      )}
+      {dlg === 'invite' && <InviteDialog g={g} close={() => setDlg(undefined)} />}
+      {dlg === 'newchannel' && <ChannelDialog g={g} close={() => setDlg(undefined)} />}
+      {dlg === 'channel' && <ChannelDialog g={g} id={ch} close={() => setDlg(undefined)} />}
+    </>
+  );
+}
+/** The members beside a group, which also opens where people are invited from. */
+export function useMembers(g?: Group) {
+  const panel = usePanel(),
+    [invite, setInvite] = useState(false);
+  return {
+    panel,
+    aside: g && (
+      <>
+        {panel.open && <MembersPanel g={g} close={panel.close} invite={() => setInvite(true)} />}
+        {invite && <InviteDialog g={g} close={() => setInvite(false)} />}
+      </>
+    ),
+  };
+}
+
+export function GroupView({ g, ch = '', ask }: { g: Group; ch?: string; ask: Ask }) {
   const s = useApp(),
     t = useT(),
-    panel = usePanel(),
-    [pick, setPick] = useState(false),
+    { panel, aside } = useMembers(g),
     [whole, setWhole] = useState(false),
     place = app.place(g),
-    c = app.channel(g, ch),
-    room = c?.kind === 'voice' ? ch : '',
-    voice = app.inVoice(g.secret, room).filter(p => p !== s.me.pk),
-    inside = s.call?.group === g.secret && (s.call.ch ?? '') === room,
-    list = app.messagesOf(g.secret, ch),
-    about = c ? c.about : place.about,
-    old = ch ? app.behind(g) : [];
+    c = app.channel(g, ch) ?? app.channel(g, '')!,
+    voice = c.kind === 'voice',
+    room = roomOf(c.id),
+    here = voice ? app.inVoice(g.secret, room).filter(p => p !== s.me.pk) : [],
+    inside = voice && app.inRoom(g.secret, c.id),
+    list = app.messagesOf(g.secret, c.id),
+    about = c.about || (c.id === '' ? place.about : ''),
+    held = place.hush.includes(s.me.pk);
+  if (inside && s.call) return <CallView key={s.call.secret} c={s.call} ask={ask} group={{ g, ch: c.id }} />;
   return (
     <div className="split">
       <section className="chat">
-        <header className="top">
-          <Back />
-          <button className="item who" onClick={panel.toggle}>
-            <GroupPic g={g} size={40} />
-            <span className="txt">
-              <b>{c ? c.name : g.name}</b>
-              <small>{c ? g.name : t('g.members', { a: g.members.filter(m => m.pk !== s.me.pk).length + 1 })}</small>
-            </span>
-          </button>
-          {!!place.channels.length && (
-            <span className="anchor chswitch">
-              <IconBtn n="chev" label={t('ch')} on={pick} onClick={() => setPick(!pick)} />
-              <Pop open={pick} close={() => setPick(false)} kind="menu">
-                <ChannelList g={g} done={() => setPick(false)} />
-              </Pop>
-            </span>
-          )}
-          {!inside && (
-            <button className="btn main" onClick={() => void app.joinVoice(g.secret, room)}>
+        <GroupHead g={g} ch={c.id} panel={panel}>
+          {voice && (
+            <button className="btn main" onClick={() => app.openChannel(g.secret, c.id)}>
               <I n="headset" s={18} />
               {t('g.join')}
             </button>
           )}
-          <IconBtn n="side" label={t('g.title')} on={panel.open} onClick={panel.toggle} />
-        </header>
+        </GroupHead>
         {about && (
           <button className={'aboutline' + (whole ? ' whole' : '')} onClick={() => setWhole(!whole)}>
             {about}
           </button>
         )}
-        {!!voice.length && !inside && (
-          <div className="strip live">
-            <I n="wave" s={18} />
-            <span className="txt">{t('g.voice', { a: voice.length })}</span>
-            <Faces pks={voice} size={26} max={6} />
+        {voice && (
+          <div className={'strip roomstrip' + (here.length ? ' live' : '')}>
+            <I n={here.length ? 'wave' : 'headset'} s={18} />
+            <span className="txt">{t(here.length ? 'g.voice' : 'ch.empty', { a: here.length })}</span>
+            {!!here.length && <Faces pks={here} size={26} max={6} />}
           </div>
         )}
-        {!!old.length && <p className="sub oldies">{t('ch.old', { a: old.map(p => app.nameOf(p)).join(', ') })}</p>}
         <Messages
           key={ch}
           names
+          g={g}
           list={list}
-          empty={<Empty icon={c?.kind === 'voice' ? 'headset' : 'chat'} title={t('g.first')} text={t('g.first.d')} />}
+          empty={
+            <Empty
+              icon={voice ? 'headset' : 'chat'}
+              title={t(voice ? 'ch.voicefirst' : 'g.first')}
+              text={t(voice ? 'ch.voicefirst.d' : 'g.first.d')}
+            />
+          }
         />
-        <Composer
-          key={'c' + ch}
-          label={t('dm.ph', { a: c ? c.name : g.name })}
-          send={x => void app.sendGroup(g.secret, x, ch)}
-          auto
-        />
+        {held ? (
+          <p className="sub held">{t('m.held.me')}</p>
+        ) : (
+          <Composer
+            key={'c' + ch}
+            label={t('dm.ph', { a: c.name })}
+            send={x => void app.sendGroup(g.secret, x, c.id)}
+            auto
+          />
+        )}
       </section>
-      {panel.open && <GroupPanel g={g} close={panel.close} />}
+      {aside}
     </div>
   );
 }
@@ -336,159 +476,3 @@ export const FriendPick = ({ fr, sel, set }: { fr: Friend[]; sel: string[]; set:
     ))}
   </div>
 );
-
-function GroupPanel({ g, close }: { g: Group; close: () => void }) {
-  const s = useApp(),
-    t = useT(),
-    [sel, setSel] = useState<string[]>([]),
-    [adding, setAdding] = useState(false),
-    picture = usePictureFile(true, b => app.setGroup(g.secret, { picture: b })),
-    around = new Set([...app.around(g.secret), ...g.members.map(m => m.pk).filter(p => app.online(p))]),
-    voice = new Set(app.inVoice(g.secret)),
-    members = [s.me.pk, ...g.members.map(m => m.pk).filter(p => p !== s.me.pk)].sort(
-      (a, b) => +(b === s.me.pk) - +(a === s.me.pk) || +voice.has(b) - +voice.has(a) || +around.has(b) - +around.has(a),
-    ),
-    fr = s.friends.filter(f => f.state === 'friend' && !g.members.some(m => m.pk === f.pk)),
-    place = app.place(g),
-    may = app.mayManage(g),
-    mine = place.founder === s.me.pk,
-    [whom, setWhom] = useState<string>();
-  return (
-    <aside className="panel">
-      <IconBtn n="x" label={t('close')} kind="shut" onClick={close} />
-      <div className="who" {...(may ? picture.drop : {})}>
-        <button
-          type="button"
-          className="facebtn square"
-          aria-label={t('g.picture')}
-          disabled={!may}
-          onClick={picture.choose}
-        >
-          <GroupPic g={g} size={96} />
-          {may && (
-            <span>
-              <I n="camera" s={18} />
-            </span>
-          )}
-        </button>
-        <input
-          key={g.name}
-          className="title"
-          aria-label={t('g.name')}
-          maxLength={32}
-          readOnly={!may}
-          defaultValue={g.name}
-          onBlur={e => app.setGroup(g.secret, { name: e.target.value })}
-          onKeyDown={e => {
-            if (e.key === 'Enter') e.currentTarget.blur();
-          }}
-        />
-        {g.av && may && (
-          <button className="btn text" onClick={() => app.setGroup(g.secret, { picture: null })}>
-            {t('pic.remove')}
-          </button>
-        )}
-      </div>
-      {may && picture.ui}
-      {may ? (
-        <label className="field">
-          <span>{t('g.about')}</span>
-          <textarea
-            key={place.about}
-            rows={2}
-            maxLength={500}
-            defaultValue={place.about}
-            placeholder={t('g.about.ph')}
-            onBlur={e => app.setGroup(g.secret, { about: e.target.value.trim() })}
-          />
-        </label>
-      ) : (
-        place.about && <p className="bio">{place.about}</p>
-      )}
-      <div className="acts">
-        <CopyBtn text={app.inviteLink(g.secret, g.name)} label={t('invite.copy')} />
-        {!!fr.length && (
-          <button className="btn soft" aria-expanded={adding} onClick={() => setAdding(!adding)}>
-            <I n="userplus" s={17} />
-            {t('invite')}
-          </button>
-        )}
-      </div>
-      {adding && !!fr.length && (
-        <div className="stack">
-          <FriendPick fr={fr} sel={sel} set={setSel} />
-          <button
-            className="btn main"
-            disabled={!sel.length}
-            onClick={() => {
-              app.inviteToGroup(g, sel);
-              setSel([]);
-              setAdding(false);
-              app.toast('toast.invited');
-            }}
-          >
-            {t('invite.send')}
-          </button>
-        </div>
-      )}
-      <ChannelAdmin g={g} />
-      <h3>{t('g.members', { a: members.length })}</h3>
-      <div className="mini">
-        {members.map(pk => {
-          const me = pk === s.me.pk,
-            f = app.friend(pk);
-          const role = pk === place.founder ? 'g.founder' : place.admins.includes(pk) ? 'g.admin' : '';
-          return (
-            <div key={pk}>
-              <span className="memberrow">
-                <button disabled={me || !f} onClick={() => app.go({ k: 'dm', pk })}>
-                  <Face p={app.look(pk)} size={30} dot={voice.has(pk) ? 'call' : me || around.has(pk) ? 'on' : 'off'} />
-                  <span>{app.nameOf(pk)}</span>
-                  {role && <small>{t(role)}</small>}
-                  {me ? <small>{t('you')}</small> : voice.has(pk) && <I n="wave" s={15} />}
-                </button>
-                {mine && !me && (
-                  <IconBtn
-                    n="pen"
-                    s={15}
-                    label={t('edit')}
-                    on={whom === pk}
-                    onClick={() => setWhom(whom === pk ? undefined : pk)}
-                  />
-                )}
-              </span>
-              {whom === pk && mine && (
-                <div className="acts">
-                  <button
-                    className="btn soft"
-                    onClick={() =>
-                      app.setCrew(g.secret, {
-                        admins: place.admins.includes(pk) ? place.admins.filter(a => a !== pk) : [...place.admins, pk],
-                      })
-                    }
-                  >
-                    {t(place.admins.includes(pk) ? 'g.admin.no' : 'g.admin.yes')}
-                  </button>
-                  <Sure label={t('g.out')} sure={t('g.out.sure')} act={() => app.removeMember(g.secret, pk)} />
-                  <small>{t('g.out.d')}</small>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {mine && (
-        <Switch
-          label={t('g.open')}
-          hint={t('g.open.d')}
-          on={place.open}
-          set={open => app.setCrew(g.secret, { open })}
-        />
-      )}
-      <h3>{t('bg')}</h3>
-      <Background key={g.secret} scope={{ kind: 'group', id: g.secret }} />
-      <Switch label={t('g.mute')} hint={t('g.mute.d')} on={!!g.mute} set={mute => app.setGroup(g.secret, { mute })} />
-      <Sure label={t('g.leave')} sure={t('g.leave.sure')} act={() => app.leaveGroup(g.secret)} />
-    </aside>
-  );
-}

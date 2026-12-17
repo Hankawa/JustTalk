@@ -9,8 +9,9 @@ test('versions are compared as numbers', () => {
   assert.equal(versionCmp('1.0.0', '1.0.0'), 0);
 });
 test('both sides come to the same result', () => {
-  assert.equal(fit('0.3.0', '0.2.2'), 'older');
-  assert.equal(fit('0.3.0', undefined), 'older', '0.2.0 says nothing about itself');
+  assert.equal(fit('0.3.1', '0.3.0'), 'older');
+  assert.equal(fit('0.3.1', '0.2.2'), 'they-must', 'support for 0.2 ended with 0.3.1');
+  assert.equal(fit('0.3.1', undefined), 'they-must', '0.2.0 says nothing about itself');
   assert.equal(fit('0.3.0', '0.4.0', '0.3.0'), 'newer');
   assert.equal(fit('0.3.0', '0.5.0', '0.4.0'), 'i-must');
   assert.equal(fit('0.3.0', '0.1.0'), 'they-must');
@@ -19,10 +20,10 @@ test('both sides come to the same result', () => {
 test('what a version knows', () => {
   assert.ok(knows('0.3.1', 'channels') && !knows('0.2.2', 'channels') && !knows(undefined, 'profiles'));
 });
-test('this version supports itself and the minor version before it', () => {
+test('this version supports at least the first of its own minor version', () => {
   const [a, b] = now.split('.').map(Number);
   assert.ok(versionCmp(OLDEST, now) <= 0);
-  assert.ok(versionCmp(OLDEST, `${a}.${Math.max(0, b - 1)}.0`) <= 0, 'see docs/PROTOCOL.md before ending support');
+  assert.ok(versionCmp(OLDEST, `${a}.${b}.0`) <= 0, 'see docs/PROTOCOL.md before ending support');
 });
 test('every message in the code is described in docs/PROTOCOL.md', () => {
   const doc = fs.readFileSync('docs/PROTOCOL.md', 'utf8'),

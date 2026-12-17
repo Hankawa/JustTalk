@@ -142,21 +142,24 @@ try {
   await Promise.all([cs.b, c].map(x => x.wait(`s => s.groups.some(g => g.secret === '${G}')`, 60000)));
   const f2 = path.join(LAB, 'e2e', 'photo2.jpg');
   await photo(c, f2, 190);
-  await c.page.evaluate(`localStorage.panel='1'`);
   await c.page.locator('.list .item', { hasText: '周末小队' }).click();
-  await c.page.locator('.panel .title').waitFor();
+  // the settings of a group are behind its name
+  await c.page.locator('.chat header .title').click();
+  await c.page.locator('.mfloat button').nth(1).click();
+  const name = c.page.locator('dialog input:not([type=file])').first();
+  await name.waitFor();
   ok(
     'a member cannot change the group before its founder has allowed it',
-    (await c.page.locator('.panel .title').getAttribute('readonly')) !== null &&
-      !(await c.page.locator('.panel input[type=file]').count()),
+    (await name.getAttribute('readonly')) !== null && !(await c.page.locator('dialog input[type=file]').count()),
   );
   await cs.a.page.evaluate(`window.__jt.setCrew('${G}',{admins:['${pk.c}']})`);
-  await c.page.locator('.panel .title:not([readonly])').waitFor({ timeout: 10000 });
-  await c.page.locator('.panel .who input[type=file], .panel input[type=file]').first().setInputFiles(f2);
-  await c.page.locator('dialog .acts.end .main').click();
-  await c.page.locator('dialog').waitFor({ state: 'detached' });
-  await c.page.locator('.panel .title').fill('周末探险队');
-  await c.page.locator('.panel .title').press('Enter');
+  await c.page.locator('dialog input:not([type=file]):not([readonly])').first().waitFor({ timeout: 10000 });
+  await c.page.locator('dialog input[type=file]').first().setInputFiles(f2);
+  await c.page.locator('dialog').last().locator('.acts.end .main').click();
+  await c.wait(() => document.querySelectorAll('dialog[open]').length === 1, 10000);
+  await c.page.locator('dialog input:not([type=file])').first().fill('周末探险队');
+  await c.page.locator('dialog input:not([type=file])').first().press('Tab');
+  await c.page.locator('dialog header .icon').first().click();
   await Promise.all(
     [cs.a, cs.b].map(x =>
       x.wait(
@@ -193,8 +196,12 @@ try {
   // ---- presence -------------------------------------------------------------------------------------------------------------
   await cs.a.page.evaluate(`window.__jt.join('${G}','周末探险队','group')`);
   await cs.b.wait(`(s, j) => j.inVoice('${G}').length === 1`, 20000);
-  ok('who is talking is visible without joining', (await cs.b.page.locator('.strip.live').count()) === 1);
-  await cs.b.page.locator('.chat header .main').click();
+  await cs.b.page.locator('.side .inroom .one').first().waitFor({ timeout: 10000 });
+  ok(
+    'who is in the voice channel is visible under it, without joining',
+    (await cs.b.page.locator('.side .inroom .one').count()) === 1,
+  );
+  await cs.b.page.locator('.side .cat').nth(1).locator('.chan > button').first().click();
   await cs.a.wait(s => s.call?.people[0]?.ready && s.call.people[0].stats?.state === 'direct', 45000);
   ok('one click joins', true);
   ok(
