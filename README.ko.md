@@ -9,6 +9,10 @@
 
 [English](README.md) · [简体中文](README.zh.md) · [日本語](README.ja.md) · **한국어**
 
+**[브라우저에서 바로 쓰기](https://justchat.party)** · **[Windows용 다운로드](https://justchat.party/download/)**
+
+가입도 설치도 필요 없습니다. 초대 링크를 열고 이름만 입력하면 바로 대화에 들어갑니다.
+
 </div>
 
 ![네 사람의 통화](docs/images/call.webp)
@@ -43,3 +47,13 @@ Windows와 브라우저에서 쓰는 음성 및 텍스트 채팅입니다. 음�
 - 서로 다른 네트워크 사이의 통화는 아직 충분히 검증하지 못했습니다. 문제는 [Issues](https://github.com/Hankawa/JustTalk/issues)에 알려 주세요.
 
 개발에 관해서는 [CONTRIBUTING](CONTRIBUTING.md)(영어)을 참고하세요. 라이선스: [Apache License 2.0](LICENSE)(© 2026 Hankawa), [타사 구성 요소](THIRD-PARTY-NOTICES.md)
+
+## 후원
+
+JustChat은 무료 오픈 소스입니다. 친구와 이야기하는 데 도움이 되었다면 개발을 후원해 주세요.
+
+[![Support JustChat on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/hankawa)
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=Hankawa/JustTalk&type=Date)](https://www.star-history.com/#Hankawa/JustTalk&Date)

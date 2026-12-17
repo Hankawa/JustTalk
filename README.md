@@ -9,11 +9,21 @@ Everyone speaks their own and hears the others in theirs, in the speaker's own v
 
 **English** · [简体中文](README.zh.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
+**[Try it in your browser](https://justchat.party)** · **[Download for Windows](https://justchat.party/download/)**
+
+No account, nothing to install to join: open an invitation link, type a name, and you're in the conversation.
+
 </div>
 
 ![A call between four people who speak English, Korean, Japanese and Chinese](docs/images/call.webp)
 
 JustChat is a voice and text chat app for Windows and the browser: friends, groups, rooms, direct messages. Speech recognition, translation and voices run on the participants' own computers. There is no account. The Windows program works without any server of ours; the browser version at [justchat.party](https://justchat.party) gets its page and help with connecting from there.
+
+## How it works
+
+Each person speaks their own language. A computer with JustChat installed listens, translates and speaks the translation to everybody else in the voice of the person who spoke, about half a second after they stop. That computer can be your own, or a friend's in the same call: people in a browser or on a phone borrow translation from the computers that are there, and the call shows whose computer it is. If nobody can translate at the moment, talking and writing work as usual.
+
+## What's in it
 
 - **Languages**: Chinese, English, Japanese, Korean, German, French, Spanish, Italian, Portuguese, Russian, Indonesian, Thai, Vietnamese
 - **Captions** with the original underneath, corrections, and replay of the last sentences
@@ -23,7 +33,12 @@ JustChat is a voice and text chat app for Windows and the browser: friends, grou
 - **Profiles** with pictures, group chat that catches up after being offline, do not disturb
 - **Identity card**: an encrypted picture that brings your identity, friends and chats to a new computer
 - **Friends help out**: if your computer can't translate in time, another one in the call does it for you
-- **Browser version**: friends who don't want to install anything join from a browser on a computer, phone or tablet, and your computer translates. You host it yourself, see [WEB.md](docs/WEB.md) (in Chinese)
+- **Messages wait**: a direct message to somebody who is offline arrives when they come back (up to 21 days), sealed so that the server can't read it
+- **Several devices**: use the same identity on a computer and a phone at once; a call moves to whichever device joins
+- **Notifications in the browser** while the page is closed, opened on your device
+- **Recovery code**: if your identity card leaks, move to a new identity and friends follow on their own
+- **Invite links into a channel**: a newcomer opens the link in a browser and is in the voice channel after typing a name
+- **Browser version**: friends who don't want to install anything join from a browser on a computer, phone or tablet, and a computer in the call translates. It runs at [justchat.party](https://justchat.party); you can also host it yourself, see [WEB.md](docs/WEB.md) (in Chinese)
 
 | | |
 |---|---|
@@ -77,3 +92,13 @@ See [CONTRIBUTING](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md), [self
 ## Licence
 
 JustChat's own code: [Apache License 2.0](LICENSE), © 2026 Hankawa ([NOTICE](NOTICE)). Components and models: [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
+
+## Support
+
+JustChat is free and open source. If it helps you talk with your friends, you can support its development:
+
+[![Support JustChat on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/hankawa)
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=Hankawa/JustTalk&type=Date)](https://www.star-history.com/#Hankawa/JustTalk&Date)

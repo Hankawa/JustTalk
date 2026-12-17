@@ -9,6 +9,10 @@
 
 [English](README.md) · [简体中文](README.zh.md) · **日本語** · [한국어](README.ko.md)
 
+**[ブラウザですぐ使う](https://justchat.party)** · **[Windows 版をダウンロード](https://justchat.party/download/)**
+
+登録もインストールも不要です。招待リンクを開いて名前を入れれば、そのまま会話に入れます。
+
 </div>
 
 ![4人の通話](docs/images/call.webp)
@@ -43,3 +47,13 @@ Windows とブラウザで使える音声・テキストチャットです。音
 - 異なるネットワーク間の通話は、まだ十分に検証していません。問題は [Issues](https://github.com/Hankawa/JustTalk/issues) へお願いします。
 
 開発については [CONTRIBUTING](CONTRIBUTING.md)（英語）をご覧ください。ライセンス：[Apache License 2.0](LICENSE)（© 2026 Hankawa）、[第三者のコンポーネント](THIRD-PARTY-NOTICES.md)
+
+## 支援
+
+JustChat は無料のオープンソースです。友だちとの会話に役立ったら、開発を支援していただけるとうれしいです。
+
+[![Support JustChat on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/hankawa)
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=Hankawa/JustTalk&type=Date)](https://www.star-history.com/#Hankawa/JustTalk&Date)

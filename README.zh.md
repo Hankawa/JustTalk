@@ -9,11 +9,21 @@
 
 [English](README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md)
 
+**[在浏览器里直接用](https://justchat.party)** · **[下载 Windows 版](https://justchat.party/download/)**
+
+不用注册，也不用安装：打开邀请链接，填个名字，就进入对话了。
+
 </div>
 
 ![四个说不同语言的人在通话](docs/images/call.zh.webp)
 
 JustChat 是一款语音和文字聊天软件，有 Windows 版和网页版，有好友、群组、房间和私信。识别、翻译和配音都在参与者自己的电脑上进行，不需要注册账号。Windows 版不依赖我们的任何服务器；网页版 [justchat.party](https://justchat.party) 从那里加载页面，并借它帮助建立连接。
+
+## 怎么做到的
+
+每个人说自己的语言。装了 JustChat 的电脑负责听、翻译，并用说话人自己的声音把译文说给其他人，大约在对方说完后半秒。这台电脑可以是你自己的，也可以是同一个通话里朋友的：用浏览器或手机的人会借用在场电脑的算力，界面上会显示是谁的电脑在翻译。暂时没有能翻译的电脑时，照样可以说话和打字。
+
+## 功能
 
 - **语言**：中文、英语、日语、韩语、德语、法语、西班牙语、意大利语、葡萄牙语、俄语、印尼语、泰语、越南语
 - **字幕**：附带原文，可以更正，可以重听刚才的话
@@ -23,7 +33,12 @@ JustChat 是一款语音和文字聊天软件，有 Windows 版和网页版，�
 - **个人资料**：头像、简介；群聊会补齐离线时错过的消息；支持勿扰
 - **换电脑**：身份、好友和聊天记录保存在一张加密的身份卡图片里，在新电脑上恢复
 - **互相帮忙**：你的电脑跟不上时，由通话中的其他电脑代为翻译
-- **网页版**：朋友不想安装时，可以用电脑、手机或平板的浏览器加入，由你的电脑翻译。需要自行部署，见 [WEB.md](docs/WEB.md)
+- **消息会等人**：对方不在线时发的私信，等对方上线后送达（最多 21 天），加密存放，服务器读不到
+- **多台设备**：同一身份可以同时在电脑和手机上用，通话会转到你加入的那台
+- **网页版推送**：页面关闭时也会通知新消息和来电，在你的设备上解密
+- **恢复码**：身份卡泄露时换成新身份，好友自动跟过来
+- **频道邀请链接**：新朋友在浏览器打开链接、填个名字，就进了语音频道
+- **网页版**：朋友不想安装时，可以用电脑、手机或平板的浏览器加入，由通话里的电脑翻译。地址是 [justchat.party](https://justchat.party)，也可以自己部署，见 [WEB.md](docs/WEB.md)
 
 ![主页](docs/images/home.zh.webp)
 
@@ -75,3 +90,13 @@ npm start
 ## 许可
 
 JustChat 自身代码采用 [Apache License 2.0](LICENSE) 许可，版权所有 © 2026 Hankawa（[NOTICE](NOTICE)）。组件与模型见 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md)。
+
+## 支持
+
+JustChat 免费并且开源。如果它帮你和朋友聊上了天，欢迎支持后续开发：
+
+[![Support JustChat on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/hankawa)
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=Hankawa/JustTalk&type=Date)](https://www.star-history.com/#Hankawa/JustTalk&Date)
