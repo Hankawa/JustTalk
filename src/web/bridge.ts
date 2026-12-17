@@ -22,6 +22,7 @@ interface Config {
   relays?: string[];
   ice?: boolean;
   cloud?: { by: string; voices: boolean };
+  /** the server's public key for web push, when it offers it */ push?: string;
 }
 const base = new URL('./', location.href.split('#')[0]).href;
 let config: Config = {};
@@ -107,6 +108,33 @@ export const web: WebInfo = {
   cloud: () => config.cloud,
   canText: () => engine.canText,
   desktop: /Windows NT/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches,
+  canPush() {
+    if (!config.push || !('serviceWorker' in navigator)) return 'no';
+    // Safari on iPhone and iPad offers pushes only to pages added to the home screen
+    if (!('PushManager' in window)) return /iPhone|iPad/.test(navigator.userAgent) ? 'install' : 'no';
+    return 'yes';
+  },
+  async push(on, sign) {
+    try {
+      const reg = await navigator.serviceWorker.register(base + 'sw.js', { scope: base }),
+        send = (b: object) =>
+          fetch(base + 'api/push', { method: 'POST', body: JSON.stringify(b), signal: AbortSignal.timeout(8000) });
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!on) {
+        if (sub) {
+          await send({ ev: sign(sub.endpoint), off: true }).catch(() => {});
+          await sub.unsubscribe();
+        }
+        return 'ok';
+      }
+      if ((await Notification.requestPermission()) !== 'granted') return 'denied';
+      sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: config.push });
+      return (await send({ ev: sign(sub.endpoint), sub: sub.toJSON() })).ok ? 'ok' : 'failed';
+    } catch {
+      return 'failed';
+    }
+  },
   async ice() {
     if (!config.ice) return [];
     try {

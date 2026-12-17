@@ -39,6 +39,25 @@ fs.writeFileSync(
       () => `    <link rel="stylesheet" href="./${rel(main[1].cssBundle)}" />\n`,
     ),
 );
+// the service worker shows pushes only; it needs two texts of every language, not all of them
+const swTexts = Object.fromEntries(
+  fs
+    .readdirSync('src/renderer/locales')
+    .map(f => [f.replace('.json', ''), JSON.parse(fs.readFileSync(path.join('src/renderer/locales', f), 'utf8'))])
+    .map(([l, j]) => [l, { msg: j['n.msg'], call: j['n.call'] }]),
+);
+await build({
+  entryPoints: ['src/web/sw.ts'],
+  outfile: path.join(out, 'sw.js'),
+  bundle: true,
+  minify: !dev,
+  platform: 'browser',
+  format: 'iife',
+  target: ['chrome111', 'edge111', 'firefox121', 'safari17'],
+  define: { SW_TEXTS: JSON.stringify(swTexts) },
+  logLevel: 'warning',
+  legalComments: 'none',
+});
 fs.copyFileSync('resources/logo.svg', path.join(out, 'logo.svg'));
 fs.copyFileSync('resources/icon.png', path.join(out, 'icon.png'));
 fs.copyFileSync('resources/silero_vad.onnx', path.join(out, 'vad.onnx'));

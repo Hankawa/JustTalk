@@ -658,5 +658,11 @@
   "rc.use": "Ganti identitas dengan kode pemulihan",
   "rc.bad": "Kode pemulihan salah",
   "id.renew.plain": "Ganti identitas tanpa kode pemulihan",
-  "f.recovered": "Seorang teman pindah ke identitas baru dengan kode pemulihannya; sudah diperbarui"
+  "f.recovered": "Seorang teman pindah ke identitas baru dengan kode pemulihannya; sudah diperbarui",
+  "n.msg": "mengirim pesan",
+  "push": "Beri tahu saat halaman tertutup",
+  "push.d": "Pesan dan panggilan baru sampai ke perangkat ini lewat layanan push browser. Isinya dibuka di sini; server kami maupun layanan push tidak bisa membacanya.",
+  "push.install": "Di iPhone dan iPad, pilih dulu Bagikan › Tambah ke Layar Utama di Safari, lalu buka JustChat dari layar utama.",
+  "push.denied": "Browser tidak mengizinkan notifikasi. Izinkan di pengaturan situs, lalu coba lagi.",
+  "push.failed": "Push belum bisa diaktifkan sekarang. Coba lagi nanti."
 }

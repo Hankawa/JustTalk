@@ -198,6 +198,14 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
             set={async v => put({ notify: v && (!jt.web || (await Notification.requestPermission()) === 'granted') })}
           />
         )}
+        {jt.web && jt.web.canPush() !== 'no' && (
+          <Switch
+            label={t('push')}
+            hint={t(jt.web.canPush() === 'install' ? 'push.install' : 'push.d')}
+            on={x.push}
+            set={v => void app.setPush(v)}
+          />
+        )}
         <Switch label={t('sounds')} hint={t('sounds.d')} on={x.sounds} set={v => put({ sounds: v })} />
         <Switch label={t('dnd')} hint={t('dnd.d')} on={s.me.dnd} set={v => app.setProfile({ dnd: v })} />
         {!jt.web && <Switch label={t('tray')} hint={t('tray.d')} on={x.tray} set={v => put({ tray: v })} />}

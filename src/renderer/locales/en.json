@@ -658,5 +658,11 @@
   "rc.use": "Change identity with recovery code",
   "rc.bad": "That recovery code isn't right",
   "id.renew.plain": "Change identity without recovery code",
-  "f.recovered": "A friend moved to a new identity with their recovery code; updated"
+  "f.recovered": "A friend moved to a new identity with their recovery code; updated",
+  "n.msg": "sent you a message",
+  "push": "Notify me while the page is closed",
+  "push.d": "New messages and calls reach this device through the browser's push service. They are opened here; neither our server nor the push service can read them.",
+  "push.install": "On iPhone and iPad, first use Share › Add to Home Screen in Safari, then open JustChat from the home screen.",
+  "push.denied": "The browser does not allow notifications. Allow them in the site settings and try again.",
+  "push.failed": "Push can't be switched on right now. Please try again later."
 }

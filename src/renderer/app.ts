@@ -110,6 +110,8 @@ export interface Settings {
   holdBack: boolean;
   /** the web version may suggest the desktop program */
   appHint: boolean;
+  /** the web version: messages and calls are announced while the page is closed */
+  push: boolean;
   /** volume of translated voices */
   dub: number;
   /** what others show becomes quieter while a translation is spoken */
@@ -394,6 +396,7 @@ const DEF: Settings = {
   lend: 'ask',
   holdBack: false,
   appHint: true,
+  push: false,
   cloud: false,
   dub: 1,
   duck: true,
@@ -670,6 +673,8 @@ export class App {
     this.bindSpeech();
     setInterval(() => this.presence(false), 40e3);
     for (const ms of [900, 5000]) setTimeout(() => this.claim(), ms);
+    if (jt.web && this.state.set.push && Notification.permission === 'granted')
+      setTimeout(() => void this.setPush(true), 8000);
     setInterval(() => this.claim(), 45e3);
     setInterval(() => this.expire(), 15e3);
     setTimeout(() => this.presence(true), 1500);
@@ -1706,6 +1711,17 @@ export class App {
   async renew() {
     this.hangup();
     await jt.cardRenew(bytesToHex(generateSecretKey()));
+  }
+  /** Pushes to this browser while the page is closed, or no longer. */
+  async setPush(on: boolean) {
+    const sign = (endpoint: string) =>
+        finalizeEvent({ kind: 25056, created_at: Math.floor(Date.now() / 1000), tags: [], content: endpoint }, this.sk),
+      r = (await jt.web?.push(on, sign)) ?? 'failed';
+    if (r === 'ok') this.setSetting({ push: on });
+    else {
+      this.setSetting({ push: false });
+      if (on) this.toast(r === 'denied' ? 'push.denied' : 'push.failed', 'bad');
+    }
   }
   /** A recovery code is made here and shown once; only its public half is kept and told to friends, once it is saved. */
   newRecovery() {

@@ -27,6 +27,10 @@ export interface WebInfo {
   ice(): Promise<RTCIceServer[]>;
   /** messages can be translated by the paid service */ canText(): boolean;
   /** a Windows computer without a touch screen: the desktop program would run here */ desktop: boolean;
+  /** pushes while the page is closed: 'no' where the browser or the server cannot, 'install' on an iPhone that has to add the page to its home screen first */
+  canPush(): 'yes' | 'no' | 'install';
+  /** subscribe this browser, or no longer; `sign` proves the identity to our server */
+  push(on: boolean, sign: (endpoint: string) => object): Promise<'ok' | 'denied' | 'failed'>;
 }
 export interface Source {
   id: string;

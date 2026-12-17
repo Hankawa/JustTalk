@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { makeT, TEXTS, UI_LANGS } from '../../src/renderer/i18n.ts';
 const ui = 'src/renderer/ui/',
-  src = [...fs.readdirSync(ui).map(f => ui + f), 'src/renderer/ui.tsx', 'src/renderer/app.ts', 'src/web/main.tsx']
+  src = [...fs.readdirSync(ui).map(f => ui + f), 'src/renderer/ui.tsx', 'src/renderer/app.ts', 'src/web/main.tsx', 'src/web/sw.ts']
     .map(f => fs.readFileSync(f, 'utf8'))
     .join('\n');
 const slots = (s: string) =>
