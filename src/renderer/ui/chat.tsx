@@ -342,7 +342,8 @@ export function GroupHead({
     m = useMenu(),
     pick = useMenu(),
     [dlg, setDlg] = useState<GroupDlg>(),
-    c = app.channel(g, ch)!;
+    // before the group's channels have arrived, the voice room I am in stands for its channel
+    c = app.channel(g, ch) ?? { id: ch, kind: 'voice' as const, name: app.state.call?.name ?? '', about: '' };
   return (
     <>
       <header className="top">
@@ -412,6 +413,9 @@ export function GroupView({ g, ch = '', ask }: { g: Group; ch?: string; ask: Ask
     list = app.messagesOf(g.secret, c.id),
     about = c.about || (c.id === '' ? place.about : ''),
     held = place.hush.includes(s.me.pk);
+  // somebody who came by a link is in the voice room before the group's channels have reached them: the call, not an empty chat
+  if (ch && s.call && !app.channel(g, ch) && app.inRoom(g.secret, ch))
+    return <CallView key={s.call.secret} c={s.call} ask={ask} group={{ g, ch }} />;
   if (inside && s.call) return <CallView key={s.call.secret} c={s.call} ask={ask} group={{ g, ch: c.id }} />;
   return (
     <div className="split">
