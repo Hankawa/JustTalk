@@ -648,5 +648,15 @@
   "dev.web": "Web",
   "dev.new": "Your identity was just used on another device",
   "dev.new.d": "If it wasn't you, your identity card may have leaked: change your identity with the recovery code.",
-  "dev.moved": "The call moved to another device"
+  "dev.moved": "The call moved to another device",
+  "rc.t": "Recovery code",
+  "rc.d": "If your identity card leaks, the recovery code moves you to a new identity: friends follow on their own and no longer accept the old one. Somebody with only the card cannot do that.",
+  "rc.make": "Create recovery code",
+  "rc.done": "Your recovery code is set. If your identity card leaks, use it below to change your identity.",
+  "rc.show": "Keep this somewhere other than the identity card, for example in a password manager or on paper. It is shown only now; JustChat does not keep it.",
+  "rc.saved": "I've saved it",
+  "rc.use": "Change identity with recovery code",
+  "rc.bad": "That recovery code isn't right",
+  "id.renew.plain": "Change identity without recovery code",
+  "f.recovered": "A friend moved to a new identity with their recovery code; updated"
 }

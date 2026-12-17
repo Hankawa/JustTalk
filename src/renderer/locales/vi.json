@@ -648,5 +648,15 @@
   "dev.web": "Bản web",
   "dev.new": "Danh tính của bạn vừa được dùng trên thiết bị khác",
   "dev.new.d": "Nếu không phải bạn, thẻ danh tính có thể đã bị lộ: hãy đổi danh tính bằng mã khôi phục.",
-  "dev.moved": "Cuộc gọi đã chuyển sang thiết bị khác"
+  "dev.moved": "Cuộc gọi đã chuyển sang thiết bị khác",
+  "rc.t": "Mã khôi phục",
+  "rc.d": "Nếu thẻ danh tính bị lộ, mã khôi phục chuyển bạn sang danh tính mới: bạn bè tự chuyển theo và không nhận danh tính cũ nữa. Người chỉ có thẻ không làm được điều này.",
+  "rc.make": "Tạo mã khôi phục",
+  "rc.done": "Đã đặt mã khôi phục. Nếu thẻ danh tính bị lộ, dùng nó bên dưới để đổi danh tính.",
+  "rc.show": "Hãy lưu ở nơi khác với thẻ danh tính, ví dụ trình quản lý mật khẩu hoặc giấy. Mã chỉ hiện lần này; JustChat không lưu lại.",
+  "rc.saved": "Tôi đã lưu",
+  "rc.use": "Đổi danh tính bằng mã khôi phục",
+  "rc.bad": "Mã khôi phục không đúng",
+  "id.renew.plain": "Đổi danh tính không cần mã khôi phục",
+  "f.recovered": "Một người bạn đã chuyển sang danh tính mới bằng mã khôi phục; đã cập nhật"
 }

@@ -648,5 +648,15 @@
   "dev.web": "Versi web",
   "dev.new": "Identitas Anda baru saja dipakai di perangkat lain",
   "dev.new.d": "Jika itu bukan Anda, kartu identitas mungkin bocor: ganti identitas dengan kode pemulihan.",
-  "dev.moved": "Panggilan pindah ke perangkat lain"
+  "dev.moved": "Panggilan pindah ke perangkat lain",
+  "rc.t": "Kode pemulihan",
+  "rc.d": "Jika kartu identitas bocor, kode pemulihan memindahkan Anda ke identitas baru: teman ikut pindah sendiri dan tidak lagi menerima yang lama. Orang yang hanya memegang kartu tidak bisa melakukannya.",
+  "rc.make": "Buat kode pemulihan",
+  "rc.done": "Kode pemulihan sudah diatur. Jika kartu identitas bocor, pakai di bawah untuk mengganti identitas.",
+  "rc.show": "Simpan di tempat lain selain kartu identitas, misalnya pengelola kata sandi atau kertas. Kode ini hanya ditampilkan sekarang; JustChat tidak menyimpannya.",
+  "rc.saved": "Sudah saya simpan",
+  "rc.use": "Ganti identitas dengan kode pemulihan",
+  "rc.bad": "Kode pemulihan salah",
+  "id.renew.plain": "Ganti identitas tanpa kode pemulihan",
+  "f.recovered": "Seorang teman pindah ke identitas baru dengan kode pemulihannya; sudah diperbarui"
 }

@@ -3011,3 +3011,16 @@ dialog .idcard {
 .devs small {
   color: var(--dim);
 }
+
+/* a recovery code, to be written down */
+.mycode code.big {
+  font-size: 16px;
+  color: var(--ink);
+  letter-spacing: 0.04em;
+  word-break: break-all;
+}
+input.code {
+  font-family: ui-monospace, Consolas, monospace;
+  min-width: 0;
+  flex: 1;
+}

@@ -161,7 +161,8 @@ const ago = (at: number, ui: string) => {
 export function Identity() {
   const s = useApp(),
     t = useT(),
-    [dlg, setDlg] = useState<'save' | 'renew'>(),
+    [dlg, setDlg] = useState<'save' | 'renew' | 'rc'>(),
+    [code, setCode] = useState(''),
     name = useRef<HTMLCanvasElement>(null);
   return (
     <>
@@ -214,13 +215,77 @@ export function Identity() {
         </button>
         <CopyBtn text={s.me.code} label={t('f.mycode')} />
       </div>
+      <h3>{t('rc.t')}</h3>
+      <p className="sub">{t(s.me.rk ? 'rc.done' : 'rc.d')}</p>
+      {!s.me.rk && (
+        <div className="acts">
+          <button className="btn soft" onClick={() => setDlg('rc')}>
+            {t('rc.make')}
+          </button>
+        </div>
+      )}
       <h3>{t('id.renew')}</h3>
       <p className="sub">{t('id.renew.d')}</p>
+      {s.me.rk && (
+        <form
+          className="acts"
+          onSubmit={async e => {
+            e.preventDefault();
+            if (!(await app.recover(code))) app.toast('rc.bad', 'bad');
+          }}
+        >
+          <input
+            className="code"
+            value={code}
+            placeholder="jtr-…"
+            aria-label={t('rc.use')}
+            onChange={e => setCode(e.target.value)}
+          />
+          <button className="btn main" disabled={code.replace(/[^a-z2-7]/gi, '').length < 32}>
+            {t('rc.use')}
+          </button>
+        </form>
+      )}
       <div className="acts">
-        <Sure label={t('id.renew')} sure={t('id.renew.sure')} act={() => void app.renew()} />
+        <Sure
+          label={t(s.me.rk ? 'id.renew.plain' : 'id.renew')}
+          sure={t('id.renew.sure')}
+          act={() => void app.renew()}
+        />
       </div>
       {dlg === 'save' && <SaveCard close={() => setDlg(undefined)} />}
+      {dlg === 'rc' && <MakeRecovery close={() => setDlg(undefined)} />}
     </>
+  );
+}
+/** The recovery code is shown once. Nothing of it is kept here but its public half, and only after it was saved. */
+function MakeRecovery({ close }: { close: () => void }) {
+  const t = useT(),
+    [r] = useState(() => app.newRecovery()),
+    [saved, setSaved] = useState(false);
+  return (
+    <Dialog title={t('rc.t')} onClose={close}>
+      <div className="stack">
+        <p>{t('rc.show')}</p>
+        <div className="mycode">
+          <code className="big">{r.code}</code>
+          <CopyBtn text={r.code} label={t('copy')} />
+        </div>
+        <Switch label={t('rc.saved')} on={saved} set={setSaved} />
+        <div className="acts">
+          <button
+            className="btn main"
+            disabled={!saved}
+            onClick={() => {
+              app.keepRecovery(r.pk);
+              close();
+            }}
+          >
+            {t('done')}
+          </button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 function SaveCard({ close }: { close: () => void }) {

@@ -15,6 +15,8 @@ import {
   getPublicKey,
   hexToBytes,
   isPk,
+  newRecovery,
+  recoverySk,
   parseFriendCode,
   parseInvite,
   roomInvite,
@@ -146,6 +148,7 @@ export interface Friend extends Look {
   hears: Lang[];
   state: 'friend' | 'in' | 'out';
   /** when this device or another of mine added them; a removal that is newer wins */ added?: number;
+  /** the public half of their recovery code, as first seen: only it can move them to a new key without asking */ rk?: string;
   /** this is somebody I know, with a new identity */ was?: string;
   seen?: number;
   room?: boolean;
@@ -259,6 +262,7 @@ export interface State {
     bio: string;
     learning: Lang[];
     dnd: boolean;
+    /** the public half of my recovery code, when I made one */ rk?: string;
   } & Look;
   view: View;
   /** groups whose key I replaced after removing somebody: members who were away still have to hear of it */
@@ -415,6 +419,8 @@ const apart = (s: Member, l: Member) => !!s.hears[0] && !!l.hears[0] && !l.hears
 const pic = (x: unknown) => (isPicture(x) ? x : undefined);
 const GROUP_BEAT = 60e3;
 const MOVED = 25052;
+/** signed with the recovery key: the identity `content` is now the one in tag `p` */
+const RECOVERED = 25054;
 const STUN = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478', 'stun:stun.miwifi.com:3478'];
 const hueOf = (pk: string) => parseInt(pk.slice(0, 6), 16) % 360;
 const uiFrom = (l: string): UiLang => UI_LANGS.find(([c]) => l.toLowerCase().startsWith(c))?.[0] ?? 'en';
@@ -543,7 +549,12 @@ export class App {
         ? { id: db.here.id, since: +db.here.since || 0 }
         : { id: token(10), since: Date.now() };
     if (!db.here) void jt.save('here', this.here);
-    if (typeof db.formerly === 'string') this.former = App.moved(hexToBytes(db.formerly), pk);
+    if (typeof db.formerly === 'string')
+      this.former = {
+        ...App.moved(hexToBytes(db.formerly), pk),
+        ...(typeof db.recovered === 'string' ? { rv: db.recovered } : {}),
+      };
+    this.revoked = new Set((Array.isArray(db.revoked) ? db.revoked : []).filter(isPk));
     const set: Settings = {
       ...DEF,
       ui: uiFrom(info.locale),
@@ -574,6 +585,7 @@ export class App {
         bio: str(db.bio, 160),
         learning: langs(db.learning),
         dnd: !!db.dnd,
+        ...(isPk(db.rk) ? { rk: db.rk } : {}),
       },
       gmsgs: db.gmsgs ?? {},
       moved: (db.moved ?? []).filter((m: any) => m?.until > Date.now()),
@@ -1032,6 +1044,7 @@ export class App {
   private meCard() {
     const m = this.state.me;
     return {
+      ...(this.state.me.rk ? { rk: this.state.me.rk } : {}),
       name: m.name,
       hue: m.hue,
       hears: m.hears,
@@ -1689,14 +1702,58 @@ export class App {
     this.hangup();
     await jt.cardRenew(bytesToHex(generateSecretKey()));
   }
+  /** A recovery code is made here and shown once; only its public half is kept and told to friends, once it is saved. */
+  newRecovery() {
+    return newRecovery();
+  }
+  keepRecovery(pk: string) {
+    if (!isPk(pk)) return;
+    this.up({ me: { ...this.state.me, rk: pk } });
+    void jt.save('rk', pk);
+    this.presence(false);
+    this.syncSoon();
+  }
+  /** The identity card leaked: a new key, which friends who know my recovery code accept without asking, and which retires the old one. */
+  async recover(code: string): Promise<boolean> {
+    const rsk = recoverySk(code);
+    if (!rsk || !this.state.me.rk || getPublicKey(rsk) !== this.state.me.rk) return false;
+    const sk = generateSecretKey(),
+      proof = finalizeEvent(
+        {
+          kind: RECOVERED,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [['p', getPublicKey(sk)]],
+          content: this.state.me.pk,
+        },
+        rsk,
+      );
+    this.hangup();
+    await jt.save('recovered', JSON.stringify(proof));
+    await jt.save('rk', null); // used: the new identity makes its own
+    await jt.cardRenew(bytesToHex(sk));
+    return true;
+  }
+  /** Keys that their owners retired with a recovery code: nothing from them counts any more. */
+  private revoked = new Set<string>();
   /** Says in every request to old friends who I was. */
-  private former?: { was: string; proof: string };
+  private former?: { was: string; proof: string; rv?: string };
   private static moved(sk: Uint8Array, to: string) {
     const e = finalizeEvent(
       { kind: MOVED, created_at: Math.floor(Date.now() / 1000), tags: [['p', to]], content: 'moved' },
       sk,
     );
     return { was: e.pubkey, proof: JSON.stringify(e) };
+  }
+  /** A move to a new key signed with the recovery code this friend showed me before: it is them, without asking. */
+  private recovered(from: string, was: string, d: any) {
+    const rk = this.friend(was)?.rk;
+    if (!rk) return false;
+    try {
+      const e = JSON.parse(str(d.rv, 2000));
+      return e.kind === RECOVERED && e.pubkey === rk && e.content === was && e.tags[0]?.[1] === from && verifyEvent(e);
+    } catch {
+      return false;
+    }
   }
   private cameFrom(from: string, d: any): string | undefined {
     try {
@@ -1712,6 +1769,7 @@ export class App {
     if (!d || typeof d !== 'object') return;
     // out of a mailbox: only what is meant to wait counts, never a call, a presence or a request that has passed
     if (late && !LATE.has(d.t)) return;
+    if (this.revoked.has(from)) return;
     if (from === this.state.me.pk) return this.onSelf(d);
     if (room) this.onGroup(from, d, room);
     if (this.mesh?.handle(from, d, room) || this.lend?.handle(from, d, room)) return;
@@ -1722,6 +1780,8 @@ export class App {
       card = readCard(from, d),
       isFriend = f?.state === 'friend';
     if (isFriend || f?.state === 'out') this.pictures.want(from, card.av);
+    // their recovery code: the first one I see is the one that counts
+    if (f && !f.rk && isPk(d.rk) && (isFriend || f.state === 'out')) this.patchFriend(from, { rk: d.rk }, true);
     if (d.ai !== undefined) this.ableFrom(from, d);
     switch (d.t) {
       case 'freq':
@@ -1733,6 +1793,14 @@ export class App {
           this.signal.send(from, { t: 'fok', ...this.meCard() });
         } else if (!f && !this.blocked(from) && this.state.friends.filter(x => x.state === 'in').length < 30) {
           const was = this.cameFrom(from, d);
+          if (was && this.friend(was)?.state === 'friend' && this.recovered(from, was, d)) {
+            this.saveFriends([...this.state.friends, { pk: from, ...card, state: 'in', added: Date.now(), was }]);
+            this.revoked.add(was);
+            void jt.save('revoked', [...this.revoked]);
+            this.accept(from);
+            this.toast('f.recovered');
+            break;
+          }
           this.saveFriends([
             ...this.state.friends,
             {

@@ -23,6 +23,45 @@ export const seal = (key: Uint8Array, data: unknown) => nip44.encrypt(JSON.strin
 export const open = (key: Uint8Array, s: string) => JSON.parse(nip44.decrypt(s, key));
 export const pairKey = (sk: Uint8Array, pk: string) => nip44.getConversationKey(sk, pk);
 export const isPk = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+// ---- the recovery code: 160 random bits, written as 32 letters and digits in eight groups ----------------------------------------
+const R32 = 'abcdefghijklmnopqrstuvwxyz234567';
+/** The key behind a recovery code. Its public half is all that friends ever see. */
+const recoveryKey = (b: Uint8Array) => sha256(new Uint8Array([...utf8ToBytes('jt-recovery:'), ...b]));
+export function newRecovery(): { code: string; pk: string } {
+  const b = randomBytes(20);
+  let bits = 0,
+    v = 0,
+    s = '';
+  for (const x of b) {
+    v = (v << 8) | x;
+    bits += 8;
+    while (bits >= 5) {
+      s += R32[(v >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  return { code: 'jtr-' + s.match(/.{4}/g)!.join('-'), pk: getPublicKey(recoveryKey(b)) };
+}
+/** The secret key of a code as somebody typed it (spaces, dashes and case do not matter), or undefined. */
+export function recoverySk(code: string): Uint8Array | undefined {
+  const s = code
+    .toLowerCase()
+    .replace(/^jtr/, '')
+    .replace(/[^a-z2-7]/g, '');
+  if (s.length !== 32) return undefined;
+  const out: number[] = [];
+  let bits = 0,
+    v = 0;
+  for (const c of s) {
+    v = ((v << 5) | R32.indexOf(c)) & 0xffff;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((v >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return recoveryKey(new Uint8Array(out));
+}
 // Friend code: the public key in a copy-friendly alphabet plus a checksum, e.g. "jt1-…".
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
 export function friendCode(pk: string): string {

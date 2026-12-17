@@ -230,6 +230,8 @@ const PERSONAL = [
   'friends',
   'groups',
   'moved',
+  'rk',
+  'revoked',
 ] as const;
 const TALKS = ['dms', 'gmsgs'] as const;
 const LOCAL_SETTINGS = ['mic', 'spk', 'device', 'micGain', 'volume'];
