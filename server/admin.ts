@@ -1,11 +1,16 @@
-// For the operator only: what the paid service costs, and the switch to turn it off. Exists only when ADMIN_TOKEN is set.
+// For the operator only: how the service is used and how the machine is (usage.ts), and, when there is one, what the paid service costs and
+// the switch to turn it off. Exists only when ADMIN_TOKEN is set.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type http from 'node:http';
 import type { Gateway } from './cloud/gateway.ts';
 import { limiter, log } from './util.ts';
 
+const need = (g?: Gateway) => {
+  if (!g) throw new Error('no paid service');
+  return g;
+};
 const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>JustChat service</title>
-<style>:root{color-scheme:light dark;font:15px/1.5 system-ui}body{max-width:960px;margin:auto;padding:20px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid #8883}section{margin:26px 0}input{font:inherit;padding:5px 8px;width:9em}button{font:inherit;padding:5px 12px}.big{font-size:26px;font-weight:650}.row{display:flex;gap:26px;flex-wrap:wrap;align-items:end}.scroll{overflow-x:auto}small{opacity:.7}</style>
+<style>:root{color-scheme:light dark;font:15px/1.5 system-ui}body{max-width:1200px;margin:auto;padding:20px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid #8883}section{margin:26px 0}input{font:inherit;padding:5px 8px;width:9em}button{font:inherit;padding:5px 12px}.big{font-size:26px;font-weight:650}.row{display:flex;gap:26px;flex-wrap:wrap;align-items:end}.scroll{overflow-x:auto}small{opacity:.7}</style>
 <body><h1>JustChat service</h1><div id="app"><form id="in"><label>Token <input type="password" id="token" autocomplete="current-password"></label> <button>Open</button> <span id="err"></span></form></div><script type="module" src="./admin.js"></script></html>`;
 const SCRIPT = `const $=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e},at=document.getElementById('app');
 let token=sessionStorage.adminToken??'';
@@ -13,38 +18,53 @@ const call=async(path,body)=>{const r=await fetch('./admin/'+path,{method:'POST'
 const usd=n=>'$'+n.toFixed(n<1?4:2);
 const table=(head,rows)=>$('div',{className:'scroll'},$('table',{},$('tr',{},...head.map(h=>$('th',{textContent:h}))),...rows.map(r=>$('tr',{},...r.map(c=>c instanceof Node?$('td',{},c):$('td',{textContent:c}))))));
 const act=(label,f)=>{const b=$('button',{textContent:label});b.onclick=async()=>{b.disabled=true;try{await f()}catch(e){alert(e.message)}await show()};return b};
-async function show(){const s=await call('stats');
-const lim=k=>{const i=$('input',{type:'number',min:0,step:'0.01',value:s.limits[k]});i.onchange=()=>call('limit',{k,v:+i.value}).then(show);return i};
+async function show(){const s=await call('stats');const u=s.usage,c=s.cloud;
+const num=n=>n==null?'–':n.toLocaleString(),mb=n=>n==null?'–':(n/1048576).toFixed(0)+' MB',gb=n=>n==null?'–':(n/1073741824).toFixed(1)+' GB',dur=n=>{const d=Math.floor(n/86400),h=Math.floor(n%86400/3600);return d?d+' d '+h+' h':h+' h '+Math.floor(n%3600/60)+' min'};
+const big=(v,l)=>$('div',{},$('div',{className:'big',textContent:v}),l);
+const parts=[];
+if(u){const p=u.people,v=u.server,d=u.days.slice().reverse();
+parts.push(
+$('section',{},$('h2',{textContent:'People'}),$('div',{className:'row'},big(num(p.today),'today'),big(num(p.week),'last 7 days'),big(num(p.month),'last 30 days'),big(num(p.back),'came back this week'),big(num(p.ever),'ever'),big(num(p.desktop),'desktop, 30 days'),big(num(p.web),'web only, 30 days')),
+ $('p',{},$('small',{textContent:'An identity is counted by a keyed hash, with its first and last day. Desktop programs are where translation comes from; who translates for whom happens between devices and is not visible to the server.'}))),
+$('section',{},$('h2',{textContent:'Days'}),table(['day','active','web','desktop','new','places','letters kept','letters taken','pushes','visits','downloads','update checks','relay access','peak connections'],d.map(x=>[x.d,num(x.active),num(x['active.web']),num(x['active.desktop']),num(x.new),num(x.places),num(x['mail.kept']),num(x['mail.taken']),num(x['push.sent'])+(x['push.failed']?' ('+x['push.failed']+' failed)':''),num(x.visits),num(x.download),num(x['update.check']),num(x.ice),num(x.peak)]))),
+$('section',{},$('h2',{textContent:'Server'}),$('div',{className:'row'},big(num(v.connections),'connected now'),big(dur(v.up),'running for'),big(mb(v.rss),'memory of the service'),big(v.load.map(x=>x.toFixed(2)).join(' '),'load 1/5/15 min'),big(gb(v.mem.free)+' / '+gb(v.mem.total),'memory free'),big(v.disk?gb(v.disk.free)+' / '+gb(v.disk.total):'–','disk free'),big(v.cert==null||v.cert<0?'?':v.cert+' d','certificate valid'),big(v.backup??'none','last backup'),big(num(v.mail),'letters waiting'),big(num(v.push),'browsers with push'))))}
+else parts.push($('p',{textContent:'Counting is off (USAGE=off or no DATA_DIR).'}));
+if(c){const lim=k=>{const i=$('input',{type:'number',min:0,step:'0.01',value:c.limits[k]});i.onchange=()=>call('limit',{k,v:+i.value}).then(show);return i};
 const label=$('input',{placeholder:'for whom'}),amount=$('input',{type:'number',value:1,min:0,step:'0.1'}),uses=$('input',{type:'number',value:1,min:1});
-at.replaceChildren(
-$('section',{className:'row'},$('div',{},$('div',{className:'big',textContent:usd(s.today)}),'today'),$('div',{},$('div',{className:'big',textContent:usd(s.month)}),'this month'),$('div',{},$('div',{className:'big',textContent:s.open}),'connected'),$('div',{},$('div',{className:'big',textContent:s.errors}),'provider errors'),act(s.on?'Turn the service off':'Turn the service on',()=>call('on',{on:!s.on}))),
-$('section',{},$('h2',{textContent:'Limits in dollars'}),$('div',{className:'row'},$('label',{},'per day ',lim('day')),$('label',{},'per month ',lim('month')),$('label',{},'per person and day ',lim('personDay')))),
-$('section',{},$('h2',{textContent:'What it was spent on'}),table(['stage','model','dollars','seconds or tokens','calls'],s.models.map(m=>[m.stage,m.model,usd(m.usd),Math.round(m.units),m.calls]))),
-$('section',{},$('h2',{textContent:'Days'}),table(['day','dollars','calls'],s.days.map(d=>[d.day,usd(d.usd),d.calls]).reverse())),
-$('section',{},$('h2',{textContent:'Invitation codes'}),$('div',{className:'row'},label,$('label',{},'dollars each ',amount),$('label',{},'people ',uses),act('Create',()=>call('code',{label:label.value,usd:+amount.value,uses:+uses.value}))),table(['code','for','dollars','left','until'],s.codes.map(c=>[c.code,c.label,usd(c.usd),c.left,new Date(c.until).toLocaleDateString()]))),
-$('section',{},$('h2',{textContent:'People'}),table(['','key','spent','of',''],s.people.map(p=>[p.label,p.pk.slice(0,12)+'…',usd(p.spent),usd(p.usd),act(p.blocked?'Allow':'Block',()=>call('block',{pk:p.pk,yes:!p.blocked}))]))))}
+parts.push($('h2',{textContent:'Paid service'}),
+$('section',{className:'row'},big(usd(c.today),'today'),big(usd(c.month),'this month'),big(c.open,'connected'),big(c.errors,'provider errors'),act(c.on?'Turn the service off':'Turn the service on',()=>call('on',{on:!c.on}))),
+$('section',{},$('h3',{textContent:'Limits in dollars'}),$('div',{className:'row'},$('label',{},'per day ',lim('day')),$('label',{},'per month ',lim('month')),$('label',{},'per person and day ',lim('personDay')))),
+$('section',{},$('h3',{textContent:'What it was spent on'}),table(['stage','model','dollars','seconds or tokens','calls'],c.models.map(m=>[m.stage,m.model,usd(m.usd),Math.round(m.units),m.calls]))),
+$('section',{},$('h3',{textContent:'Days'}),table(['day','dollars','calls'],c.days.map(d=>[d.day,usd(d.usd),d.calls]).reverse())),
+$('section',{},$('h3',{textContent:'Invitation codes'}),$('div',{className:'row'},label,$('label',{},'dollars each ',amount),$('label',{},'people ',uses),act('Create',()=>call('code',{label:label.value,usd:+amount.value,uses:+uses.value}))),table(['code','for','dollars','left','until'],c.codes.map(x=>[x.code,x.label,usd(x.usd),x.left,new Date(x.until).toLocaleDateString()]))),
+$('section',{},$('h3',{textContent:'People'}),table(['','key','spent','of',''],c.people.map(p=>[p.label,p.pk.slice(0,12)+'…',usd(p.spent),usd(p.usd),act(p.blocked?'Allow':'Block',()=>call('block',{pk:p.pk,yes:!p.blocked}))]))))}
+at.replaceChildren(...parts)}
 document.getElementById('in').onsubmit=async e=>{e.preventDefault();token=document.getElementById('token').value;try{await show();sessionStorage.adminToken=token}catch(x){document.getElementById('err').textContent=x.message}};
 if(token)show().catch(()=>{sessionStorage.removeItem('adminToken')});`;
 
-export function admin(token: string, g: Gateway) {
+export function admin(token: string, o: { gateway?: Gateway; usage: () => unknown }) {
+  const g = o.gateway;
   const hash = (s: string) => createHash('sha256').update(s).digest(),
     want = hash(token),
     tries = limiter(10, 600e3),
     failed = new Set<string>();
   const api: Record<string, (b: any) => unknown> = {
-    stats: () => ({ ...g.purse.report(), open: g.open, errors: g.stats.errors }),
-    on: b => g.purse.set('on', b.on ? '1' : '0'),
+    stats: () => ({
+      usage: o.usage(),
+      ...(g ? { cloud: { ...g.purse.report(), open: g.open, errors: g.stats.errors } } : {}),
+    }),
+    on: b => need(g).purse.set('on', b.on ? '1' : '0'),
     limit: b => {
       if (!['day', 'month', 'personDay'].includes(b.k) || !(Number(b.v) >= 0)) throw new Error('limit');
-      g.purse.set('limit.' + b.k, String(Number(b.v)));
+      need(g).purse.set('limit.' + b.k, String(Number(b.v)));
     },
     code: b => {
       const usd = Number(b.usd),
         uses = Math.floor(Number(b.uses));
       if (!(usd > 0 && usd <= 100) || !(uses >= 1 && uses <= 500)) throw new Error('code');
-      return { code: g.purse.makeCode(String(b.label ?? '').slice(0, 60), usd, uses) };
+      return { code: need(g).purse.makeCode(String(b.label ?? '').slice(0, 60), usd, uses) };
     },
-    block: b => g.purse.block(String(b.pk), !!b.yes),
+    block: b => need(g).purse.block(String(b.pk), !!b.yes),
   };
   return async (q: http.IncomingMessage, r: http.ServerResponse, p: string, address: string): Promise<boolean> => {
     const head = {

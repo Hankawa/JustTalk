@@ -9,14 +9,25 @@ export const KIND = 25050;
 /** The relay without a web server of its own: hand it connections with `wss.handleUpgrade`. */
 /** `mailbox`: a file (or ':memory:') to keep mail in; without it mail is refused like everything else that is not signalling. */
 /** `onMail(pk, event, urgent)`: a kept letter that asks for a push (tag `push`: `msg` or `call`). */
-export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, mailPerHour = 300, onMail } = {}) {
+/** `watch`: counts for the operator (server/usage.ts): seen(pk, 'web' | 'desktop'), place(tag), count(key, n), connections(n). */
+export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, mailPerHour = 300, onMail, watch } = {}) {
   const clients = new Map(),
     box = mailbox ? createMailbox(mailbox) : undefined;
   const stats = { forwarded: 0, rejected: 0 };
   const wss = new WebSocketServer({ noServer: true, maxPayload: 96 * 1024 });
-  wss.on('connection', ws => {
+  wss.on('connection', (ws, req) => {
     if (clients.size >= maxConnections) return ws.close(1013);
-    const c = { subs: new Map(), n: 0, t: Date.now(), alive: true, mail: 0, mt: Date.now() };
+    const c = {
+      subs: new Map(),
+      n: 0,
+      t: Date.now(),
+      alive: true,
+      mail: 0,
+      mt: Date.now(),
+      // a page in a browser sends its address; the desktop program does not
+      kind: /^https?:/.test(req?.headers?.origin ?? '') ? 'web' : 'desktop',
+    };
+    watch?.connections(clients.size + 1);
     clients.set(ws, c);
     ws.on('pong', () => {
       c.alive = true;
@@ -52,11 +63,17 @@ export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, m
           .filter(([, v]) => Array.isArray(v))
           .flatMap(([k, v]) => v.slice(0, 200).map(x => `${k}:${x}`));
         c.subs.set(m[1], new Set(tags));
+        // everybody listens for letters to themselves: one key per program
+        const me = m.slice(2).find(f => Array.isArray(f?.['#p']) && f['#p'].length === 1)?.['#p'][0];
+        if (watch && typeof me === 'string' && /^[0-9a-f]{64}$/.test(me)) watch.seen(me, c.kind);
         // stored mail first, then the end of what is stored, as Nostr clients expect
         if (box)
           for (const f of m.slice(2))
             if (Array.isArray(f?.kinds) && f.kinds.includes(MAIL) && Array.isArray(f['#p']))
-              for (const e of box.take(f['#p'], f.since, f.limit)) ws.send(JSON.stringify(['EVENT', m[1], e]));
+              for (const e of box.take(f['#p'], f.since, f.limit)) {
+                ws.send(JSON.stringify(['EVENT', m[1], e]));
+                watch?.count('mail.taken');
+              }
         ws.send(JSON.stringify(['EOSE', m[1]]));
       } else if (m[0] === 'CLOSE') c.subs.delete(m[1]);
       else if (m[0] === 'EVENT') {
@@ -81,6 +98,7 @@ export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, m
           const why = box.keep(e);
           if (why) return no(why);
           ws.send(JSON.stringify(['OK', e.id, true, '']));
+          watch?.count('mail.kept');
           const push = e.tags.find(t => t[0] === 'push')?.[1];
           if (onMail && (push === 'msg' || push === 'call'))
             onMail(e.tags.find(t => t[0] === 'p')[1], e, push === 'call');
@@ -92,6 +110,11 @@ export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, m
         if (!verifyEvent(e)) return no('invalid: bad signature');
         ws.send(JSON.stringify(['OK', e.id, true, '']));
         const keys = e.tags.filter(t => t[0] === 'p' || t[0] === 'r').map(t => `${t[0]}:${t[1]}`);
+        if (watch) {
+          watch.count('events');
+          const r = e.tags.find(t => t[0] === 'r')?.[1];
+          if (r) watch.place(r);
+        }
         for (const [o, s] of clients)
           if (o.readyState === 1 && o.bufferedAmount < 4e6)
             for (const [id, set] of s.subs)

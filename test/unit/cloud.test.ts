@@ -328,7 +328,9 @@ test('the operator page needs the token', async () => {
   assert.equal((await post('stats', 'wrong')).status, 401);
   assert.equal((await fetch(s.url + '/admin/stats')).status, 404);
   const ok = 'x'.repeat(24);
-  assert.equal((await (await post('stats', ok)).json()).today, 0);
+  const st = await (await post('stats', ok)).json();
+  assert.equal(st.cloud.today, 0);
+  assert.equal(st.usage, undefined, 'no data folder: nothing is counted');
   const { code } = await (await post('code', ok, { label: 'A', usd: 1, uses: 2 })).json();
   assert.equal(s.purse.redeem(PK, code), true);
   assert.equal((await post('limit', ok, { k: 'day', v: 0.5 })).status, 200);

@@ -14,6 +14,7 @@ import { cloud } from './cloud/setup.ts';
 import { Files } from './files.ts';
 import { Downloads } from './downloads.ts';
 import { Push } from './push.ts';
+import { Usage } from './usage.ts';
 import { limiter, log } from './util.ts';
 
 export interface Options {
@@ -28,20 +29,41 @@ export interface Options {
   /** the desktop program for download and as the update feed, see downloads.ts */ downloads?: string;
   /** where mail for people who are offline is kept (relay/mailbox.mjs); none: the relay keeps nothing */ mailbox?: string;
   /** web push (push.ts): its keys and subscriptions live here */ pushDir?: string;
+  /** counts for the operator (usage.ts); none: nothing is counted */ usageDir?: string;
 }
 export async function start(o: Options) {
   const files = new Files(o.root),
-    downloads = o.downloads ? new Downloads(o.downloads) : undefined,
+    usage = o.usageDir ? new Usage(o.usageDir) : undefined,
+    count = (k: string) => usage?.count(k),
+    downloads = o.downloads ? new Downloads(o.downloads, count) : undefined,
     push = o.pushDir ? new Push(o.pushDir) : undefined,
     relay = createRelay({
       maxConnections: 3000,
       mailbox: o.mailbox,
       onMail: push ? (pk: string, e: unknown, urgent: boolean) => push.letter(pk, e, urgent) : undefined,
+      watch: usage && {
+        seen: (pk: string, kind: 'web' | 'desktop') => usage.seen(pk, kind),
+        place: (tag: string) => usage.place(tag),
+        count: (k: string, n?: number) => usage.count(k, n),
+        connections: (n: number) => usage.connections(n),
+      },
     }),
     ask = limiter(30, 60e3),
     visits = limiter(60, 60e3),
-    manage = o.adminToken && o.cloud ? admin(o.adminToken, o.cloud) : undefined,
+    manage = o.adminToken
+      ? admin(o.adminToken, {
+          gateway: o.cloud,
+          usage: () =>
+            usage?.report({
+              connections: relay.clients.size,
+              mail: relay.box?.size ?? 0,
+              push: push?.subscriptions ?? 0,
+              dataDir: o.usageDir ?? '.',
+            }),
+        })
+      : undefined,
     began = Date.now();
+  if (push) push.count = count;
   const address = (q: http.IncomingMessage) =>
     (o.ipHeader &&
       String(q.headers[o.ipHeader] ?? '')
@@ -82,15 +104,18 @@ export async function start(o: Options) {
       }
     }
     if (q.method !== 'GET' && q.method !== 'HEAD') return json(r, 405, { error: 'method' });
-    if (p === '/config.json')
+    if (p === '/config.json') {
+      count('visits');
       return json(r, 200, {
         relays: [own(q), ...(o.relays ?? [])],
         ice: !!o.turn,
         cloud: o.cloud?.public,
         ...(push ? { push: push.vapid } : {}),
       });
+    }
     if (p === '/api/ice') {
       if (!ask(address(q))) return json(r, 429, { error: 'slow-down' });
+      count('ice');
       // the desktop program asks for it too, from a page without an origin
       r.setHeader('access-control-allow-origin', '*');
       return json(r, 200, { servers: o.turn ? [turn(o.turn)] : [] });
@@ -120,6 +145,7 @@ export async function start(o: Options) {
       new Promise<void>(ok => {
         relay.close();
         push?.close();
+        usage?.close();
         o.cloud?.close();
         server.closeAllConnections();
         server.close(() => ok());
@@ -143,7 +169,11 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
     adminToken: e.ADMIN_TOKEN && e.ADMIN_TOKEN.length >= 20 ? e.ADMIN_TOKEN : undefined,
     ...(e.DOWNLOAD_DIR ? { downloads: path.resolve(e.DOWNLOAD_DIR) } : {}),
     ...(e.DATA_DIR
-      ? { mailbox: path.join(path.resolve(e.DATA_DIR), 'mailbox.db'), pushDir: path.resolve(e.DATA_DIR) }
+      ? {
+          mailbox: path.join(path.resolve(e.DATA_DIR), 'mailbox.db'),
+          pushDir: path.resolve(e.DATA_DIR),
+          ...(e.USAGE === 'off' ? {} : { usageDir: path.resolve(e.DATA_DIR) }),
+        }
       : {}),
     ...(e.TURN_SECRET && e.TURN_URLS ? { turn: { urls: list(e.TURN_URLS), secret: e.TURN_SECRET } } : {}),
   };

@@ -28,6 +28,10 @@ export class Push {
   private key: ReturnType<typeof createPrivateKey>;
   private last = new Map<string, number[]>();
   private site: string;
+  count: (k: string) => void = () => {};
+  get subscriptions() {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM sub').get() as { n: number }).n;
+  }
   constructor(dir: string, site = 'https://justchat.party') {
     this.site = site;
     fs.mkdirSync(dir, { recursive: true });
@@ -107,6 +111,7 @@ CREATE INDEX IF NOT EXISTS sub_pk ON sub (pk);`);
       // the browser unsubscribed or was reset: forget the address
       if (r.status === 404 || r.status === 410) this.db.prepare('DELETE FROM sub WHERE endpoint = ?').run(s.endpoint);
       log('push', { status: r.status, host: new URL(s.endpoint).host, urgent });
+      this.count(r.ok ? 'push.sent' : 'push.failed');
     } catch (e) {
       log('push', { error: String((e as Error).message).slice(0, 80) });
     }

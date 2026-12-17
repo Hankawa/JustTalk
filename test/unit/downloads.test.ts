@@ -72,3 +72,30 @@ test('the desktop program can be downloaded, resumed and checked', async () => {
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('the operator sees counts, never keys or addresses', async () => {
+  const { Usage } = await import('../../server/usage.ts'),
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-usage-')),
+    u = new Usage(dir, 'localhost');
+  try {
+    const a = 'a'.repeat(64),
+      b = 'b'.repeat(64);
+    u.seen(a, 'web');
+    u.seen(a, 'web');
+    u.seen(b, 'desktop');
+    u.place('room1');
+    u.count('visits', 3);
+    const r: any = u.report({ connections: 2, mail: 0, push: 0, dataDir: dir });
+    assert.equal(r.people.today, 2);
+    assert.equal(r.people.ever, 2);
+    assert.equal(r.people.desktop, 1);
+    assert.equal(r.days.at(-1).visits, 3);
+    assert.equal(r.days.at(-1).places, 1);
+    assert.equal(r.days.at(-1).new, 2);
+    u.close();
+    const raw = fs.readFileSync(path.join(dir, 'usage.db')).toString('latin1');
+    assert.ok(!raw.includes(a) && !raw.includes(b), 'identities are kept only as keyed hashes');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

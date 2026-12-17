@@ -78,8 +78,10 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export class Downloads {
   private sums = new Map<string, { key: string; sum: Promise<string> }>();
   private dir: string;
-  constructor(dir: string) {
+  private count: (k: string) => void;
+  constructor(dir: string, count: (k: string) => void = () => {}) {
     this.dir = dir;
+    this.count = count;
   }
   /** handles /download and /download/…; false for anything else */
   serve(q: http.IncomingMessage, r: http.ServerResponse, p: string): boolean {
@@ -89,7 +91,7 @@ export class Downloads {
       return (void r.end(), true);
     }
     const name = p.slice('/download/'.length);
-    if (!name) return (void this.page(q, r), true);
+    if (!name) return (this.count('download.page'), void this.page(q, r), true);
     const f = path.join(this.dir, name);
     let st: fs.Stats | undefined;
     try {
@@ -130,6 +132,9 @@ export class Downloads {
       head['content-range'] = `bytes ${from}-${to}/${st.size}`;
     }
     head['content-length'] = String(to - from + 1);
+    // installed programs ask for latest.yml when they look for updates; a download is counted where it begins
+    if (name === 'latest.yml') this.count('update.check');
+    else if (name.endsWith('.exe') && from === 0 && q.method !== 'HEAD') this.count('download');
     r.writeHead(code, head);
     if (q.method === 'HEAD') return (void r.end(), true);
     const s = fs.createReadStream(f, { start: from, end: to });
