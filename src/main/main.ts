@@ -43,6 +43,8 @@ const DEV = !app.isPackaged;
 const E2E = arg('e2e') === '1';
 const profile = arg('profile');
 const dataDir = arg('data-dir');
+// The product was called JustTalk; its data stays where it always was, whatever the program is called now.
+app.setPath('userData', path.join(app.getPath('appData'), app.getName().replace('JustChat', 'JustTalk')));
 if (profile && /^[\w-]{1,30}$/.test(profile))
   app.setPath('userData', path.join(app.getPath('appData'), 'JustTalk-' + profile));
 if (dataDir) app.setPath('userData', path.resolve(dataDir));
@@ -112,7 +114,7 @@ ipcMain.handle(
         // a card that cannot be opened again is worse than none
         if ((await openIdentityCard(out, String(o.password))).db.sk !== db.sk) throw new CardError('damaged');
       }
-      const name = `JustTalk ${o.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'card'}${o.kind === 'identity' ? ' ID' : ''}.png`,
+      const name = `JustChat ${o.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'card'}${o.kind === 'identity' ? ' ID' : ''}.png`,
         to = E2E
           ? path.join(app.getPath('userData'), o.kind + '.png')
           : (
@@ -267,7 +269,7 @@ function startEngine() {
       .catch(() => false);
     const dev = arg('device') ?? store.db.device ?? 'auto';
     const me = utilityProcess.fork(path.join(__dirname, 'engine.cjs'), [], {
-      serviceName: 'JustTalk Engine',
+      serviceName: 'JustChat Engine',
       stdio: 'pipe',
     });
     engine = me;
@@ -341,7 +343,7 @@ function open() {
     show: false,
     frame: false,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#17131f' : '#f1eff5',
-    title: 'JustTalk' + (profile ? ` (${profile})` : ''),
+    title: 'JustChat' + (profile ? ` (${profile})` : ''),
     icon: res('icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -366,7 +368,7 @@ function open() {
     if (!store.db.trayTold && !E2E) {
       store.db.trayTold = true;
       store.save();
-      new Notification({ title: 'JustTalk', body: words().still, silent: true }).show();
+      new Notification({ title: 'JustChat', body: words().still, silent: true }).show();
     }
   });
   w.on('hide', () => hidden(true));
@@ -409,40 +411,40 @@ function show() {
 
 // ---- notification area --------------------------------------------------------------------------------------------------------
 const WORDS = {
-  zh: { open: '打开 JustTalk', quit: '退出', dnd: '勿扰', still: '仍在后台运行，可以继续接收消息和来电。' },
+  zh: { open: '打开 JustChat', quit: '退出', dnd: '勿扰', still: '仍在后台运行，可以继续接收消息和来电。' },
   en: {
-    open: 'Open JustTalk',
+    open: 'Open JustChat',
     quit: 'Quit',
     dnd: 'Do Not Disturb',
     still: 'Still running, so you can get messages and calls.',
   },
   ja: {
-    open: 'JustTalkを開く',
+    open: 'JustChatを開く',
     quit: '終了',
     dnd: '取り込み中',
     still: 'バックグラウンドで実行中です。メッセージと着信を受け取れます。',
   },
   ko: {
-    open: 'JustTalk 열기',
+    open: 'JustChat 열기',
     quit: '종료',
     dnd: '방해 금지',
     still: '백그라운드에서 실행 중이며 메시지와 전화를 받을 수 있습니다.',
   },
   ru: {
-    open: 'Открыть JustTalk',
+    open: 'Открыть JustChat',
     quit: 'Выйти',
     dnd: 'Не беспокоить',
     still: 'Программа продолжает работать и принимает сообщения и звонки.',
   },
   id: {
-    open: 'Buka JustTalk',
+    open: 'Buka JustChat',
     quit: 'Keluar',
     dnd: 'Jangan ganggu',
     still: 'Masih berjalan agar kamu tetap menerima pesan dan panggilan.',
   },
-  th: { open: 'เปิด JustTalk', quit: 'ออก', dnd: 'ห้ามรบกวน', still: 'ยังทำงานอยู่ เพื่อให้คุณรับข้อความและสายเรียกเข้าได้' },
+  th: { open: 'เปิด JustChat', quit: 'ออก', dnd: 'ห้ามรบกวน', still: 'ยังทำงานอยู่ เพื่อให้คุณรับข้อความและสายเรียกเข้าได้' },
   vi: {
-    open: 'Mở JustTalk',
+    open: 'Mở JustChat',
     quit: 'Thoát',
     dnd: 'Không làm phiền',
     still: 'Vẫn đang chạy để bạn nhận tin nhắn và cuộc gọi.',
@@ -460,7 +462,7 @@ ipcMain.handle('app:background', (_e, p: Partial<typeof background>) => {
   }
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(res('icon.png')).resize({ width: 16, height: 16, quality: 'best' }));
-    tray.setToolTip('JustTalk');
+    tray.setToolTip('JustChat');
     tray.on('click', show);
   }
   tray.setContextMenu(
@@ -480,7 +482,8 @@ ipcMain.handle('app:background', (_e, p: Partial<typeof background>) => {
 
 // ---- start and end ------------------------------------------------------------------------------------------------------------
 const takeLink = (argv: string[]) => {
-  const l = argv.find(a => a.startsWith('justtalk://'));
+  // links of both names: justtalk:// from before, justchat:// from now on
+  const l = argv.find(a => /^just(?:talk|chat):\/\//.test(a))?.replace(/^justchat:/, 'justtalk:');
   if (!l) return;
   pendingLink = l;
   win?.webContents.send('app:link', l);
@@ -492,7 +495,7 @@ else {
     takeLink(argv);
     show();
   });
-  if (!DEV && !E2E) app.setAsDefaultProtocolClient('justtalk');
+  if (!DEV && !E2E) for (const s of ['justchat', 'justtalk']) app.setAsDefaultProtocolClient(s);
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);

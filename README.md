@@ -2,7 +2,7 @@
 
 <img src="resources/logo.svg" width="96" alt="">
 
-# JustTalk
+# JustChat
 
 Voice chat for friends who don't share a language.<br>
 Everyone speaks their own and hears the others in theirs, in the speaker's own voice.
@@ -13,7 +13,7 @@ Everyone speaks their own and hears the others in theirs, in the speaker's own v
 
 ![A call between four people who speak English, Korean, Japanese and Chinese](docs/images/call.webp)
 
-JustTalk is a voice and text chat app for Windows: friends, groups, rooms, direct messages. Speech recognition, translation and voices run on the participants' own computers. There is no JustTalk server and no account.
+JustChat is a voice and text chat app for Windows and the browser: friends, groups, rooms, direct messages. Speech recognition, translation and voices run on the participants' own computers. There is no account. The Windows program works without any server of ours; the browser version at [justchat.party](https://justchat.party) gets its page and help with connecting from there.
 
 - **Languages**: Chinese, English, Japanese, Korean, German, French, Spanish, Italian, Portuguese, Russian, Indonesian, Thai, Vietnamese
 - **Captions** with the original underneath, corrections, and replay of the last sentences
@@ -31,7 +31,7 @@ JustTalk is a voice and text chat app for Windows: friends, groups, rooms, direc
 
 ## Install
 
-1. Download `JustTalk-Setup-x.y.z.exe` from [Releases](https://github.com/Hankawa/JustTalk/releases) and run it. It is not code-signed, so Windows asks first: **More info › Run anyway**.
+1. Download `JustChat-Setup-x.y.z.exe` from [Releases](https://github.com/Hankawa/JustTalk/releases) and run it. It is not code-signed, so Windows asks first: **More info › Run anyway**.
 2. Choose a name and the language you want to hear. Download the models when asked.
 3. Send your friend code to somebody, or create a room and share the link.
 
@@ -76,4 +76,4 @@ See [CONTRIBUTING](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md), [self
 
 ## Licence
 
-JustTalk's own code: [MIT](LICENSE). Components and models: [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
+JustChat's own code: [MIT](LICENSE). Components and models: [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).

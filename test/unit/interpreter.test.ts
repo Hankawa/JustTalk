@@ -301,3 +301,57 @@ test('when nobody is left who can translate, the line says so', () => {
   x.update(M('h', ['ja'], { caps: none }));
   assert.equal([...log.lines.values()][0].state, 'failed');
 });
+test('several helpers share the speakers, and each speaker is recognised once', () => {
+  const sp = { spread: true },
+    weak = { caps: { ...none, ...sp } },
+    langs: Lang[] = ['ja', 'ko', 'en', 'es', 'de', 'fr', 'it', 'pt'],
+    people = langs.map((l, i) => M('p' + i, [l], weak)),
+    helpers = ['h1', 'h2', 'h3'].map(h => M(h, ['zh'], { caps: C(sp) })),
+    all = [...people, ...helpers],
+    by = new Map<string, number>();
+  for (const s of people) {
+    const who = new Set(people.filter(l => l !== s).map(l => assignee(s, l, all)!.id));
+    assert.equal(who.size, 1, 'one helper for all listeners of one speaker');
+    const h = [...who][0];
+    by.set(h, (by.get(h) ?? 0) + 1);
+    // every computer agrees, whatever order it lists the members in
+    assert.equal(
+      assignee(
+        s,
+        people.find(l => l !== s)!,
+        [...all].reverse(),
+      )!.id,
+      h,
+    );
+  }
+  assert.ok(by.size >= 2, 'more than one helper works: ' + JSON.stringify([...by]));
+});
+test('while an earlier version is here, everybody keeps the old rule', () => {
+  const weak = { caps: { ...none, spread: true } },
+    a = M('a', ['ja'], weak),
+    b = M('b', ['ko'], weak),
+    h = ['h1', 'h2', 'h3'].map(x => M(x, ['zh'], { caps: C({ spread: true }) })),
+    old = M('h0', ['zh'], { caps: C() }); // 0.3.x: no `spread`, lowest name
+  for (const s of [a, b]) assert.equal(assignee(s, s === a ? b : a, [a, b, ...h, old])!.id, 'h0');
+});
+test('a computer that holds back is used only when no other can', () => {
+  const sp = { spread: true },
+    a = M('a', ['ja'], { caps: { ...none, ...sp } }),
+    b = M('b', ['ko'], { caps: { ...none, ...sp } }),
+    busy = M('g', ['zh'], { caps: C({ ...sp, busy: true }) }),
+    free = M('f', ['zh'], { caps: C({ ...sp, power: 2 }) });
+  assert.equal(assignee(a, b, [a, b, busy, free])!.id, 'f', 'a weaker free one before a strong busy one');
+  assert.equal(assignee(a, b, [a, b, busy])!.id, 'g', 'still helps when nobody else can');
+  // a speaker who holds back: a free helper speaks for him; his own listening for himself stays
+  const s = M('s', ['zh'], { caps: C({ ...sp, busy: true }) });
+  assert.equal(assignee(s, b, [s, b, free])!.id, 'f');
+  assert.equal(assignee(s, b, [s, b])!.id, 's');
+  assert.equal(assignee(b, s, [s, b, free])!.id, 's');
+});
+test('a helper that falls behind still gives captions', () => {
+  const sp = { spread: true },
+    a = M('a', ['ja'], { caps: { ...none, ...sp } }),
+    b = M('b', ['ko'], { caps: { ...none, ...sp } }),
+    slow = M('h', ['zh'], { caps: C({ ...sp, speak: false, busy: true }) });
+  assert.deepEqual(assignee(a, b, [a, b, slow]), { id: 'h', audio: false });
+});

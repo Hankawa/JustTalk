@@ -75,7 +75,7 @@ async function draw(c: HTMLCanvasElement, kind: CardKind, face: SVGElement | nul
   g.fillStyle = ink;
   g.textBaseline = 'alphabetic';
   g.font = font(34, 700);
-  g.fillText('JustTalk', X, 96);
+  g.fillText('JustChat', X, 96);
   g.textAlign = 'right';
   g.font = font(28, 600);
   g.fillStyle = soft;

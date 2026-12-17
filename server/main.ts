@@ -61,6 +61,8 @@ export async function start(o: Options) {
       return json(r, 200, { relays: [own(q), ...(o.relays ?? [])], ice: !!o.turn, cloud: o.cloud?.public });
     if (p === '/api/ice') {
       if (!ask(address(q))) return json(r, 429, { error: 'slow-down' });
+      // the desktop program asks for it too, from a page without an origin
+      r.setHeader('access-control-allow-origin', '*');
       return json(r, 200, { servers: o.turn ? [turn(o.turn)] : [] });
     }
     if (p === '/health')

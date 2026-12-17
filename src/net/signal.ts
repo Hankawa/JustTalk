@@ -13,6 +13,8 @@ import {
 } from './crypto.ts';
 export const KIND = 25050;
 export const DEFAULT_RELAYS = [
+  // ours, on the same address as the page: reachable wherever the page is, also where public relays are not
+  'wss://justchat.party/relay',
   'wss://nos.lol',
   'wss://nostr.mom',
   'wss://relay.snort.social',

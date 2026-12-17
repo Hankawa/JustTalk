@@ -20,6 +20,7 @@ import {
   token,
   finalizeEvent,
   verifyEvent,
+  WEB_HOME,
 } from '../net/crypto.ts';
 import { ModelShare } from '../net/share.ts';
 import { fromB64, isPicture, pictureHash, Pictures, toB64 } from '../net/pictures.ts';
@@ -62,6 +63,7 @@ import {
   type Rec,
 } from '../net/place.ts';
 import { spoken } from '../shared/names.ts';
+import { netCheck, type NetReport } from '../net/netcheck.ts';
 import { fromRecording, learn, milestone, voiceOf, type Learned } from '../shared/voicebank.ts';
 import type { Background, Caps, EngineStatus, LoreInput, VoiceProfile, Word } from '../shared/types.ts';
 import type { ModelState } from '../engine/models.ts';
@@ -101,6 +103,8 @@ export interface Settings {
   giveModels: 'ask' | 'yes' | 'no';
   /** this computer may translate calls of friends that it is not part of */
   lend: 'ask' | 'yes' | 'no';
+  /** other computers translate for other people first; this one still does it when nobody else can */
+  holdBack: boolean;
   /** volume of translated voices */
   dub: number;
   /** what others show becomes quieter while a translation is spoken */
@@ -213,6 +217,7 @@ export interface ChatMsg {
 }
 export interface Call {
   /** the friend this call belongs to */ with?: string;
+  /** other people this computer translates for */ serving?: number;
   secret: string;
   name: string;
   kind: 'friend' | 'group' | 'room';
@@ -325,6 +330,7 @@ const DEF: Settings = {
   autoUpdate: true,
   giveModels: 'ask',
   lend: 'ask',
+  holdBack: false,
   cloud: false,
   dub: 1,
   duck: true,
@@ -637,7 +643,12 @@ export class App {
     await this.refreshCaps();
   }
   private async refreshCaps() {
-    const c = await this.ai.caps().catch(() => NO);
+    const raw = await this.ai.caps().catch(() => NO),
+      c: Caps = {
+        ...raw,
+        spread: true,
+        ...((this.state.set.holdBack || raw.busy) && raw.translate ? { busy: true } : {}),
+      };
     if (JSON.stringify(c) === JSON.stringify(this.caps)) return;
     const had = this.caps.hear;
     this.caps = c;
@@ -715,6 +726,7 @@ export class App {
         this.refreshForeign(x.id);
       }
     if (p.relays || p.publicRelays !== undefined) this.signal.setRelays(this.relayUrls());
+    if (p.holdBack !== undefined) void this.refreshCaps();
     if (p.voiceShare !== undefined || p.callVoice !== undefined || p.voiceAsked !== undefined) {
       this.syncSelf();
       this.mesh?.sendAll(this.card());
@@ -1808,7 +1820,7 @@ export class App {
   private get lends(): number {
     const s = this.state;
     if (!this.caps.translate || this.caps.paid) return 0;
-    if (!this.caps.hear || this.caps.power < 2 || s.call || s.me.dnd || s.set.lend === 'no') return 1;
+    if (!this.caps.hear || this.caps.power < 2 || this.caps.busy || s.call || s.me.dnd || s.set.lend === 'no') return 1;
     if (Date.now() < this.resting) return 1;
     return s.set.lend === 'yes' ? 3 : 2;
   }
@@ -1891,19 +1903,33 @@ export class App {
       p => p !== me && ((apart(p, me) && !assignee(p, me, all)) || (apart(me, p) && !assignee(me, p, all))),
     );
     this.useCloud(this.needCloud(all, me));
+    // how many other people this computer translates for, so that its owner knows and can hold back
+    const serving = new Set(all.flatMap(s => duties(me.id, s, all).flatMap(d => d.to)).filter(id => id !== me.id)).size;
+    if (serving !== (c.serving ?? 0)) this.patchCall({ serving });
     if (lost !== !!c.lost || (!lost && c.asked)) this.patchCall({ lost, ...(lost ? {} : { asked: undefined }) });
     if (!lost || this.state.call?.asked || c.people.some(p => p.helper)) return;
-    // the first of those who are stuck asks, so that one friend is not asked by everybody
-    const first = all.filter(m => !m.caps.hear && m.hears.length).sort((a, b) => (a.id < b.id ? -1 : 1))[0],
+    // The first of those who are stuck asks, so that one friend is not asked by everybody. The first may know nobody who can help,
+    // though (helpers are friends of one person, not of all), so the next ones ask too, each a little later, if still nobody helps.
+    const stuck = all.filter(m => !m.caps.hear && m.hears.length).sort((a, b) => (a.id < b.id ? -1 : 1)),
+      rank = stuck.indexOf(me),
       free = this.helpers().find(f => this.able.get(f.pk) === 3);
-    if (first === me && free) this.askHelp(free.pk);
+    if (rank < 0 || !free) return;
+    if (rank === 0) return this.askHelp(free.pk);
+    clearTimeout(this.askLater);
+    this.askLater = setTimeout(() => {
+      const now = this.state.call;
+      if (now?.secret !== c.secret || !now.lost || now.asked || now.people.some(p => p.helper)) return;
+      const f = this.helpers().find(x => this.able.get(x.pk) === 3);
+      if (f) this.askHelp(f.pk);
+    }, rank * 6000);
   }
+  private askLater?: any;
   // ---- the paid service, for browsers when nobody else can do it ------------------------------------------------------------------
   private cloudTimer?: any;
   /** Would I be without a translated voice, or not understood, if it depended on computers alone? Other people's paid service does not count: everybody pays
    *  for themselves, and two of them must not switch each other off. */
   private needCloud(all: Member[], me: Member): boolean {
-    const free = all.map(m => (m === me || m.caps.paid ? { ...m, caps: NO } : m)),
+    const free = all.map(m => (m === me || m.caps.paid ? { ...m, caps: { ...NO, spread: m.caps.spread } } : m)),
       i = free.find(m => m.id === me.id)!;
     return free.some(
       p => p !== i && ((apart(p, i) && !assignee(p, i, free)?.audio) || (apart(i, p) && !assignee(i, p, free)?.audio)),
@@ -2447,8 +2473,7 @@ export class App {
       this.patchCall({ micError: (e as Error).name });
     }
     if (this.state.call?.secret !== secret) return;
-    const ice = this.iceServers();
-    if (!s.turn.url && jt.web) ice.push(...(await jt.web.ice()));
+    const ice = [...this.iceServers(), ...(await this.homeIce())];
     this.screens = new Screens({
       send: (to, m) => void this.mesh?.send(to, m),
       ice: () => ice,
@@ -2505,6 +2530,27 @@ export class App {
       { urls: STUN },
       ...(t.url ? [{ urls: t.url.split(/[\s,]+/).filter(Boolean), username: t.user, credential: t.pass }] : []),
     ];
+  }
+  /** A relay of our own, for networks that cannot reach each other directly. Short-lived access, asked for when needed; none when it isn't set up. */
+  private home?: { at: number; servers: Promise<RTCIceServer[]> };
+  private homeIce(): Promise<RTCIceServer[]> {
+    // a relay of one's own, or no public servers at all: then nothing of ours is asked either (AGENTS.md, principle 1)
+    if (this.state.set.turn.url || (!jt.web && !this.state.set.publicRelays)) return Promise.resolve([]);
+    if (!this.home || Date.now() - this.home.at > 3600e3)
+      this.home = {
+        at: Date.now(),
+        servers: jt.web
+          ? jt.web.ice()
+          : fetch(WEB_HOME + 'api/ice', { signal: AbortSignal.timeout(4000) })
+              .then(r => r.json())
+              .then(j => (Array.isArray(j.servers) ? j.servers : []))
+              .catch(() => []),
+      };
+    return this.home.servers;
+  }
+  /** How this network will do in calls; see net/netcheck.ts. */
+  async checkNet(): Promise<NetReport> {
+    return netCheck(STUN, await this.homeIce(), this.state.relays);
   }
   private async openMic() {
     const s = this.state.set;

@@ -195,7 +195,7 @@ export class Interpreter {
   private expect(l: Line, s: Member, p: WirePiece, without: Set<string>, tries: number) {
     const all = this.all().map(m =>
         without.has(m.id) && m.id !== this.me
-          ? { ...m, caps: { hear: m.caps.hear, translate: false, speak: false, power: 0 } }
+          ? { ...m, caps: { hear: m.caps.hear, translate: false, speak: false, power: 0, spread: m.caps.spread } }
           : m,
       ),
       a = assignee(

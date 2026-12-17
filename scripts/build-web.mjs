@@ -3,6 +3,7 @@
 import { build } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 const dev = process.argv.includes('--dev'),
   out = 'dist-web',
   version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
@@ -41,11 +42,19 @@ fs.writeFileSync(
 fs.copyFileSync('resources/logo.svg', path.join(out, 'logo.svg'));
 fs.copyFileSync('resources/icon.png', path.join(out, 'icon.png'));
 fs.copyFileSync('resources/silero_vad.onnx', path.join(out, 'vad.onnx'));
+// what the page delivers to every browser, with its licences
+execFileSync(process.execPath, ['scripts/licenses.mjs'], { stdio: 'ignore' });
+fs.writeFileSync(
+  path.join(out, 'licenses.txt'),
+  ['justchat', 'react', 'nostr-tools', 'noble-hashes', 'noble-curves', 'noble-ciphers', 'silero-vad', 'pypinyin']
+    .map(n => `==== ${n}\n\n` + fs.readFileSync(`resources/licenses/${n}.txt`, 'utf8'))
+    .join('\n\n'),
+);
 fs.writeFileSync(
   path.join(out, 'manifest.webmanifest'),
   JSON.stringify({
-    name: 'JustTalk',
-    short_name: 'JustTalk',
+    name: 'JustChat',
+    short_name: 'JustChat',
     start_url: './',
     scope: './',
     display: 'standalone',

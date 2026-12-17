@@ -34,6 +34,8 @@ export interface Caps {
   says?: Lang[];
   power: number;
   /** each sentence costs money, because a hosted service does the work */ paid?: boolean;
+  /** shares the work between several helpers (0.4.0 and later) */ spread?: boolean;
+  /** its owner wants other computers to do the work for others first */ busy?: boolean;
 }
 export interface Piece {
   stream: string;

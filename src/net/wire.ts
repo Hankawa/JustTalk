@@ -44,6 +44,8 @@ export const caps = (c: any): Caps => ({
   ...(Array.isArray(c?.says) ? { says: langs(c.says) } : {}),
   power: num(c?.power, 0, 4, 0),
   ...(c?.paid ? { paid: true } : {}),
+  ...(c?.spread ? { spread: true } : {}),
+  ...(c?.busy ? { busy: true } : {}),
 });
 /** A recognised sentence, as `piece` and `heard` carry it. */
 export function readPiece(m: any): WirePiece | undefined {

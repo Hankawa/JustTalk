@@ -2959,3 +2959,11 @@ dialog .idcard {
 .elsewhere p {
   max-width: 46ch;
 }
+
+/* what this computer does for the others in a call */
+.seat > .serving {
+  font-size: 12px;
+  padding: 2px 6px;
+  color: var(--dim);
+  white-space: nowrap;
+}

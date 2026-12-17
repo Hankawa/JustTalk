@@ -15,7 +15,7 @@ const node = {
   platform: 'node',
   format: 'cjs',
   target: 'node24',
-  external: ['electron', 'sherpa-onnx-node', 'electron-updater'],
+  external: ['electron', 'electron-updater'],
   define: { 'import.meta.url': '__jt_url' },
   banner: { js: "const __jt_url=require('url').pathToFileURL(__filename).href;" },
 };

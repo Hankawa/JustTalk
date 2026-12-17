@@ -1,7 +1,7 @@
 {
   "name": "justtalk",
-  "productName": "JustTalk",
-  "version": "0.3.1",
+  "productName": "JustChat",
+  "version": "0.4.0",
   "description": "Voice chat where everyone speaks their own language and hears everyone else in theirs.",
   "license": "MIT",
   "private": true,
@@ -25,7 +25,6 @@
     "check": "npm run typecheck && npm test && prettier --check ."
   },
   "dependencies": {
-    "sherpa-onnx-node": "^2.0.4",
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {

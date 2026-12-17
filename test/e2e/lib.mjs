@@ -53,7 +53,8 @@ export async function launch(
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => {
-    if (m.type() === 'error') errors.push(m.text());
+    // a relay that cannot be reached is the network's doing, not the program's (as in browser.mjs)
+    if (m.type() === 'error' && !/WebSocket connection .* failed/.test(m.text())) errors.push(m.text());
   });
   await page.waitForFunction(() => window.__jt?.state.booted, null, { timeout: 30000 });
   const pid = app.process().pid;

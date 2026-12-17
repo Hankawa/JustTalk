@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { app } from '../app.ts';
 import { jt } from '../engine-client.ts';
-import { parseInvite } from '../../net/crypto.ts';
+import { appInvite, parseInvite, WEB_HOME } from '../../net/crypto.ts';
 import { CopyBtn, Dialog, I, useApp, useT } from './common.tsx';
 import { Face } from './face.tsx';
 import { FriendCode } from './home.tsx';
@@ -74,7 +74,7 @@ export function JoinRoom({ close }: { close: () => void }) {
                 set(e.target.value);
                 setBad(false);
               }}
-              placeholder={jt.web ? jt.web.base + '#join/…' : 'justtalk://join/…'}
+              placeholder={(jt.web?.base ?? WEB_HOME) + '#join/…'}
               spellCheck={false}
             />
             <button className="btn main" disabled={!v.trim()}>
@@ -171,6 +171,11 @@ export function Invited() {
     <Dialog title={t('invited')} onClose={() => app.dismissInvite()}>
       <div className="stack">
         <p className="lead">{t('invited.d', { a: name })}</p>
+        {jt.web && !matchMedia('(pointer: coarse)').matches && (
+          <a className="sub" href={appInvite(i.secret, name)}>
+            {t('invited.app')}
+          </a>
+        )}
         <div className="acts end">
           <button className="btn soft" onClick={() => app.keepGroup(i.secret, name)}>
             {t('invited.keep')}

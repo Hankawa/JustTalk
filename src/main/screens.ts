@@ -67,7 +67,7 @@ export async function pictures(id: string, page: WebContents): Promise<boolean> 
     });
     args = ['screen', String(Math.round(p.x)), String(Math.round(p.y))];
   }
-  const host = utilityProcess.fork(path.join(__dirname, 'capture.cjs'), [], { serviceName: 'JustTalk Capture' }),
+  const host = utilityProcess.fork(path.join(__dirname, 'capture.cjs'), [], { serviceName: 'JustChat Capture' }),
     { port1, port2 } = new MessageChannelMain();
   host.postMessage({ exe: exe(), args }, [port1]);
   page.postMessage('pictures-port', null, [port2]);

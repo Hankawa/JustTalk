@@ -534,3 +534,147 @@ Other vendors:
 - Palabra: https://www.palabra.ai/pricing , https://docs.palabra.ai/docs/clone-voice-api
 
 Independent: https://artificialanalysis.ai/speech-to-text/streaming , https://artificialanalysis.ai/text-to-speech/leaderboard , https://benchmarks.coval.ai/tts , https://benchmarks.coval.ai/stt , https://vercel.com/ai-gateway/models , https://openrouter.ai/qwen/qwen-audio-3.1-tts-flash
+
+## Update 2026-12 (0.4.0)
+
+2026-12-17 补查，只读公开文档和价格页，没有注册、没有调用任何接口。上面第 1-11 节仍然有效；本节只写**新增**和**更正**的内容，再按"4 人通话一小时"重新算账。标记沿用上文：[claim] 厂商自述，[inferred] 我们推算，"未找到" = 找过但没看到。人民币按 **1 USD = 7.1 CNY** 换算（阿里云 qwen3.8-flash 北京价 ¥0.8 对 $0.113，比值约 7.08）。
+
+### U1. 更正和补充
+
+| 项目 | 上文 | 现在看到的 | 来源 |
+|---|---|---|---|
+| 阿里云免费额度 | "Singapore only" | 那是国际站。**中国站**另有新人额度：仅华北2（北京）、90 天、一般每个模型 100 万 token、需实名。但 `qwen-audio-3.1-*` 和 `qwen3.8-flash` **不在列表里**，3.0 音频模型的额度已下架（下架日期到 2026-11-19） | https://help.aliyun.com/zh/model-studio/new-free-quota （页面无更新日期） |
+| 阿里云北京 `qwen3.8-flash` 人民币价 | 只有美元 | 非思考 ¥0.8 入 / ¥2.7 出 每百万 token；`qwen-mt-flash` ¥0.7 / ¥1.95。中文价目页里**没找到** 3.1 语音模型和声音复刻的人民币价，仍以国际站美元价为准 | https://help.aliyun.com/zh/model-studio/model-pricing （更新时间字段为空） |
+| 阿里云地域 | - | 每个地域独立 API Key，"不能跨地域使用"；请求存储在所选地域，推理在部署范围内。页面**没说**国际站账号能否用北京，也**没说**大陆访问新加坡的情况 | https://www.alibabacloud.com/help/en/model-studio/regions [10 Dec 2026] |
+| 火山引擎价格 | 只有单价 | 完整价目见 U2；声音复刻音色槽位批量价 ¥138 → ¥28/个 | https://docs.volcengine.com/docs/6561/1359370 [2026-11-23] |
+| Soniox 大陆 | 无说明 | 有中文页 soniox.com/china，只讲价格和数据（不训练、区域内处理，区域 US/EU/JP/IN），**仍然没有任何关于大陆可达性的说法** | https://soniox.com/china ；https://soniox.com/pricing （STT 标注 "Updated June 2026"） |
+| ElevenLabs 国家限制 | "US-sanctioned places excluded" | 官方限制名单：白俄罗斯、古巴、伊朗、朝鲜、**俄罗斯**、叙利亚、克里米亚/顿涅茨克/卢甘斯克。中国不在名单上，但"未提供服务的地区"也可能无法使用。第三方站点称大陆需代理 [未核实] | https://elevenlabs.io/docs/help-center/legal/do-you-restrict-access-to-the-service-and-platform-for-any-specific-countries |
+| AssemblyAI | 只有识别 | 实时识别**按 WebSocket 会话时长**计费；新增 TTS $15/百万字符（TTS-1.1 25 种语言）；翻译附加项只用于录音文件，不能实时；$50 试用 | https://www.assemblyai.com/pricing [2026-12-11] |
+| Azure 个人声音 | 价格 $24/1M | 价格不变（eastasia 价格表同为 $24/1M "Custom Neural Realtime"）。需说话人**录一段同意声明** + 5-90 s 样本，API 需申请准入，限定用途；可说 91 种语言、自动按句判断语种。**Azure 中国（世纪互联）不支持个人声音和 Live Interpreter**，支持实时语音翻译（区域 chinaeast2 / chinanorth2 / chinanorth3）。存储计费：eastasia 价格表 "S1 Voice Storage" $0.20 /1K，周期未写，与上文 eastus 的数字不一致，**未弄清** | https://learn.microsoft.com/en-us/azure/ai-services/speech-service/personal-voice-overview [2026-12-16]；https://prices.azure.com/api/retail/prices （eastasia, Azure Speech）；https://learn.microsoft.com/en-us/azure/ai-services/speech-service/sovereign-clouds |
+
+### U2. 新查的服务商
+
+#### 识别（流式）
+
+| 服务 | 价格 | 语言（13 种里） | 协议 / 延迟 | 来源 |
+|---|---|---|---|---|
+| **腾讯云**（中国站）实时语音识别 | 大模型 2.0：后付费 **¥1/小时**，无阶梯；资源包 ¥0.85-1/小时。普通版 ¥3.2 → ¥1.2/小时（按日用量整档计价）；大模型 1.0 ¥4.8 → ¥3。每月免费 5 小时。后付费默认关闭 | 未逐一核对 | WebSocket；延迟未找到 | https://cloud.tencent.com/document/product/1093/35686 [2026-11-19] |
+| 腾讯云国际站 实时语音识别 | 标准 $1.4 → $0.7/小时，大模型 $2 → $1.1/小时 | 未核对 | 同上 | https://www.tencentcloud.com/document/product/1118/43352 [2026-10-15] |
+| 腾讯 TRTC AI 识别（国际站，绑定实时音视频） | 实时识别 $0.5/小时（约 30 种语言代码），高级模型 $1.2/小时（22 种，含中英日韩）；AI 实时翻译 $0.96/小时（15 种语言） | 15 种翻译语言是否覆盖 th/vi/id 未核对 | 走 TRTC 房间，不是独立 API | https://www.tencentcloud.com/zh/document/product/647/67832 [2026-09-18] |
+| **讯飞** 实时语音转写 | **公开页面没有价格**，只说控制台领免费额度后购买 | 默认只有普通话、中英混合、英语；其他语种和方言要在控制台另购 | `wss://rtasr.xfyun.cn/v1/ws`，16 kHz PCM，每 40 ms 发 1280 字节，15 s 无音频断开；延迟无数字 | https://www.xfyun.cn/doc/asr/rtasr/API.html （无日期） |
+| **Gladia** Solaria | 实时：Solaria-1 €0.43/小时，Solaria-3 €0.35/小时（自助版，量大降到 €0.28/€0.24）；翻译附加 €0.06/小时；€50 试用 | Solaria-1 100+ 种，Solaria-3 29 种；未逐一核对 | WebSocket；延迟未查 | https://www.gladia.io/pricing.md [2026-12-09] |
+| **Speechmatics** | 实时 Melia 1 $0.40/小时，Standard $0.45，Enhanced $0.80，Linden 1 $0.30（促销）；实时翻译附加 $0.65/小时；$100 试用、2 路并发；同意用于训练可减 33% | 55+ 种，未逐一核对 | WebSocket；延迟未查 | https://www.speechmatics.com/pricing.md （无日期） |
+| Deepgram（复核） | Nova-3 多语 $0.0058/分钟（促销），Flux 多语 $0.0078；$200 试用不过期 | 同上文 | 同上文 | https://deepgram.com/pricing （无日期） |
+| ElevenLabs（复核） | Scribe v3 Live $0.22/小时；免费 2.5 小时实时 | 同上文 | 同上文 | https://elevenlabs.io/pricing/api （无日期） |
+| Google STT v2（复核） | 标准模型含 chirp：$0.016/分钟（0-50 万分钟/月），量大降到 $0.004；V2 未写免费额度 | 同上文 | gRPC | https://cloud.google.com/speech-to-text/pricing （无日期） |
+
+#### 机器翻译（短句）
+
+| 服务 | 价格 | 每小时、每个目标语言 [inferred，按 900 字符/分钟] |
+|---|---|---|
+| 阿里云 `qwen3.8-flash` 北京 | ¥0.8 / ¥2.7 每百万 token | **$0.031** |
+| 阿里云 `qwen3.7-flash` 北京 | $0.028 / $0.110（上文） | **$0.008** |
+| 豆包机器翻译 | ¥1.8 / ¥5.4 每百万 token（上文） | $0.07 |
+| 腾讯云 TMT | **¥58/百万字符**（1 亿字符以上 ¥50），无免费额度 [2026-10-22] | $0.44 |
+| Google NMT | **$20/百万字符**，每月前 50 万字符免费（$10 抵扣） | $1.08 |
+| Google Translation LLM | $10 入 + $10 出 /百万字符 | 约 $1.08 |
+| DeepL | 官方价仍未找到 | - |
+
+来源：https://cloud.tencent.com/document/product/551/35017 ，https://cloud.google.com/translate/pricing 。按字符计费的翻译比小语言模型贵 15-140 倍，而且不能带上下文，**不推荐**。
+
+#### 语音合成（流式，能否克隆）
+
+| 服务 | 价格 | 每分钟语音 [inferred，900 字符] | 克隆 | 来源 |
+|---|---|---|---|---|
+| **火山 豆包声音复刻 2.0** | 合成 ¥3/万字符（后付费），资源包 ¥2.8 → ¥2.1；**音色槽位 ¥138/个**，51-100 个 ¥88，101-200 ¥58，201-5000 ¥38 | ¥0.27 ≈ **$0.038**（中文 280 字约 $0.012，2.0 版一个汉字算 1 字符） | 有；授权条款在《火山引擎声音复刻协议》，**未读到正文** | https://docs.volcengine.com/docs/6561/1359370 [2026-11-23] |
+| 火山 豆包语音合成 3.0（预置音色） | ¥1.5/万字符（3.0 一个汉字算 2 字符） | $0.019 | 否 | 同上 |
+| 火山 豆包同声传译 | 输入 ¥80、输出文本 ¥80、**输出音频 ¥300** 每百万 token；资源包 ¥56 → ¥40/百万 token | 上文约 ¥0.50/分钟 | 现场仿声 | 同上 |
+| 腾讯云 TTS（中国站） | 大模型音色 ¥1.2 → ¥0.55/万字符；超自然大模型 2.0 ¥2.5；1.0 ¥6.5 → ¥4.9；一次性免费 2 万-800 万字符（3 个月） | 大模型音色 $0.015 | 一句话复刻存在（约 5 分钟训练，默认 10 并发），**价格页没有复刻的单价** | https://cloud.tencent.com/document/product/1073/34112 [2026-10-26]；https://cloud.tencent.com/document/product/1283/101070 [2025-09-29] |
+| 腾讯 TRTC（国际站） | TTS 基础 $0.06、高级 $0.1 /千字符；**声音克隆基础版 $3/次** | $0.054-0.09 | 有，按次 | https://www.tencentcloud.com/zh/document/product/647/67832 |
+| 讯飞 | 无公开价格 | - | 有一句话复刻（第三方报道），价格未找到 | - |
+| Google Chirp 3 HD / 即时自定义声音 | $30 / $60 每百万字符；Gemini 3.8 Flash TTS 音频 $9/百万 token 至 2026-12-31，**2027-01-01 起 $18** | $0.027 / $0.054 | 即时自定义声音只能说少数语言（上文） | https://cloud.google.com/text-to-speech/pricing |
+| OpenAI | tts-1 $15、tts-1-hd $30 /百万字符；gpt-4o-mini-tts 音频 $12/百万 token | $0.0135 (tts-1) | 只对获批客户 | https://developers.openai.com/api/docs/pricing |
+| ElevenLabs | Flash/Turbo/v4 Turbo $0.04，v4/v3 $0.08 /千字符；免费 1-2 万字符 | $0.036 / $0.072 | 有（即时 / 专业） | https://elevenlabs.io/pricing/api |
+| Deepgram Aura-2 | $0.030/千字符 | $0.027 | **无克隆** | https://deepgram.com/pricing |
+| Speechmatics | $0.011/千字符，前 100 万字符免费 | $0.0099 | **无克隆，只有英语 4 个声音** | https://docs.speechmatics.com/text-to-speech/quickstart |
+| AssemblyAI | $15/百万字符 | $0.0135 | 未查 | https://www.assemblyai.com/pricing |
+
+#### 一体化 / 实时模型（复核）
+
+OpenAI `gpt-realtime-translate` 仍为 $0.034/分钟；`gpt-realtime-2.1-mini` 音频 $10 入 / $20 出 每百万 token；`gpt-live-1.1` $0.05/分钟（活动）、$0.02（待机）。ElevenLabs 实时 speech-to-speech $0.08/分钟 + 模型 token，没有单列的实时翻译价。
+
+#### 不适合、跳过的理由
+
+- **讯飞**：价格只在登录后的控制台，实时转写默认只有中英，无法比较。大陆备选，暂不测。
+- **Deepgram、Speechmatics、Gladia**：没有可用于 13 种语言的克隆声音，只能做字幕（识别 + 翻译）。Deepgram Flux 多语缺 zh ko id th vi。
+- **Gladia 自助版**：**默认参与模型训练**（可随时退出），零保留只在 Pro。和我们的承诺相反，若用必须先关。
+- **Google**：Gemini 不在 CN/HK/RU 提供；Google Cloud 未找到官方说明，常见报告是大陆无法直连 googleapis.com [未核实]。即时自定义声音跨语言受限。
+- **Azure**：全球版价格偏高（识别 $1/小时、翻译 $2.5/小时、个人声音 $24/百万字符），个人声音需申请准入和录音同意声明；世纪互联版没有个人声音。
+- **腾讯云**：识别和 TMT 价格清楚，但**复刻合成单价找不到**，TMT 按字符计费且贵，暂不进入"完整组合"。
+
+### U3. 可达性和数据（汇总）
+
+| 服务 | 大陆不翻墙可用？ | 数据所在地 | 保留 / 训练 | 来源 |
+|---|---|---|---|---|
+| 阿里云北京 | 是（大陆地域） | 北京 | 最长 30 天，零保留只在大陆以外（上文） | 上文 |
+| 阿里云新加坡 | **无官方说法**，需实测 | 新加坡 | 同上，可申请零保留 | 上文；regions 页 |
+| 火山引擎 / 豆包 | 是 | 大陆 | 复刻协议未读到，**未查** | - |
+| 腾讯云中国站 / 讯飞 | 是 | 大陆 | 未查 | - |
+| Azure 世纪互联 | 是（独立云、独立账号） | 大陆 | 未查；无个人声音 | sovereign-clouds |
+| Azure 全球 | 无官方说法 | 所选区域 | 实时识别默认不存音频 [未核对本次] | - |
+| Soniox | **无官方说法** | US/EU/JP/IN | 实时不保留，不训练 | soniox.com/china |
+| Deepgram | 无官方说法；第三方教程称 api.deepgram.com 可达 [未核实] | US/EU/AU/IN 端点 | 默认可用于改进，`mip_opt_out` | 上文 |
+| ElevenLabs | 不在禁止名单；第三方称需代理 [未核实] | 未查 | 默认用于改进，可关 | 上文 |
+| AssemblyAI / Gladia / Speechmatics | 无官方说法 | 有 EU 端点（AssemblyAI、Gladia） | Gladia 默认训练；Speechmatics 训练需主动加入（以 33% 折扣换） [inferred] | 各价格页 |
+| OpenAI / Gemini | **否**（官方不支持 CN/HK/RU） | - | - | 上文 |
+
+### U4. 4 人通话一小时的费用
+
+**假设**：4 人，每人说 25% 的时间，一次只有一个人说 → 一小时内共有 **60 分钟语音**。识别每段话只做一次。同语言的听众听原声；同一目标语言的多个听众共享一次翻译和一次合成。
+- (a) **2 种语言**（2+2）：每段话 1 个目标语言 → 60 分钟翻译 + 60 分钟合成。
+- (b) **4 种语言**（各不相同）：每段话 3 个目标语言 → 180 分钟翻译 + 180 分钟合成。
+
+每分钟语音的单价沿用第 8 节（900 拉丁字符、12 句、325 提示 token）。识别按"浏览器端静音不发"计 60 分钟；括号里是 4 路流整小时开着的上限（Soniox、AssemblyAI 按流时长计费，阿里云是否计静音未找到）。
+
+| 组合 | 识别 /分钟 | 每目标：翻译 + 声音 /分钟 | (a) 2 种语言 | (b) 4 种语言 | 声音占比 (a)/(b) |
+|---|---|---|---|---|---|
+| **1. 阿里云北京**：3.1 ASR + qwen3.8-flash + 3.1 TTS flash 克隆 | 0.00075 | 0.00052 + 0.00131 | **$0.16**（上限 $0.29） | **$0.37**（$0.51） | 51% / 63% |
+| **2. 阿里云新加坡**：同上 | 0.00082 | 0.00069 + 0.00144 | **$0.18**（$0.32） | **$0.43**（$0.58） | 49% / 60% |
+| **3. Soniox 识别 + gpt-6-luna + 阿里云新加坡声音** | 0.0021 | 0.0005 + 0.00144 | **$0.24**（$0.60） | **$0.48**（$0.83） | 36% / 55% |
+| **4. Soniox 全套**：stt-rt-v6 + gpt-6-luna + tts-rt-v2 | 0.0021 | 0.0005 + 0.0118 | **$0.86**（$1.22） | **$2.34**（$2.69） | 82% / 91% |
+| 参考：火山引擎全套（大陆唯一的非阿里方案） | 0.00235 | 0.00116 + 0.038 | $2.49 | $7.20 | 92% / 95% |
+| 参考：OpenAI gpt-realtime-translate（无泰语、不能在大陆用） | - | 0.034 | $2.04 | $6.12 | - |
+| 参考：ElevenLabs Scribe + LLM + Flash 声音 | 0.0037 | 0.0005 + 0.036 | $2.41 | $6.79 | 90% / 95% |
+
+火山引擎另有一次性音色槽位：4 人 × ¥138 = ¥552（约 $78）；腾讯 TRTC 克隆 $3/次；阿里云和 Soniox 创建声音不收费（上文）。
+
+**哪部分最贵**：
+1. **声音合成**几乎在所有组合里占大头，并且随目标语言数线性增长；从 2 种到 4 种语言，费用约是 2.3-2.9 倍。
+2. 阿里云的识别和声音都便宜，所以三部分比较平均；识别（$0.045/小时）是固定成本，只有它不随语言数增长。
+3. 若不在静音时断流，识别费可翻 4 倍（按流计费的服务）。浏览器端 VAD 必须做。
+4. 按字符计费的翻译（Google、腾讯、DeepL）会让翻译变成主要成本，换成小语言模型即可避免。
+
+### U5. 只要字幕（识别 + 翻译，不出声音）
+
+| 方案 | (a) 2 种语言 /小时 | (b) 4 种语言 /小时 | 说明 |
+|---|---|---|---|
+| **阿里云北京 3.1 ASR + qwen3.7-flash** | **$0.053** | **$0.069** | 最便宜；大陆可用 |
+| 阿里云新加坡 3.1 ASR + qwen3.7-flash | $0.058 | $0.076 | 海外 |
+| 阿里云北京 3.1 ASR + qwen3.8-flash | $0.076 | $0.139 | 翻译质量更高的选项 |
+| Soniox 识别 + gpt-6-luna | $0.156 | $0.216 | 不保留、不训练 |
+| Soniox 内置翻译 | $0.18 | $0.54 | 每路流只能一个目标语言 |
+| 火山 流式识别 2.0 + 豆包翻译 | $0.21 | $0.35 | 大陆备选 |
+| Deepgram Nova-3 多语 + 小模型 | $0.38 | $0.44 | 缺少大陆可达性说明 |
+
+字幕的成本基本就是识别费；翻译用小语言模型时每个目标语言每小时不到 1-3 美分。（本地模式的字幕在朋友的电脑上做，不花钱。）
+
+### U6. 文档写明 vs 必须实测
+
+**文档写明（本节可信到"厂商这样写"为止）**：各家价格表上的单价、免费额度、语言列表、协议、地域、Azure 个人声音的同意要求和中国云不支持个人声音、Gladia 默认训练、OpenAI/Gemini 不支持大陆。
+
+**只能实测才知道**：
+- 每分钟的实际费用。阿里云 3.1 识别和声音的 token 速率是从文档示例推算的，静音是否计费也没写；Soniox 上下文的重复计费方式没写。实测后对账单。
+- **从大陆直连** Soniox、阿里云新加坡、Deepgram、ElevenLabs、Azure 全球的可达性和延迟（没有任何一家给出官方说法）。
+- 从说完话到听到声音的延迟，以及在日、韩、泰、越、印尼语口语上的识别质量。
+- **同一个克隆声音说其他语言时像不像本人**——仍然没有任何独立比较，这是选声音供应商的关键。
+- 腾讯复刻合成价、讯飞全部价格、火山声音复刻协议中的保留和训练条款、Azure 声音存储费的周期：没找到，需要登录控制台或问销售。

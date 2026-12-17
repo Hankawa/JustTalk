@@ -2,7 +2,7 @@
 
 <img src="resources/logo.svg" width="96" alt="">
 
-# JustTalk
+# JustChat
 
 언어가 다른 친구와 바로 이야기하는 음성 채팅.<br>
 각자 자기 언어로 말하고, 상대의 말은 내 언어로, 상대 본인과 비슷한 목소리로 들립니다.
@@ -13,7 +13,7 @@
 
 ![네 사람의 통화](docs/images/call.webp)
 
-Windows용 음성 및 텍스트 채팅입니다. 음성 인식, 번역, 음성 합성은 참가자의 컴퓨터에서 처리합니다. JustTalk 서버도 회원 가입도 없습니다.
+Windows와 브라우저에서 쓰는 음성 및 텍스트 채팅입니다. 음성 인식, 번역, 음성 합성은 참가자의 컴퓨터에서 처리합니다. 회원 가입은 없습니다. Windows 버전은 저희 서버 없이 동작하고, 브라우저 버전 [justchat.party](https://justchat.party)는 페이지를 불러오고 연결을 돕는 데 그 서버를 씁니다.
 
 그룹에 텍스트 채널과 언제든 드나들 수 있는 음성 채널을 만들 수 있습니다. 창이나 화면을 소리와 함께 공유할 수 있고, 여러 명이 동시에 공유할 수 있습니다.
 
@@ -21,7 +21,7 @@ Windows용 음성 및 텍스트 채팅입니다. 음성 인식, 번역, 음성 �
 
 ## 설치
 
-1. [Releases](https://github.com/Hankawa/JustTalk/releases)에서 `JustTalk-Setup-x.y.z.exe`를 내려받아 실행합니다. 코드 서명이 없으므로 Windows 확인 화면에서 '추가 정보 › 실행'을 선택하세요.
+1. [Releases](https://github.com/Hankawa/JustTalk/releases)에서 `JustChat-Setup-x.y.z.exe`를 내려받아 실행합니다. 코드 서명이 없으므로 Windows 확인 화면에서 '추가 정보 › 실행'을 선택하세요.
 2. 이름과 듣고 싶은 언어를 정하고 모델을 다운로드합니다.
 3. 친구 코드를 보내거나 방을 만들어 초대 링크를 공유합니다.
 

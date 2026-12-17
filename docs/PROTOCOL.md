@@ -106,3 +106,5 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 | `shr` | I show something, or no longer | 0.3.0 |
 | `swant` | I want to see it at this size, or not at the moment, or no longer | 0.3.0 |
 | `ssdp` `sice` | connection for it | 0.3.0 |
+
+**Who does the work** (`src/net/plan.ts`) is decided by every program alone, from the same `caps` of everybody present; there is no negotiation, so all of them must use the same rule. Since 0.4.0 `caps.spread` says that a program shares the work between several helpers by speaker, and `caps.busy` that its owner wants other computers to go first. The new rule applies only while every member announces `spread`; as long as one 0.3.x program is present, everybody uses the old one (the strongest helper does everything), and `busy` is ignored.

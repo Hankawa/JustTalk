@@ -235,6 +235,7 @@ const call = {
   group: G,
   ch: '',
   since: now - 754e3,
+  serving: 3,
   muted: false,
   chat: [],
   shows: [],
