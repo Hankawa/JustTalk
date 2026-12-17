@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.6 – 2026-12-18
+
+### Changed
+- A title that is also an everyday word (`amb`) counts in a sentence about games when it is written like a name (capitalised, or in 《》 when it is two characters), and for 15 minutes after it was used. Films and series, short names and Thai names stay as before. From a real call about games: 10 of 24 names right without knowledge, 12 with 0.4.5, 15 now; no ordinary sentence of 4,638 read ones or of 43 game-chat traps picks up a title (docs/research/16-lexicon.md §10)
+- Numbers match however they are written (命运二, Destiny Two, GTA VI), and the translator is shown the name as the knowledge writes it
+- The collector keeps games with 8 Wikipedia languages instead of 12, and takes the mainland Chinese name (`zh-cn`) first
+
 ## 0.4.5 – 2026-12-18
 
 ### Changed

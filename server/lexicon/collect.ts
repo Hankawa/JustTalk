@@ -36,7 +36,7 @@ async function get(
 // ---- titles ------------------------------------------------------------------------------------------------------------------
 /** What counts: well known, or recent and known in more than a few languages. */
 const KINDS: { k: Title['k']; cls: string; min: number; recentMin: number }[] = [
-  { k: 'g', cls: 'Q7889', min: 12, recentMin: 3 },
+  { k: 'g', cls: 'Q7889', min: 8, recentMin: 3 }, // 8: Dyson Sphere Program has 9 and was missing in a real call
   { k: 'f', cls: 'Q11424', min: 30, recentMin: 8 },
   { k: 't', cls: 'Q5398426', min: 20, recentMin: 6 },
   { k: 'a', cls: 'Q63952888', min: 8, recentMin: 3 },
@@ -78,8 +78,8 @@ async function wikidata(): Promise<Map<string, Title>> {
     codes = [
       'en',
       'mul',
+      'zh-cn', // the mainland's name where it differs (流放之路, not 流亡黯道), then any in simplified characters
       'zh-hans',
-      'zh-cn',
       'zh',
       'zh-hant',
       'zh-tw',

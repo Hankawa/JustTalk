@@ -53,6 +53,32 @@ test('titles are found in any language and translated by their official names; e
   assert.equal(lex.find('今天又摆烂了')[0].slang?.g, 'to give up', 'simplified spelling of a traditional headword');
   assert.deepEqual(advice(lex.find('VRChat tonight?')[0], 'zh'), {}, 'same name: nothing to say');
 });
+test('a title that is also an everyday word counts in a sentence about games; numbers match however they are written', () => {
+  const g: Shard = {
+    ...games,
+    titles: [
+      { n: { en: ['Diablo'], zh: ['暗黑破坏神'] }, k: 'g', p: 66, amb: 1 },
+      { n: { en: ['Dark Souls'], zh: ['黑暗之魂'] }, k: 'g', p: 64 },
+      { n: { en: ['Destiny 2'], zh: ['命运2'] }, k: 'g', p: 57 },
+      { n: { en: ['Control'], zh: ['控制'] }, k: 'g', p: 80, amb: 1 },
+    ],
+  };
+  const lex = new Lexicon([g], ['zh', 'en']);
+  assert.deepEqual(advice(lex.find('Have you played Diablo?')[0], 'zh').term, ['Diablo', '暗黑破坏神']);
+  assert.equal(lex.find('Imagine Dark Souls, and Diablo had a baby.').length, 1, 'beside another title is not enough');
+  assert.equal(
+    lex.find('Imagine Dark Souls, and Diablo had a baby.', 4, t => t.n.en?.[0] === 'Diablo').length,
+    2,
+    'said a moment ago',
+  );
+  assert.equal(lex.find('the diablo in the details').length, 0);
+  assert.equal(lex.find('Ese juego es un diablo').length, 0, 'not written as a name');
+  assert.equal(lex.find('I lost control of it').length, 0);
+  assert.equal(lex.find('你开玩笑吧，控制一下').length, 0, '玩笑 is no game');
+  assert.equal(lex.find('Control is great', 4, t => t.n.en?.[0] === 'Control').length, 1, 'used a moment ago');
+  assert.deepEqual(advice(lex.find('现在命运二依然有很多的中国玩家')[0], 'en').term, ['命运2', 'Destiny 2']);
+  assert.equal(lex.find('Destiny Two, one time I was playing')[0].title?.n.en?.[0], 'Destiny 2');
+});
 test('a Chinese explanation is what the translator reads; an everyday word with a slang sense stays quiet unless the place names it', () => {
   const fresh: Shard = {
     v: 1,

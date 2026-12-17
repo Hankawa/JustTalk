@@ -128,9 +128,37 @@
 - 中文网络流行语的专门来源。Wiktionary 的中文网络用语约 870 条，更新慢；没有找到许可清楚、可再分发的更好来源。
 - 把用户纠正和解释汇总到公共知识。现在只在群内生效，不上传。
 
+## 10. 真实通话：一次聊游戏的中英通话
+
+一次中英通话（一位英语说话人，两位中文说话人），大半在聊游戏。当时用的是 0.4.2，还没有语言知识。把通话里提到游戏的 24 句识别结果（开发者电脑上的逐句记录，不进仓库）按说话顺序交给引擎，分别不用和使用服务器的游戏文件（`test/engine/realgames.ts`）：
+
+| | 名字翻对 |
+|---|---|
+| 不用知识 | 10 / 24 |
+| 0.4.5 的知识 | 12 |
+| 改后 | 15 |
+
+0.4.5 少的几句和原因：
+
+1. **名字也是普通词的作品**（`amb`）只在群介绍提到时才用。Diablo、Destiny、Factorio、Halo、Pragmata 都被算成普通词（服务器的规则：9 个字母以内、只有首字母大写的英文单词），于是 "Have you played Diablo?" 没有提示。更糟的是一句里只给了 Dark Souls 的名字，模型就把同句的 Diablo 音译成“迪亚波罗”，而不用知识时它自己是译对的。
+2. **数字写法不同**：识别写“命运二”“Destiny Two”，资料是“命运2”，对不上，结果译成 "Fate II"。
+3. **资料缺**：戴森球计划在 Wikidata 只有 9 个语言链接，收录门槛是 12。流放之路在 Wikidata 的中文名是台湾的“流亡黯道”，用了知识反而比模型自己差。
+
+改法：
+
+- 这类作品在**说游戏的句子里**（玩、游戏、play、game、juego、ゲーム、게임……13 种语言）也算，或者 15 分钟内用过。但还要看起来像名字：拉丁字母要大写开头（Diablo 算，"un diablo" 不算），两个汉字要带书名号（《命运》算，“游戏里的命运”不算），泰文不算（กัน 既是 Gun 也是最常用的词之一）。影视作品不放宽：Air、War、Nope（越南语 Không）这些名字太常见。
+- 第一版还让影视作品放宽，并且“同句有别的作品名就算”：4,638 句朗读句子里多出 247 句误配（普通词本身也可能是作品名，比如 Satellite）。两条都放弃了。
+- 比对前把数字统一：二→2、two→2、VI→6，原文和资料走同样的步骤。给翻译看的是资料里的写法（Destiny 2），不是比对用的小写形式。
+- 服务器：游戏收录门槛 12 → 8；中文名先取 zh-cn（大陆名）再取 zh-hans。流放之路这种只有一个 zh 标签的，要等 Steam 的简体中文名补上（每天 60 个）。
+
+有没有把普通的话带偏：FLEURS 13 种语言 4,638 句朗读句子，误配 0；我写的 43 句说游戏的普通话（含“I lost control in that game”“Ese juego es un diablo”“游戏里的命运真奇怪”这类陷阱），误配 0。代价：识别写成小写的 "pragmata" 不再算。
+
+还没解决（不靠知识能修的）：识别写错的名字（Factoria、Teken eight、wall frame、代森球计划）对不上资料，需要按读音比对，见第 9 节；"Steam" 被译成“蒸汽”（Steam 不在游戏资料里）；带知识时模型常省掉书名号；繁体名（鐵拳8）原样用在简体句子里。
+
 ## 复现
 
 ```powershell
 node --experimental-strip-types server/lexicon/collect.ts .lab/lexicon          # 收集，全部约一小时
 node --experimental-strip-types test/engine/lexicon.ts .lab/lexicon              # 第 4 节
+node --experimental-strip-types test/engine/realgames.ts .lab/lexicon/games.json.gz   # 第 10 节，需要 .lab/realtalk/en-gb-1.json
 ```

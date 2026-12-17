@@ -4,7 +4,8 @@
 import type { Lang } from './langs.ts';
 import { LANG, LANGS } from './langs.ts';
 
-/** A game, film, series or show, with the names it has in each language. `amb`: a name that is also an everyday word, used only when it was named. */
+/** A game, film, series or show, with the names it has in each language. `amb`: a name that is also an everyday word, used only where the place
+ *  names it, in a sentence about games or films, or when it was used lately. */
 export interface Title {
   n: Partial<Record<Lang, string[]>>;
   k: 'g' | 'f' | 't' | 'a';
@@ -68,13 +69,44 @@ export function wanted(o: { texts: string[]; speakers: { lang: Lang; from?: stri
   return [...out].sort();
 }
 
-/** One way of writing a name, as it is looked up. */
+const HAN_NUM = '一二三四五六七八九十',
+  WORD_NUM: Record<string, string> = {
+    one: '1',
+    two: '2',
+    three: '3',
+    four: '4',
+    five: '5',
+    six: '6',
+    seven: '7',
+    eight: '8',
+    nine: '9',
+    ten: '10',
+    ii: '2',
+    iii: '3',
+    iv: '4',
+    vi: '6',
+    vii: '7',
+    viii: '8',
+    ix: '9',
+  };
+/** One way of writing a name, as it is looked up. Numbers are written as the recogniser often has them: 命运二 and Destiny Two are 命运2 and
+ *  Destiny 2, GTA VI is GTA 6. Text and names go through the same steps, so a word that only looks like a number finds nothing it should not. */
 const key = (s: string) =>
   s
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[™®©:：·・\-–—'’!！?？.,，、"“”「」『』()（）\s]+/g, ' ')
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|ii|iii|iv|vi|vii|viii|ix)\b/g, w => WORD_NUM[w])
+    .replace(/(\p{Script=Han})([一二三四五六七八九十])(?![一二三四五六七八九十])/gu, (m, a: string, b: string) =>
+      HAN_NUM.includes(a) ? m : a + (HAN_NUM.indexOf(b) + 1),
+    )
     .trim();
+/** Words that show a sentence is about games: a title that is also an everyday word (Destiny, Diablo, 铁拳) counts
+ *  in such a sentence, or when it was used lately. Without it "Have you played Diablo?" gave no name, and a name given for Dark Souls alone made
+ *  the translator spell Diablo out (迪亚波罗) in the next sentence. "Beside another title" was tried and dropped: plain words are titles too. */
+const CUE = {
+  g: /游戏|遊戲|玩(?!笑)|开黑|ゲーム|プレイ|遊ん|遊ぶ|게임|플레이|\b(?:games?|gaming|gamers?|play(?:s|ed|ing)?|steam|xbox|playstation|ps5|nintendo|switch)\b|jueg|jug[aóu]|jeu|jou[eé]|spiel|gioc|jog[aoue]|игр|เกม|เล่น|chơi|bermain/iu,
+};
 const cjk = (s: string) =>
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u.test(s);
 export interface Hit {
@@ -82,9 +114,11 @@ export interface Hit {
   title?: Title;
   slang?: Slang & { lang: Lang; region?: string };
 }
+/** `name`: as the knowledge writes it, which the translator is shown instead of what the lookup made of it (Destiny 2, not destiny 2). */
+type Entry = { title?: Title; slang?: Hit['slang']; unsure?: boolean; name: string };
 /** Everything known, indexed for the languages in this conversation. */
 export class Lexicon {
-  private byKey = new Map<string, { title?: Title; slang?: Hit['slang'] }[]>();
+  private byKey = new Map<string, Entry[]>();
   private longest = 1;
   readonly size: number;
   /** `focus`: what the place says about itself; a name that is also an everyday word counts only when it is named there. */
@@ -99,8 +133,8 @@ export class Lexicon {
           if (!want.has(l)) continue;
           for (const name of names) {
             const k = key(name);
-            if ((cjk(name) ? [...k].length < 2 : k.length < 3) || (t.amb && !named(name))) continue;
-            this.put(k, { title: t });
+            if (cjk(name) ? [...k].length < 2 : k.length < 3) continue;
+            this.put(k, t.amb && !named(name) ? { title: t, unsure: true, name } : { title: t, name });
             n++;
           }
         }
@@ -111,28 +145,29 @@ export class Lexicon {
             if (!form) continue;
             const k = key(form);
             if (k.length < 2) continue;
-            this.put(k, { slang: { ...w, lang: s.lang, region: s.region } });
+            this.put(k, { slang: { ...w, lang: s.lang, region: s.region }, name: form });
             n++;
           }
     }
     this.size = n;
   }
-  private put(k: string, v: { title?: Title; slang?: Hit['slang'] }) {
+  private put(k: string, v: Entry) {
     const l = this.byKey.get(k);
     if (l) {
       if (l.length < 4) l.push(v);
     } else this.byKey.set(k, [v]);
     this.longest = Math.max(this.longest, cjk(k) ? [...k.replace(/ /g, '')].length : k.split(' ').length);
   }
-  /** Known names and words in a sentence, longest first, at most `max`, none inside another. */
-  find(text: string, max = 4): Hit[] {
+  /** Known names and words in a sentence, longest first, at most `max`, none inside another. `lately`: titles used a moment ago, which count
+   *  even when they are also everyday words. */
+  find(text: string, max = 4, lately?: (t: Title) => boolean): Hit[] {
     const k = key(text),
-      hits: { at: number; len: number; hit: Hit }[] = [];
+      hits: { at: number; len: number; hit: Hit; unsure?: boolean }[] = [];
     const take = (at: number, len: number, said: string, lookup: string) => {
       const v = this.byKey.get(lookup);
       if (!v) return false;
-      const best = v.find(x => x.title) ?? v[0];
-      hits.push({ at, len, hit: { said, ...best } });
+      const { unsure, name, ...best } = v.find(x => x.title && !x.unsure) ?? v.find(x => x.title) ?? v[0];
+      hits.push({ at, len, hit: { said: key(name) === said ? name : said, ...best }, unsure });
       return true;
     };
     // words: Latin, Cyrillic and the like
@@ -152,10 +187,27 @@ export class Lexicon {
         if (take(1e7 + i, n, w, w)) break;
       }
     }
+    // films and series named after plain words (Air, War, Nope as Không) stay quiet without the place naming them; so do short game names
+    // (กัน is Gun and also one of the commonest Thai words). Measured on 4,638 read sentences in 13 languages: docs/research/16-lexicon.md §10.
+    // In the sentence itself it must look like a name: capitalised (Diablo, not "un diablo"), or in 《》 when it is two characters (命运 alone is fate).
+    const lower = text.toLowerCase(),
+      looksNamed = (said: string) => {
+        if (cjk(said)) return [...said].length > 2 || new RegExp(`[《「『]${said}`).test(text);
+        for (let i = lower.indexOf(said.toLowerCase()); i >= 0; i = lower.indexOf(said.toLowerCase(), i + 1))
+          if (/\p{Lu}/u.test(text[i])) return true;
+        return false;
+      };
+    const cue = (t: Title, said: string) =>
+      t.k === 'g' &&
+      [...said].length >= (cjk(said) ? 2 : 4) &&
+      !/\p{Script=Thai}/u.test(said) &&
+      CUE.g.test(text) &&
+      looksNamed(said);
     hits.sort((a, b) => b.len - a.len);
     const used: [number, number][] = [],
       out: Hit[] = [];
     for (const h of hits) {
+      if (h.unsure && !(cue(h.hit.title!, h.hit.said) || lately?.(h.hit.title!))) continue;
       if (used.some(([a, b]) => h.at < b && a < h.at + h.len)) continue;
       used.push([h.at, h.at + h.len]);
       out.push(h.hit);
