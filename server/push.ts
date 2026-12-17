@@ -106,7 +106,7 @@ CREATE INDEX IF NOT EXISTS sub_pk ON sub (pk);`);
         });
       // the browser unsubscribed or was reset: forget the address
       if (r.status === 404 || r.status === 410) this.db.prepare('DELETE FROM sub WHERE endpoint = ?').run(s.endpoint);
-      else if (!r.ok) log('push', { status: r.status, host: new URL(s.endpoint).host });
+      log('push', { status: r.status, host: new URL(s.endpoint).host, urgent });
     } catch (e) {
       log('push', { error: String((e as Error).message).slice(0, 80) });
     }

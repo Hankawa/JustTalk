@@ -58,9 +58,10 @@ async function show(d: any) {
     /* too large to travel whole, or not for this browser any more: say only that something came */
   }
   if (db.dnd && !call) return;
-  // the page is open and in front: it shows it itself
-  const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  if (open.some((c: any) => c.focused)) return;
+  // the app is open and in front: it shows it itself (other pages of the site, such as the download page, do not count)
+  const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }),
+    app = (u: string) => u.split(/[?#]/)[0] === self.registration.scope;
+  if (open.some((c: any) => c.focused && app(c.url))) return;
   await self.registration.showNotification(title, {
     body,
     tag,
@@ -84,7 +85,7 @@ self.addEventListener('notificationclick', (e: any) => {
   e.waitUntil(
     (async () => {
       const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      const c = all[0];
+      const c = all.find((x: any) => x.url.split(/[?#]/)[0] === self.registration.scope);
       if (c) await c.focus();
       else await self.clients.openWindow(self.registration.scope);
     })(),
