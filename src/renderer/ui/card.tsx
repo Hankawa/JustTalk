@@ -148,6 +148,16 @@ export function CardView({ kind, at }: { kind: CardKind; at?: React.RefObject<HT
 }
 
 /** Settings › Identity */
+/** "5 minutes ago", in the reader's language */
+const ago = (at: number, ui: string) => {
+  const m = Math.round((Date.now() - at) / 60e3),
+    f = new Intl.RelativeTimeFormat(ui, { numeric: 'auto' });
+  return m < 60
+    ? f.format(-m, 'minute')
+    : m < 2880
+      ? f.format(-Math.round(m / 60), 'hour')
+      : f.format(-Math.round(m / 1440), 'day');
+};
 export function Identity() {
   const s = useApp(),
     t = useT(),
@@ -167,6 +177,22 @@ export function Identity() {
         </button>
       </div>
       <p className="sub">{t('id.one')}</p>
+      <h3>{t('dev.list')}</h3>
+      <ul className="devs">
+        <li>
+          <b>{app.thisDevice()}</b>
+          <small>{t('dev.this')}</small>
+        </li>
+        {Object.entries(s.devices)
+          .sort((x, y) => y[1].at - x[1].at)
+          .map(([id, d]) => (
+            <li key={id}>
+              <b>{app.deviceLabel(d.n)}</b>
+              <small>{ago(d.at, s.set.ui)}</small>
+            </li>
+          ))}
+      </ul>
+      {Object.keys(s.devices).length > 0 && <p className="sub">{t('dev.new.d')}</p>}
       <h3>{t('card.name')}</h3>
       <p className="sub">{t('card.name.d')}</p>
       <CardView kind="name" at={name} />

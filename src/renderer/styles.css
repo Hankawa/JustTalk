@@ -2994,3 +2994,20 @@ dialog .idcard {
     flex-wrap: wrap;
   }
 }
+
+/* the devices that use my identity */
+.devs {
+  list-style: none;
+  margin: 6px 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.devs li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.devs small {
+  color: var(--dim);
+}

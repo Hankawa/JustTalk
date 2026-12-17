@@ -48,6 +48,7 @@ Compatible changes may be released in any order.
 |---|---|
 | Relays, sealed for one person (NIP-44, kind 25050, tag `p`) | finding each other, friends, direct messages, ringing, connection set-up |
 | Relays, sealed for a group (tag `r`, key from the group's secret) | who is there, group messages, channels |
+| Mailboxes: our own relays keep kind 1059 for 21 days (0.4.1) | an envelope of kind 25050 exactly as it was sent live, sealed again for the recipient and signed with a key used once: the relay sees for whom, not from whom. Only `dm`, `dmok`, `mine` and `sync` count when they come out of a mailbox |
 | Data channel `ctl` between two people in a call | everything during a call, as JSON |
 | Data channel `bulk` | translated speech as Opus |
 | Connections of their own | pictures and sound of a shared screen |
@@ -63,12 +64,14 @@ Unless noted, messages exist since 0.2.0.
 | `t` | Meaning | Since |
 |---|---|---|
 | `freq` `fok` `fdel` | request, accepted, removed. `was`, `proof`: a new key for somebody known (0.2.2) | |
-| `pres` | here; `ask`: say so too | |
+| `pres` | here; `ask`: say so too; `dv`: from which of their devices (0.4.1): ability and busy are the best of the devices heard in the last 100 s | |
 | `dm` `dmok` | message, received | |
 | `ring` `unring` `nope` | call into a room, stopped, declined | |
 | `flore` | notes shared with one friend | |
 | `pic?` `pic` | pictures by their hash | 0.2.1 |
-| `dev` | to oneself: this identity is in use here | 0.2.2 |
+| `dev` | to oneself: this identity is in use here. Until 0.4.0 the device with the newer `since` stays and the other stops. Since 0.4.1 (`v: 2`, `nm`: what kind of device, `call`: in a call since) devices stay side by side; a call is on one device at a time, the one that joined last | 0.2.2 |
+| `mine` | to oneself, by mail: a direct message I wrote on another device | 0.4.1 |
+| `sync` | to oneself, by mail, in parts: profile with `profileAt`, friends, groups, removals (`gone`, key → time; a removal newer than the addition wins), and the keys of all friends and groups (`fk`, `gk`) so that the other device can tell what it lacks. Only sent once a second device has been heard from | 0.4.1 |
 | `trq` `tra` | please translate this message of yours; translation | 0.3.0 |
 | `lend?` `lend` | may we use your computer for this call; no | 0.3.0 |
 | `group` | invitation; `f`: founder, `was`: replaces this group, sent by its founder (0.3.0) | |

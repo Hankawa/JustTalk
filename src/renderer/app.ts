@@ -7,6 +7,7 @@ import { Interpreter, type Line, type WirePiece } from '../net/interpreter.ts';
 import { assignee, duties, type Member, type VoiceShare } from '../net/plan.ts';
 import { Mesh, type PeerStats } from '../net/mesh.ts';
 import { DEFAULT_RELAYS, Signal, type Envelope, type RelayState } from '../net/signal.ts';
+import { merge as mergeCard } from '../shared/card.ts';
 import {
   bytesToHex,
   friendCode,
@@ -144,6 +145,7 @@ export interface Friend extends Look {
   /** the oldest version theirs can work with */ min?: string;
   hears: Lang[];
   state: 'friend' | 'in' | 'out';
+  /** when this device or another of mine added them; a removal that is newer wins */ added?: number;
   /** this is somebody I know, with a new identity */ was?: string;
   seen?: number;
   room?: boolean;
@@ -281,6 +283,8 @@ export interface State {
   cardIn?: Extract<CardInfo, { kind: 'identity' }>;
   /** the same identity is in use on another computer, which took over later */
   elsewhere?: boolean;
+  /** other devices with this identity: id -> what it is and when it was last seen */
+  devices: Record<string, { n: string; at: number }>;
   /** models unloaded while the app waits in the background */
   asleep?: boolean;
   set: Settings;
@@ -304,8 +308,57 @@ export interface State {
   busy?: string;
 }
 
+/** A profile from another of my devices, checked like any card from the network. */
+function readProfile(p: any) {
+  const c = readCard('', p);
+  return Object.fromEntries(
+    Object.entries({
+      name: c.name || undefined,
+      hue: c.hue,
+      hears: c.hears.length ? c.hears : undefined,
+      av: c.av,
+      face: c.face,
+      bio: c.bio,
+      learning: c.learning,
+      aka: akas(p.aka),
+      words: ownWords(p.words),
+    }).filter(([, v]) => v !== undefined),
+  );
+}
+/** What makes a profile, as it travels between my own devices. */
+const PROFILE_KEYS = ['name', 'hue', 'face', 'av', 'bio', 'learning', 'hears', 'aka', 'words'] as const;
+const pick = (o: any, ks: readonly string[]) =>
+  Object.fromEntries(ks.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 /** what may come out of a mailbox, long after it was written */
-const LATE = new Set(['dm', 'dmok']);
+const LATE = new Set(['dm', 'dmok', 'mine', 'sync']);
+/** What this device is, for the list of devices that use the identity. */
+function deviceName() {
+  if (!jt.web) return 'desktop';
+  const u = navigator.userAgent,
+    os = /iPhone/.test(u)
+      ? 'iPhone'
+      : /iPad/.test(u)
+        ? 'iPad'
+        : /Android/.test(u)
+          ? 'Android'
+          : /Windows/.test(u)
+            ? 'Windows'
+            : /Mac OS X/.test(u)
+              ? 'Mac'
+              : /Linux/.test(u)
+                ? 'Linux'
+                : '',
+    b = /Edg\//.test(u)
+      ? 'Edge'
+      : /Firefox\//.test(u)
+        ? 'Firefox'
+        : /Chrome\//.test(u)
+          ? 'Chrome'
+          : /Safari\//.test(u)
+            ? 'Safari'
+            : '';
+  return ['web', os, b].filter(Boolean).join(':');
+}
 const NO: Caps = { hear: false, translate: false, speak: false, power: 0 };
 const DEF: Settings = {
   mic: 'default',
@@ -426,6 +479,7 @@ export class App {
   constructor() {
     this.state = {
       booted: false,
+      devices: {},
       onboarded: false,
       me: {
         pk: '',
@@ -552,6 +606,9 @@ export class App {
     this.bindShare();
     this.signal = new Signal(this.sk, this.relayUrls());
     this.signal.mailSince = num(db.mailSince, 0, Date.now() / 1000 + 900, 0);
+    this.profileAt = num(db.profileAt, 0, Date.now() + 6e4, 0);
+    if (db.gone && typeof db.gone === 'object') this.gone = { f: { ...db.gone.f }, g: { ...db.gone.g } };
+    if (db.devs && typeof db.devs === 'object') this.up({ devices: db.devs });
     this.signal.onMailSince = t => this.saveSoon('mailSince', t);
     this.signal.setMailboxes(this.mailboxes());
     this.signal.onMessage = m => {
@@ -708,7 +765,9 @@ export class App {
   ) {
     this.up({ me: { ...this.state.me, ...p } });
     for (const k of Object.keys(p) as (keyof typeof p)[]) void jt.save(k, p[k] ?? null);
-    void jt.save('profileAt', Date.now());
+    this.profileAt = Date.now();
+    void jt.save('profileAt', this.profileAt);
+    this.syncSoon();
     if (p.dnd !== undefined) jt.setBackground({ dnd: p.dnd });
     this.announceSoon();
     this.syncSelf();
@@ -964,11 +1023,11 @@ export class App {
 
   // ---- friends ------------------------------------------------------------------------------------------------------------
   private saveFriends(friends: Friend[]) {
+    const was = JSON.stringify(this.state.friends.map(({ seen: _s, room: _r, ...f }) => f));
     this.up({ friends });
-    void jt.save(
-      'friends',
-      friends.map(({ seen: _s, room: _r, ...f }) => f),
-    );
+    const keep = friends.map(({ seen: _s, room: _r, ...f }) => f);
+    void jt.save('friends', keep);
+    if (JSON.stringify(keep) !== was) this.syncSoon();
   }
   private meCard() {
     const m = this.state.me;
@@ -1055,7 +1114,11 @@ export class App {
       this.accept(pk);
       return 'ok';
     }
-    if (!f) this.saveFriends([...this.state.friends, { pk, name: '', hue: hueOf(pk), hears: [], state: 'out' }]);
+    if (!f)
+      this.saveFriends([
+        ...this.state.friends,
+        { pk, name: '', hue: hueOf(pk), hears: [], state: 'out', added: Date.now() },
+      ]);
     this.signal.send(pk, { t: 'freq', ...this.meCard() }, 30e3);
     return 'ok';
   }
@@ -1078,7 +1141,7 @@ export class App {
           .map(f => (f.pk === pk ? { ...f, note, lore, share, plain, was: undefined } : f)),
       );
     }
-    this.patchFriend(pk, { state: 'friend', seen: Date.now() }, true);
+    this.patchFriend(pk, { state: 'friend', seen: Date.now(), added: Date.now() }, true);
     this.signal.send(pk, { t: 'fok', ...this.meCard() }, 30e3);
     this.presence(true);
   }
@@ -1089,6 +1152,7 @@ export class App {
   removeFriend(pk: string) {
     if (this.state.view.k === 'dm' && this.state.view.pk === pk) this.go({ k: 'home' });
     this.signal.send(pk, { t: 'fdel' }, 30e3);
+    this.forget('f', pk);
     this.saveFriends(this.state.friends.filter(f => f.pk !== pk));
     const { [pk]: _gone, ...dms } = this.state.dms;
     this.up({ dms });
@@ -1098,7 +1162,11 @@ export class App {
     if (!this.state.onboarded) return;
     for (const f of this.state.friends)
       if (f.state === 'friend')
-        this.signal.send(f.pk, { t: 'pres', ask, busy: !!this.state.call, ...this.meCard() }, ask ? 10e3 : 0);
+        this.signal.send(
+          f.pk,
+          { t: 'pres', ask, busy: !!this.state.call, dv: this.here.id, ...this.meCard() },
+          ask ? 10e3 : 0,
+        );
       else if (f.state === 'out') this.signal.send(f.pk, { t: 'freq', ...this.meCard(), ...this.former }, 0);
     for (const [pk, l] of Object.entries(this.state.dms))
       if (this.online(pk))
@@ -1118,6 +1186,7 @@ export class App {
     if (!t) return;
     const d: Dm = { id: token(12), mine: true, text: t, at: Date.now(), state: 'sending' };
     this.putDm(pk, d);
+    if (this.several) this.signal.mail(this.state.me.pk, { t: 'mine', to: pk, id: d.id, text: d.text, at: d.at });
     // live if they are there, and in the mailbox for when they are not
     this.signal.mail(pk, { t: 'dm', id: d.id, text: d.text, at: d.at }, () => {
       if (this.state.dms[pk]?.find(x => x.id === d.id)?.state === 'sending')
@@ -1398,21 +1467,208 @@ export class App {
   // whichever was taken into use last. They find out by themselves, over the same encrypted messages as everything else; no server keeps a list.
   private here = { id: '', since: 0 };
   private there = 0;
+  /** Tells my other devices that this one is here, and whether it is in a call. Devices before 0.4.1 stop when they hear of a newer one. */
   private claim() {
-    if (this.state.onboarded && !this.state.elsewhere)
-      this.signal.send(this.state.me.pk, { t: 'dev', id: this.here.id, since: this.here.since }, 0);
+    if (!this.state.onboarded || this.state.elsewhere) return;
+    const c = this.state.call;
+    this.signal.send(
+      this.state.me.pk,
+      { t: 'dev', v: 2, id: this.here.id, since: this.here.since, nm: deviceName(), ...(c ? { call: c.since } : {}) },
+      0,
+    );
   }
   private onSelf(d: any) {
-    if (d?.t !== 'dev' || typeof d.id !== 'string' || d.id === this.here.id || this.state.elsewhere) return;
-    const since = num(d.since, 0, Number.MAX_SAFE_INTEGER, 0);
-    if (since > this.here.since || (since === this.here.since && d.id > this.here.id)) {
-      this.there = since;
+    if (d?.t === 'dev') this.otherDevice(d);
+    else if (d?.t === 'mine') this.mineElsewhere(d);
+    else if (d?.t === 'sync') this.syncIn(d);
+  }
+
+  // ---- one identity, several devices --------------------------------------------------------------------------------------
+  /** devices heard from in the last minutes: in a call since */
+  private live = new Map<string, { at: number; call?: number }>();
+  private profileAt = 0;
+  /** removed here or on another of my devices: key -> when; kept 60 days, so that a device that was away removes them too */
+  private gone: { f: Record<string, number>; g: Record<string, number> } = { f: {}, g: {} };
+  /** Several devices use this identity (one was heard from in the last 30 days). One alone sends nothing to itself. */
+  private get several() {
+    const cut = Date.now() - 30 * 864e5;
+    return Object.values(this.state.devices).some(x => x.at > cut);
+  }
+  private otherDevice(d: any) {
+    if (typeof d.id !== 'string' || d.id === this.here.id || d.id.length > 20) return;
+    const known = this.state.devices[d.id],
+      now = Date.now(),
+      call = num(d.call, 0, now + 6e4, 0) || undefined;
+    this.live.set(d.id, { at: now, call });
+    if (!known || now - known.at > 60e3) {
+      const devices = { ...this.state.devices, [d.id]: { n: str(d.nm, 60), at: now } };
+      this.up({ devices });
+      void jt.save('devs', devices);
+    }
+    if (!known) {
+      this.claim(); // so that it learns of me as quickly
+      this.syncSoon();
+      // a device that appeared after this one was set up: if it is not the owner's, the card has leaked
+      if (now - this.here.since > 120e3) {
+        this.toast('dev.new');
+        this.notify(this.t('dev.new'), this.deviceLabel(str(d.nm, 60)), { k: 'home' });
+      }
+    }
+    // a call that began there after mine: the call has moved
+    if (call && this.state.call && call > this.state.call.since) {
       this.hangup();
-      this.up({ elsewhere: true, incoming: undefined });
-      this.share.stop();
-      this.signal.close();
-      void this.ai.call('stop').catch(() => {});
-    } else this.claim();
+      this.toast('dev.moved');
+    }
+    if (call && this.state.incoming) this.up({ incoming: undefined });
+  }
+  /** Is another of my devices in a call right now? */
+  private callElsewhere() {
+    const now = Date.now();
+    return [...this.live.values()].some(x => x.call && now - x.at < 100e3);
+  }
+  /** "Windows desktop", "Web · iPhone Safari": what a device of mine is, in the reader's language */
+  deviceLabel(n: string) {
+    if (n === 'desktop') return this.t('dev.desktop');
+    const [, os = '', b = ''] = n.split(':');
+    return [this.t('dev.web'), [os, b].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+  }
+  thisDevice() {
+    return this.deviceLabel(deviceName());
+  }
+  /** A message I wrote on another device. */
+  private mineElsewhere(d: any) {
+    if (!isPk(d.to) || typeof d.id !== 'string' || typeof d.text !== 'string' || !this.friend(d.to)) return;
+    this.putDm(d.to, {
+      id: str(d.id, 20),
+      mine: true,
+      text: str(d.text, 4000),
+      at: num(d.at, 0, Date.now() + 6e4, Date.now()),
+    });
+  }
+  private forget(k: 'f' | 'g', id: string) {
+    this.gone[k][id] = Date.now();
+    void jt.save('gone', this.gone);
+  }
+  private syncTimer?: any;
+  private syncing = false;
+  private syncedAt = 0;
+  private syncSoon() {
+    if (this.syncing || !this.several || !this.state.onboarded) return;
+    clearTimeout(this.syncTimer);
+    // changes come in bursts (a presence updates many friends): at most one copy in 20 seconds
+    this.syncTimer = setTimeout(() => this.syncOut(), Math.max(3000, this.syncedAt + 20e3 - Date.now()));
+  }
+  /** Friends, groups, profile and removals, to my other devices; in parts that fit one letter each. */
+  private syncOut() {
+    this.syncedAt = Date.now();
+    const me = this.state.me,
+      cut = Date.now() - 60 * 864e5;
+    for (const k of ['f', 'g'] as const)
+      for (const [id, at] of Object.entries(this.gone[k])) if (at < cut) delete this.gone[k][id];
+    const head = {
+        t: 'sync',
+        dv: this.here.id,
+        p: { ...pick(me, PROFILE_KEYS), profileAt: this.profileAt },
+        gone: this.gone,
+        fk: this.state.friends.map(f => f.pk),
+        gk: this.state.groups.map(g => g.secret),
+      },
+      parts: { f: any[]; g: any[] }[] = [{ f: [], g: [] }];
+    const add = (k: 'f' | 'g', x: any) => {
+      const size = JSON.stringify(x).length;
+      if (size > 30000) return; // one group with an enormous history of records: it follows through the group itself
+      let p = parts.at(-1)!;
+      if (JSON.stringify(p).length + size > 30000) parts.push((p = { f: [], g: [] }));
+      p[k].push(x);
+    };
+    for (const { seen: _s, room: _r, ...f } of this.state.friends) add('f', f);
+    for (const g of this.state.groups) add('g', g);
+    parts.forEach((p, i) => this.signal.mail(me.pk, { ...(i ? { t: 'sync', dv: this.here.id } : head), ...p }));
+  }
+  /** What another of my devices has: joined with what is here; removals that are newer than an addition win. */
+  private syncIn(d: any) {
+    if (typeof d.dv !== 'string' || d.dv === this.here.id) return;
+    this.syncing = true;
+    let tellBack = false;
+    try {
+      for (const k of ['f', 'g'] as const)
+        for (const [id, at] of Object.entries(d.gone?.[k] ?? {}))
+          if (typeof id === 'string' && num(at, 0, Date.now() + 6e4, 0) > (this.gone[k][id] ?? 0))
+            this.gone[k][id] = num(at, 0, Date.now() + 6e4, 0);
+      void jt.save('gone', this.gone);
+      const p = d.p;
+      if (p && typeof p === 'object' && num(p.profileAt, 0, Date.now() + 6e4, 0) > this.profileAt) {
+        const fresh = readProfile(p);
+        this.profileAt = num(p.profileAt, 0, Date.now() + 6e4, 0);
+        this.up({ me: { ...this.state.me, ...fresh } });
+        for (const k of Object.keys(fresh)) void jt.save(k, (fresh as any)[k] ?? null);
+        void jt.save('profileAt', this.profileAt);
+        this.announceSoon();
+      } else if (p && num(p.profileAt, 0, Date.now() + 6e4, 0) < this.profileAt) tellBack = true;
+      const removedF = (f: Friend) => (this.gone.f[f.pk] ?? 0) > (f.added ?? 0),
+        removedG = (g: Group) => (this.gone.g[g.secret] ?? 0) > (g.at ?? 0);
+      const theirF = (Array.isArray(d.f) ? d.f : []).filter(
+          (f: any) => f && isPk(f.pk) && ['friend', 'in', 'out'].includes(f.state) && f.pk !== this.state.me.pk,
+        ),
+        joinedF = mergeCard({ sk: 1, friends: this.state.friends }, { friends: theirF }, true).friends as Friend[],
+        friends = joinedF.filter(f => !removedF(f));
+      const before = new Set(this.state.friends.map(f => f.pk));
+      if (JSON.stringify(friends) !== JSON.stringify(this.state.friends)) {
+        const left = this.state.friends.filter(f => removedF(f)).map(f => f.pk);
+        this.saveFriends(friends);
+        if (left.length) {
+          const dms = { ...this.state.dms };
+          for (const pk of left) delete dms[pk];
+          this.up({ dms });
+          void jt.save('dms', dms);
+        }
+        if (friends.some(f => !before.has(f.pk))) this.presence(true);
+      }
+      const theirG = (Array.isArray(d.g) ? d.g : []).filter(
+          (g: any) => g && typeof g.secret === 'string' && parseInvite(g.secret) && typeof g.name === 'string',
+        ),
+        joinedG = mergeCard({ sk: 1, groups: this.state.groups }, { groups: theirG }, true).groups as Group[],
+        groups = joinedG.filter(g => !removedG(g)),
+        had = new Set(this.state.groups.map(g => g.secret));
+      if (JSON.stringify(groups) !== JSON.stringify(this.state.groups)) {
+        for (const g of this.state.groups) if (removedG(g)) this.signal.exit(g.secret);
+        for (const g of groups) if (!had.has(g.secret)) this.signal.enter(g.secret);
+        this.saveGroups(groups);
+        if (groups.some(g => !had.has(g.secret))) this.beat(true);
+      }
+      // the other device lacks something of mine: it gets a copy back once
+      if (Array.isArray(d.fk) && this.state.friends.some(f => !d.fk.includes(f.pk))) tellBack = true;
+      if (Array.isArray(d.gk) && this.state.groups.some(g => !d.gk.includes(g.secret))) tellBack = true;
+      if (['f', 'g'].some(k => Object.entries(this.gone[k as 'f']).some(([id, at]) => (d.gone?.[k]?.[id] ?? 0) < at)))
+        tellBack = true;
+    } finally {
+      this.syncing = false;
+    }
+    if (tellBack) this.syncSoon();
+  }
+  /** Friends see the best of my devices: what any of them can do, and in a call if any of them is. */
+  private seenDevs = new Map<string, Map<string, { ai: number; busy: boolean; at: number }>>();
+  private devsOf(from: string, d: any) {
+    let m = this.seenDevs.get(from);
+    if (!m) this.seenDevs.set(from, (m = new Map()));
+    const now = Date.now(),
+      prev = typeof d.dv === 'string' ? m.get(d.dv) : undefined;
+    if (typeof d.dv === 'string')
+      m.set(d.dv.slice(0, 20), {
+        ai: d.ai !== undefined ? num(d.ai, 0, 3, 0) : (prev?.ai ?? 0),
+        busy: d.t === 'pres' ? !!d.busy : (prev?.busy ?? false),
+        at: now,
+      });
+    for (const [k, v] of m) if (now - v.at > 100e3) m.delete(k);
+    return m;
+  }
+  private ableFrom(from: string, d: any) {
+    if (typeof d.dv !== 'string') return this.ableNow(from, num(d.ai, 0, 3, 0));
+    this.ableNow(from, Math.max(0, ...[...this.devsOf(from, d).values()].map(x => x.ai)));
+  }
+  private busyOf(from: string, d: any) {
+    if (typeof d.dv !== 'string') return !!d.busy;
+    return [...this.devsOf(from, d).values()].some(x => x.busy);
   }
   /** A card was chosen or dropped: a name card adds a friend, an identity card asks for its password. */
   gotCard(c: CardInfo | { error: string } | undefined) {
@@ -1466,7 +1722,7 @@ export class App {
       card = readCard(from, d),
       isFriend = f?.state === 'friend';
     if (isFriend || f?.state === 'out') this.pictures.want(from, card.av);
-    if (d.ai !== undefined) this.ableNow(from, num(d.ai, 0, 3, 0));
+    if (d.ai !== undefined) this.ableFrom(from, d);
     switch (d.t) {
       case 'freq':
         if (isFriend) {
@@ -1479,7 +1735,13 @@ export class App {
           const was = this.cameFrom(from, d);
           this.saveFriends([
             ...this.state.friends,
-            { pk: from, ...card, state: 'in', ...(was && this.friend(was)?.state === 'friend' ? { was } : {}) },
+            {
+              pk: from,
+              ...card,
+              state: 'in',
+              added: Date.now(),
+              ...(was && this.friend(was)?.state === 'friend' ? { was } : {}),
+            },
           ]);
           this.notify(card.name, this.t('n.friend'), { k: 'home' });
         }
@@ -1499,8 +1761,9 @@ export class App {
               k => JSON.stringify(f[k] ?? null) !== JSON.stringify(card[k] ?? null),
             ),
             wasOff = !this.online(from);
-          this.patchFriend(from, { ...card, seen: Date.now(), room: !!d.busy }, changed);
-          if (d.ask) this.signal.send(from, { t: 'pres', busy: !!this.state.call, ...this.meCard() }, 0);
+          this.patchFriend(from, { ...card, seen: Date.now(), room: this.busyOf(from, d) }, changed);
+          if (d.ask)
+            this.signal.send(from, { t: 'pres', busy: !!this.state.call, dv: this.here.id, ...this.meCard() }, 0);
           if (wasOff) setTimeout(() => this.presence(false), 300);
         }
         break;
@@ -1554,6 +1817,8 @@ export class App {
       case 'ring':
         if (!isFriend || this.blocked(from) || typeof d.secret !== 'string' || !parseInvite(d.secret)) break;
         if (this.state.me.dnd) this.signal.send(from, { t: 'nope', secret: d.secret, busy: 1 });
+        else if (!this.state.call && this.callElsewhere())
+          break; // that device says it is busy
         else if (this.state.call) {
           if (this.state.call.secret !== d.secret) this.signal.send(from, { t: 'nope', secret: d.secret, busy: 1 });
         } else if (!this.state.incoming || this.state.incoming.from === from) {
@@ -1630,6 +1895,7 @@ export class App {
   private saveGroups(groups: Group[]) {
     this.up({ groups });
     void jt.save('groups', groups);
+    this.syncSoon();
   }
   createGroup(name: string, pks: string[]) {
     const { secret, founder } = found(this.state.me.pk),
@@ -1681,7 +1947,7 @@ export class App {
     if (!g) return;
     const now = Date.now(),
       was = this.state.live[secret]?.[from];
-    if (d.ai !== undefined) this.ableNow(from, num(d.ai, 0, 3, 0));
+    if (d.ai !== undefined) this.ableFrom(from, d);
     if (d.t === 'hello' || d.t === 'bye')
       this.setLive(secret, from, {
         seen: now,
@@ -2378,6 +2644,7 @@ export class App {
   leaveGroup(secret: string) {
     if (this.state.call?.group === secret) this.hangup();
     this.signal.exit(secret);
+    this.forget('g', secret);
     this.saveGroups(this.state.groups.filter(g => g.secret !== secret));
     const { [secret]: _gone, ...gmsgs } = this.state.gmsgs;
     this.up({ gmsgs });
@@ -2451,6 +2718,7 @@ export class App {
       if (this.state.call.secret === secret) return;
       this.hangup();
     }
+    setTimeout(() => this.claim(), 50); // my other devices leave their call and stop ringing
     const s = this.state.set,
       me = this.state.me.pk;
     this.up({
@@ -2609,6 +2877,7 @@ export class App {
   hangup() {
     const c = this.state.call;
     if (!c) return;
+    setTimeout(() => this.claim(), 50);
     this.sayWhere(false);
     this.stopShow();
     this.screens?.close();
