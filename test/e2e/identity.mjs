@@ -163,23 +163,36 @@ try {
     !fs.readFileSync(path.join(c.data, 'justtalk.json'), 'utf8').includes(sk),
   );
 
-  // ---- two computers, one identity ----------------------------------------------------------------------------------------------
-  const t = Date.now();
-  await a.wait(s => s.elsewhere, 40000);
-  ok('the old computer steps aside by itself', true, `${Date.now() - t} ms`);
-  await a.shot('id-elsewhere');
+  // ---- two computers, one identity, side by side (0.4.1) ---------------------------------------------------------------------------
   await up(c);
-  await b.wait(`(s, j) => j.online('${pa}')`, 60000);
-  await b.page.evaluate(`window.__jt.sendDm('${pa}', '新电脑收得到吗')`);
-  await c.wait(`s => s.dms['${pb}']?.some(m => m.text === '新电脑收得到吗')`, 30000);
+  await a.wait(s => Object.keys(s.devices).length === 1, 40000);
+  await c.wait(s => Object.keys(s.devices).length === 1, 40000);
   ok(
-    'messages reach the computer in use',
-    !(await a.state(`s => s.dms['${pb}'].some(m => m.text === '新电脑收得到吗')`)),
+    'both computers stay in use and know of each other',
+    (await a.state(s => !s.elsewhere)) && (await c.state(s => !s.elsewhere)),
   );
-  await a.page.getByRole('button', { name: '改在这台电脑上使用' }).click();
-  await reloaded(a, s => s.onboarded && !s.elsewhere);
-  await c.wait(s => s.elsewhere, 40000);
-  ok('and it can be taken back', await a.state(s => !s.elsewhere));
+  await b.wait(`(s, j) => j.online('${pa}')`, 60000);
+  await b.page.evaluate(`window.__jt.sendDm('${pa}', '两台都收得到吗')`);
+  await Promise.all([a, c].map(x => x.wait(`s => s.dms['${pb}']?.some(m => m.text === '两台都收得到吗')`, 30000)));
+  ok('a message reaches both', true);
+  await a.page.evaluate(`window.__jt.sendDm('${pb}', '这句在旧电脑上写')`);
+  await c.wait(`s => s.dms['${pb}']?.some(m => m.mine && m.text === '这句在旧电脑上写')`, 30000);
+  ok('what I write on one appears on the other', true);
+  await c.page.evaluate(`window.__jt.createGroup('新电脑的群', [])`);
+  await a.wait(s => s.groups.some(g => g.name === '新电脑的群'), 60000);
+  ok('a group made on one appears on the other', true);
+  const gs = await a.state(s => s.groups.find(g => g.name === '新电脑的群').secret);
+  await a.page.evaluate(`window.__jt.leaveGroup('${gs}')`);
+  await c.wait(`s => !s.groups.some(g => g.secret === '${gs}')`, 60000);
+  ok('leaving it on one leaves it on both', true);
+  await a.page.evaluate(`void window.__jt.newRoom('客厅')`);
+  await a.wait(s => !!s.call, 10000);
+  const room = await a.state(s => s.call.secret);
+  await sleep(1500);
+  await c.page.evaluate(`void window.__jt.join('${room}', '客厅', 'room')`);
+  await a.wait(s => !s.call, 30000);
+  ok('a call moves to the computer that joined last', await c.state(s => !!s.call));
+  await c.page.evaluate('window.__jt.hangup()');
 
   // ---- the same card again -------------------------------------------------------------------------------------------------------
   await a.page.evaluate(`window.__jt.setProfile({ bio: '改过的简介' })`);
@@ -249,8 +262,6 @@ try {
   );
   await a.wait(`s => s.friends.find(f => f.pk === '${pb}')?.state === 'friend'`, 30000);
   // the thief has the old card on another computer
-  await c.page.getByRole('button', { name: '改在这台电脑上使用' }).click();
-  await reloaded(c, s => s.onboarded && !s.elsewhere);
   await up(c);
   await c.page.evaluate(`window.__jt.sendDm('${pb}', '我是小林，借点钱')`);
   await sleep(4000);
@@ -259,6 +270,35 @@ try {
     !(await b.state(s => J(s.dms).includes('借点钱')).catch(() => false)) &&
       !(await b.state(s => JSON.stringify(s.dms).includes('借点钱'))),
   );
+
+  // ---- leaked again, but now there is a recovery code (0.4.1) ---------------------------------------------------------------------
+  const rc = await a.page.evaluate(() => {
+    const r = window.__jt.newRecovery();
+    window.__jt.keepRecovery(r.pk);
+    return r.code;
+  });
+  await b.wait(`s => !!s.friends.find(f => f.pk === '${now}')?.rk`, 90000);
+  ok('a friend keeps the public half of the recovery code', true);
+  ok(
+    'a wrong code changes nothing',
+    !(await a.page.evaluate(
+      c => window.__jt.recover(c),
+      rc.replace(/.$/, x => (x === 'a' ? 'b' : 'a')),
+    )),
+  );
+  await a.page.evaluate(c => void window.__jt.recover(c), rc);
+  await sleep(1500);
+  await reloaded(a, `s => s.me.pk && s.me.pk !== '${now}'`);
+  const next = await a.state(s => s.me.pk);
+  await b.wait(
+    `s => s.friends.some(f => f.pk === '${next}' && f.state === 'friend') && !s.friends.some(f => f.pk === '${now}')`,
+    90000,
+  );
+  ok(
+    'with the code, the friend follows without being asked, notes and chat included',
+    await b.state(`s => s.friends.find(f => f.pk === '${next}').note === '小林同学' && !!s.dms['${next}']?.length`),
+  );
+  ok('and the key before it counts no more', await b.page.evaluate(`window.__jt.revoked.has('${now}')`));
   const errs = Object.values(cs).flatMap(x => x.errors);
   ok('no page errors', !errs.length, errs.slice(0, 2).join(' ').slice(0, 300));
 } catch (e) {
