@@ -102,12 +102,19 @@ try {
       got.v === 'vtest1234',
     J(got).slice(0, 160),
   );
-  await d.wait(s => s.elsewhere, 30000);
-  ok('the desktop steps aside by itself', true);
+  // since 0.4.1 both stay in use: they know of each other
+  // a desktop program before 0.4.1 steps aside instead: it has no list of devices
+  await d.wait(s => s.elsewhere || Object.keys(s.devices ?? {}).length === 1, 40000);
+  const side = await d.state(s => !s.elsewhere);
+  ok(side ? 'the desktop stays in use beside the browser' : 'the desktop (before 0.4.1) steps aside', true);
   await w.wait(`s=>window.__jt.online('${fpk}')`, 30000);
   await f.page.evaluate(`window.__jt.sendDm('${pk}','hello in the browser')`);
   await w.wait(s => Object.values(s.dms)[0]?.some(m => m.text === 'hello in the browser'), 20000);
   ok('the friend reaches the same person in the browser', (await f.state(s => s.friends.length)) === 1);
+  if (side) {
+    await d.wait(s => Object.values(s.dms)[0]?.some(m => m.text === 'hello in the browser'), 20000);
+    ok('and on the desktop at the same time', true);
+  }
   // ---- and back, with a card written by the browser
   await w.page.evaluate(() => window.__jt.setProfile({ bio: 'now on the web' }));
   await w.page.evaluate(`window.__jt.sendDm('${fpk}','written in the browser')`);
@@ -134,14 +141,8 @@ try {
     all.includes('before the move') && all.includes('written in the browser'),
     J(all),
   );
-  await w.wait(s => s.elsewhere, 30000);
-  ok('and now the browser steps aside', true);
-  await w.shot('move-elsewhere');
+  ok('and the browser stays in use too', await w.state(s => s.booted && !s.elsewhere));
   // ---- two tabs
-  await w.page.getByRole('button').last().click();
-  await w.page.waitForFunction(() => window.__jt?.state.booted && !window.__jt.state.elsewhere, null, {
-    timeout: 30000,
-  });
   const tab = await w.ctx.newPage();
   await tab.goto(srv.url);
   await tab.getByText('already open').waitFor({ timeout: 15000 });
