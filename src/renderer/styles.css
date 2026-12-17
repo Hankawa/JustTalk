@@ -1618,6 +1618,10 @@ dialog .mycode code {
 .msg .line:hover > time {
   opacity: 1;
 }
+/* not yet with them: said without hovering */
+.msg .line > time.pending {
+  opacity: 1;
+}
 .day,
 .sys {
   display: block;

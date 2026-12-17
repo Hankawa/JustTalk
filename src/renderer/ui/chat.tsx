@@ -118,7 +118,7 @@ export function MsgRow({
             {under && <small>{under}</small>}
           </div>
         </div>
-        <time>
+        <time className={m.sending ? 'pending' : undefined}>
           {m.sending
             ? t(m.sending === 'stored' ? 'stored' : 'sending')
             : new Date(m.at).toLocaleTimeString(s.set.ui, { hour: '2-digit', minute: '2-digit' })}
