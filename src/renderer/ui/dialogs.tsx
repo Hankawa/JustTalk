@@ -1,6 +1,7 @@
 // Short questions in front of everything else: adding somebody, joining, inviting, and answering a call.
 import { useEffect, useState } from 'react';
 import { app } from '../app.ts';
+import { jt } from '../engine-client.ts';
 import { parseInvite } from '../../net/crypto.ts';
 import { CopyBtn, Dialog, I, useApp, useT } from './common.tsx';
 import { Face } from './face.tsx';
@@ -10,7 +11,7 @@ import { byPresence } from './sidebar.tsx';
 
 export function AddFriend({ close }: { close: () => void }) {
   const t = useT(),
-    [v, set] = useState(''),
+    [v, set] = useState(app.state.adding ?? ''),
     [r, setR] = useState<string>();
   return (
     <Dialog title={t('addfriend')} onClose={close}>
@@ -73,7 +74,7 @@ export function JoinRoom({ close }: { close: () => void }) {
                 set(e.target.value);
                 setBad(false);
               }}
-              placeholder="justtalk://join/…"
+              placeholder={jt.web ? jt.web.base + '#join/…' : 'justtalk://join/…'}
               spellCheck={false}
             />
             <button className="btn main" disabled={!v.trim()}>

@@ -543,17 +543,17 @@ export class Engine extends EventEmitter {
   }
 
   // ---- translating & speaking ------------------------------------------------------------------------------------------
-  async translate(text: string, to: Lang, o: { context?: Turn[]; tone?: Tone } = {}) {
+  async translate(text: string, to: Lang, o: { context?: Turn[]; tone?: Tone; about?: string } = {}) {
     if (!this.mt || this.mind?.state !== 'ready') throw new Error('translator-unavailable');
     const context = this.gpu ? o.context : o.context?.slice(-2);
-    return this.lore.empty
+    return this.lore.empty && !o.about
       ? this.mt.translate(text, to, { ...o, context })
       : this.lore.show(
           await this.mt.translate(text, to, {
             ...o,
             context,
-            hints: this.lore.hints(text, to),
-            rev: this.lore.version,
+            hints: this.lore.hints(text, to, o.about),
+            rev: o.about === undefined ? this.lore.version : `${this.lore.version}|${o.about}`,
           }),
           to,
         );

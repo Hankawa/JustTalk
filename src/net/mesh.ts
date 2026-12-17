@@ -154,7 +154,7 @@ export class Mesh {
     };
     this.peers.set(id, p);
     if (p.starter) {
-      pc.addTransceiver(this.track ?? 'audio', { direction: 'sendrecv' });
+      pc.addTransceiver(this.sending ?? 'audio', { direction: 'sendrecv' });
       this.bind(p, pc.createDataChannel('ctl'));
       this.bind(p, pc.createDataChannel('bulk'));
     } else pc.ondatachannel = e => this.bind(p, e.channel);
@@ -223,7 +223,7 @@ export class Mesh {
       const tr = p.pc.getTransceivers()[0];
       if (tr) {
         tr.direction = 'sendrecv';
-        if (tr.sender.track !== this.track) await tr.sender.replaceTrack(this.track);
+        if (tr.sender.track !== this.sending) await tr.sender.replaceTrack(this.sending);
       }
       const a = await p.pc.createAnswer();
       const sdp = tune(a.sdp!);
@@ -344,13 +344,24 @@ export class Mesh {
         /* closing */
       }
   }
+  private quiet = false;
+  /** While muted nothing is sent at all, not even silence. */
+  silence(on: boolean) {
+    if (this.quiet === on) return;
+    this.quiet = on;
+    this.setTrack(this.track);
+  }
+  private get sending() {
+    return this.quiet ? null : this.track;
+  }
   setTrack(t: MediaStreamTrack | null) {
     this.track = t;
+    const out = this.sending;
     for (const p of this.peers.values())
       void p.pc
         .getSenders()
         .find(s => s.track?.kind === 'audio' || !s.track)
-        ?.replaceTrack(t)
+        ?.replaceTrack(out)
         .catch(() => {});
   }
   stats(id: string) {

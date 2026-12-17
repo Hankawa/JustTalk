@@ -19,7 +19,20 @@ import {
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CardError, inspect, makeIdentityCard, makeNameCard, merge, openIdentityCard, pack } from './card.ts';
+import { scrypt } from 'node:crypto';
+import {
+  CardError,
+  inspect,
+  makeIdentityCard,
+  makeNameCard,
+  merge,
+  openIdentityCard,
+  owner,
+  pack,
+  usePictures,
+  useScrypt,
+} from '../shared/card.ts';
+import { choose, handleCapture, pictures, sources } from './screens.ts';
 import { Store } from './store.ts';
 import { bytesToHex, getPublicKey, hexToBytes, token } from '../net/crypto.ts';
 import { Updater } from './updater.ts';
@@ -51,8 +64,12 @@ ipcMain.handle('pic:all', () => store.pictures());
 ipcMain.handle('pic:save', (_e, h, b) => store.savePicture(h, b));
 ipcMain.handle('pic:keep', (_e, h) => store.keepPictures(h));
 
-// ---- identity cards, see card.ts --------------------------------------------------------------------------------------------
-let card: { file: Buffer; open?: any } | undefined;
+useScrypt(
+  (pw, salt, { n, r, p }) =>
+    new Promise((ok, no) => scrypt(pw, salt, 32, { N: n, r, p, maxmem: 1 << 30 }, (e, key) => (e ? no(e) : ok(key)))),
+);
+// ---- identity cards, see shared/card.ts --------------------------------------------------------------------------------------------
+let card: { file: Uint8Array; open?: any } | undefined;
 const answer = async <T>(f: () => Promise<T> | T): Promise<T | { error: string }> => {
   try {
     return await f();
@@ -60,12 +77,12 @@ const answer = async <T>(f: () => Promise<T> | T): Promise<T | { error: string }
     return { error: e instanceof CardError ? e.code : 'failed' };
   }
 };
-const load = (file: Buffer) => {
+const load = (file: Uint8Array) => {
   const kind = inspect(file);
   card = kind.kind === 'identity' ? { file } : undefined;
   return kind;
 };
-ipcMain.handle('card:load', (_e, bytes: Uint8Array) => answer(() => load(Buffer.from(bytes))));
+ipcMain.handle('card:load', (_e, bytes: Uint8Array) => answer(() => load(new Uint8Array(bytes))));
 ipcMain.handle('card:pick', () =>
   answer(async () => {
     const r = await dialog.showOpenDialog(win!, {
@@ -82,21 +99,16 @@ ipcMain.handle(
     o: { png: Uint8Array; kind: 'identity' | 'name'; password?: string; talks?: boolean; code: string; name: string },
   ) =>
     answer(async () => {
-      const png = Buffer.from(o.png),
-        used = new Set<string>();
-      let out: Buffer;
+      const png = new Uint8Array(o.png);
+      let out: Uint8Array;
       if (o.kind === 'name') out = makeNameCard(png, o.code, o.name);
       else {
         const db = pack(store.all(), !!o.talks);
-        for (const x of [
-          db,
-          ...(db.friends ?? []),
-          ...(db.groups ?? []),
-          ...(db.groups ?? []).flatMap((g: any) => g.members ?? []),
-        ])
-          if (x?.av) used.add(x.av);
-        const pictures = Object.fromEntries(Object.entries(store.pictures()).filter(([h]) => used.has(h)));
-        out = await makeIdentityCard(png, { app: app.getVersion(), db, pictures }, String(o.password ?? ''));
+        out = await makeIdentityCard(
+          png,
+          { app: app.getVersion(), db, pictures: usePictures(db, store.pictures()) },
+          String(o.password ?? ''),
+        );
         // a card that cannot be opened again is worse than none
         if ((await openIdentityCard(out, String(o.password))).db.sk !== db.sk) throw new CardError('damaged');
       }
@@ -119,19 +131,7 @@ ipcMain.handle('card:open', (_e, password: string) =>
     if (!card) throw new CardError('not-a-card');
     const j = (card.open = await openIdentityCard(card.file, String(password))),
       here = store.all();
-    return {
-      name: String(j.db.name ?? ''),
-      pk: getPublicKey(hexToBytes(j.db.sk)),
-      hue: j.db.hue,
-      face: j.db.face,
-      picture: j.db.av ? j.pictures?.[j.db.av] : undefined,
-      friends: (j.db.friends ?? []).length,
-      groups: (j.db.groups ?? []).length,
-      talks: !!j.db.dms,
-      voice: !!j.db.voice,
-      same: here.sk === j.db.sk,
-      replaces: here.onboarded && here.sk !== j.db.sk ? String(here.name ?? '') : undefined,
-    };
+    return owner(j, here, getPublicKey(hexToBytes(j.db.sk)));
   }),
 );
 ipcMain.handle('card:apply', () =>
@@ -209,6 +209,11 @@ ipcMain.handle('app:showFolder', (_e, w: string) => {
     data: app.getPath('userData'),
   };
   void shell.openPath(dirs[w] ?? modelsDir());
+});
+ipcMain.handle('screens:list', () => sources(win?.getMediaSourceId()));
+ipcMain.handle('screens:pictures', (e, id: string) => typeof id === 'string' && pictures(id, e.sender));
+ipcMain.handle('screens:choose', (_e, c: { id: string; sound: 'app' | 'all' | 'none' }) => {
+  if (typeof c?.id === 'string') choose({ id: c.id, sound: c.sound === 'app' || c.sound === 'all' ? c.sound : 'none' });
 });
 ipcMain.handle('app:inCall', (_e, on: boolean) => {
   if (on && blocker < 0) blocker = powerSaveBlocker.start('prevent-app-suspension');
@@ -370,7 +375,29 @@ function open() {
   w.on('restore', () => hidden(false));
   w.on('maximize', () => w.webContents.send('win:max', true));
   w.on('unmaximize', () => w.webContents.send('win:max', false));
-  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // the only window a page may open is an empty one for a picture somebody shows, see renderer/ui/screens.tsx
+  w.webContents.setWindowOpenHandler(d =>
+    d.url === 'about:blank' && d.frameName.startsWith('jt-watch-')
+      ? {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width: 1120,
+            height: 630,
+            minWidth: 320,
+            minHeight: 180,
+            autoHideMenuBar: true,
+            backgroundColor: '#000000',
+            icon: res('icon.png'),
+            webPreferences: {
+              sandbox: true,
+              contextIsolation: true,
+              nodeIntegration: false,
+              backgroundThrottling: false,
+            },
+          },
+        }
+      : { action: 'deny' },
+  );
   w.webContents.on('will-navigate', e => e.preventDefault());
   void w.loadFile(path.join(__dirname, 'index.html'));
 }
@@ -471,7 +498,15 @@ else {
     Menu.setApplicationMenu(null);
     store.load();
     takeLink(process.argv);
-    const ok = new Set(['media', 'speaker-selection', 'notifications', 'clipboard-sanitized-write']);
+    handleCapture();
+    const ok = new Set([
+      'media',
+      'display-capture',
+      'fullscreen',
+      'speaker-selection',
+      'notifications',
+      'clipboard-sanitized-write',
+    ]);
     session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(ok.has(p)));
     session.defaultSession.setPermissionCheckHandler((_w, p) => ok.has(p));
     startEngine();

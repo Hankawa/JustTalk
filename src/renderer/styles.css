@@ -455,6 +455,7 @@ a {
 }
 .stack {
   display: grid;
+  grid-auto-rows: max-content; /* otherwise rows are squeezed where the whole has a fixed height */
   gap: 16px;
   align-content: start;
   justify-items: stretch;
@@ -900,6 +901,83 @@ button.item.on:hover {
 }
 .mebar .me {
   flex: 1;
+}
+
+/* channels */
+.chans {
+  display: grid;
+  gap: 1px;
+}
+.side .chans {
+  padding: 2px 0 8px 22px;
+}
+.chan {
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+}
+.chan > button:first-child {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  color: var(--dim);
+}
+.chan > button:first-child > span:not(.faces) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chan:hover {
+  background: var(--press);
+}
+.chan.on {
+  background: var(--panel);
+}
+.chan.on > button:first-child,
+.chan.live > button:first-child {
+  color: var(--ink);
+}
+.chan.live > button:first-child > .i {
+  color: var(--brand-text);
+}
+.chan .icon {
+  width: 30px;
+  height: 30px;
+}
+.chswitch {
+  display: none;
+}
+.menu .chans {
+  min-width: 250px;
+}
+.aboutline {
+  flex: none;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aboutline.whole {
+  white-space: pre-wrap;
+}
+.oldies {
+  padding: 8px 20px 0;
+}
+.memberrow {
+  display: flex;
+  align-items: center;
+}
+.memberrow > button:first-child {
+  flex: 1;
+}
+.mini .acts {
+  padding: 2px 0 10px 40px;
 }
 
 /* strips above a page */
@@ -1703,6 +1781,246 @@ dt {
   font-size: 13px;
 }
 
+.paid {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.seat.helper {
+  align-self: center;
+  opacity: 0.9;
+}
+.seat.helper > b {
+  white-space: normal;
+}
+.seat.helper .emblem {
+  width: 56px;
+  height: 56px;
+  border-radius: 28%;
+  margin-bottom: 8px;
+}
+.strip.lost .btn {
+  flex: none;
+}
+
+/* what people show each other */
+.showing {
+  background: color-mix(in oklch, var(--brand) 22%, var(--panel));
+}
+.watch {
+  flex: 7 1 280px;
+  min-height: 0;
+  display: grid;
+  gap: 8px;
+  margin: 0 14px 8px;
+  grid-auto-rows: minmax(0, 1fr);
+}
+.watch[data-n='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.watch:is([data-n='3'], [data-n='4']) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.watch.full {
+  margin: 0;
+  gap: 2px;
+  background: #000;
+  position: relative;
+}
+.scr {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #000;
+  color: #fff;
+}
+.watch.full .scr,
+.own .scr {
+  border-radius: 0;
+}
+.scr video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.scr.away {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+}
+.scr.away .sub {
+  color: #fffb;
+}
+.waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.tools2 {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 10px 8px 12px;
+  background: linear-gradient(transparent, #000a);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.scr:hover .tools2,
+.scr:focus-within .tools2 {
+  opacity: 1;
+}
+.tools2 b {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tools2 label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tools2 input {
+  width: 90px;
+  accent-color: var(--brand);
+}
+.tools2 .icon {
+  color: #fffd;
+}
+.tools2 .icon:hover:enabled {
+  background: #fff3;
+  color: #fff;
+}
+.subs {
+  position: absolute;
+  inset: auto 6% 5%;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+.subs p {
+  padding: 5px 14px;
+  border-radius: 12px;
+  background: #000b;
+  color: #fff;
+  font-size: clamp(16px, 2.1vw, 28px);
+  line-height: 1.35;
+  text-align: center;
+}
+.subs b {
+  color: oklch(85% 0.1 60);
+}
+.own,
+.own body,
+.own .scr {
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+.own .subs {
+  bottom: 12%;
+}
+/* everybody in one row, the picture gets the room */
+.call.watching .stage {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  gap: 14px;
+  padding: 5px 14px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.call.watching .seat {
+  flex: none;
+  width: auto !important;
+  max-width: 96px;
+}
+.call.watching .stage .seat .bubble .face {
+  --s: 40px !important;
+}
+.call.watching .bubble em {
+  width: 20px;
+  height: 20px;
+}
+.call.watching .bubble em svg {
+  width: 12px;
+  height: 12px;
+}
+.call.watching .seat .bubble {
+  margin-bottom: 3px;
+}
+.call.watching .seat > small {
+  display: none;
+}
+.call.watching .seat.helper .emblem {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 3px;
+}
+.call.watching .talk {
+  flex: 1 1 100px;
+  min-height: 64px;
+}
+dialog.wide {
+  width: min(820px, calc(100vw - 32px));
+}
+.sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  padding: 2px;
+}
+.sources > button {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.sources > button:hover:enabled {
+  background: var(--press);
+}
+.shotbox {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--press);
+  color: var(--dim);
+}
+.shotbox img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.shotbox .spin {
+  position: absolute;
+}
+.sources .cap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.sources .cap span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* in front of everything */
 dialog {
   margin: auto;
@@ -2126,7 +2444,8 @@ dialog.big {
   width: 26px;
   background: var(--brand);
 }
-.ob section {
+.ob section,
+.ob form.page {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   background: var(--panel);
@@ -2140,7 +2459,8 @@ dialog.big {
 .ob .body > h1 + .lead {
   margin-top: -8px;
 }
-.ob section footer {
+.ob section footer,
+.ob form.page footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2170,6 +2490,12 @@ dialog.big {
   }
 }
 @media (max-width: 800px) {
+  .side .chans {
+    display: none;
+  }
+  .chswitch {
+    display: block;
+  }
   .tiles {
     grid-template-columns: repeat(2, 1fr);
   }

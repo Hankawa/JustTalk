@@ -1,0 +1,373 @@
+// Showing a screen in a call, and watching what others show: in the call, full screen, or in a window of its own beside a game.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { app, type Call, type Settings } from '../app.ts';
+import { jt, type Source } from '../engine-client.ts';
+import type { ScreenMode } from '../../net/screens.ts';
+import { Dialog, I, IconBtn, Pop, Seg, Spin, Switch, useApp, useT } from './common.tsx';
+import { Face } from './face.tsx';
+
+/** Phones cannot show their screen from a browser. */
+const touch = matchMedia('(pointer: coarse)').matches;
+/** On an iPhone only a video itself can fill the screen. */
+const fill = (box: HTMLElement | null) => {
+  if (box?.requestFullscreen) return void box.requestFullscreen().catch(() => {});
+  (box?.querySelector('video') as any)?.webkitEnterFullscreen?.();
+};
+export const canShow = 'getDisplayMedia' in (navigator.mediaDevices ?? {});
+
+/** The button in the bar of a call, with everything one may want to change while something is shown. */
+export function ShowButton({ c }: { c: Call }) {
+  const t = useT(),
+    [dlg, setDlg] = useState(false),
+    [menu, setMenu] = useState(false);
+  if (!canShow) return null;
+  return (
+    <span className="anchor">
+      <button
+        className={'ctl' + (c.show ? ' on' : '')}
+        aria-pressed={!!c.show}
+        onClick={() => (c.show ? setMenu(!menu) : setDlg(true))}
+      >
+        <I n="screen" s={22} />
+        <span>{t(c.show ? 'scr.on' : 'scr')}</span>
+      </button>
+      {c.show && (
+        <Pop open={menu} close={() => setMenu(false)} kind="menu up">
+          <button
+            onClick={() => {
+              setMenu(false);
+              setDlg(true);
+            }}
+          >
+            <I n="screen" />
+            {t('scr.switch')}
+          </button>
+          <button
+            onClick={() => {
+              setMenu(false);
+              app.stopShow();
+            }}
+          >
+            <I n="x" />
+            {t('scr.stop')}
+          </button>
+        </Pop>
+      )}
+      {dlg && <ShowDialog close={() => setDlg(false)} />}
+    </span>
+  );
+}
+function ShowDialog({ close }: { close: () => void }) {
+  const s = useApp(),
+    t = useT(),
+    x = s.set,
+    put = (p: Partial<Settings>) => app.setSetting(p),
+    [all, setAll] = useState<Source[]>(),
+    [tab, setTab] = useState<'window' | 'screen'>('window'),
+    [busy, setBusy] = useState(''),
+    [err, setErr] = useState('');
+  useEffect(() => {
+    if (!jt.screens) return;
+    let on = true;
+    const look = () => void app.sources().then(l => on && setAll(l));
+    look();
+    const i = setInterval(look, 4000);
+    return () => {
+      on = false;
+      clearInterval(i);
+    };
+  }, []);
+  const go = async (src?: Source) => {
+    setBusy(src?.id ?? 'x');
+    setErr('');
+    const e = await app.startShow(src);
+    setBusy('');
+    if (!e) return close();
+    if (e !== 'cancelled') setErr(e);
+  };
+  const options = (
+    <>
+      <Seg
+        label={t('scr.mode')}
+        v={x.showMode}
+        set={(v: ScreenMode) => put({ showMode: v })}
+        o={[
+          ['motion', t('scr.motion')],
+          ['detail', t('scr.detail')],
+        ]}
+      />
+      <Switch
+        label={t('scr.sound')}
+        hint={t(jt.screens ? 'scr.sound.d' : 'scr.sound.web')}
+        on={x.showSound}
+        set={v => put({ showSound: v })}
+      />
+    </>
+  );
+  const list = all?.filter(a => a.kind === tab);
+  return (
+    <Dialog title={t('scr.title')} onClose={close} kind={jt.screens ? 'wide' : ''}>
+      <div className="stack">
+        {jt.screens ? (
+          <>
+            <Seg
+              label={t('scr.what')}
+              v={tab}
+              set={setTab}
+              o={[
+                ['window', t('scr.window')],
+                ['screen', t('scr.screen')],
+              ]}
+            />
+            <div className="sources">
+              {!list && <Spin />}
+              {list?.map(a => (
+                <button key={a.id} disabled={!!busy} onClick={() => void go(a)} title={a.title}>
+                  <span className="shotbox">
+                    {a.picture ? <img src={a.picture} alt="" /> : <I n="screen" s={30} />}
+                    {busy === a.id && <Spin />}
+                  </span>
+                  <span className="cap">
+                    {a.icon && <img src={a.icon} alt="" width={16} height={16} />}
+                    <span>{a.title}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            {options}
+          </>
+        ) : (
+          <>
+            {options}
+            <div className="acts end">
+              <button className="btn main" disabled={!!busy} onClick={() => void go()}>
+                {t('scr.choose')}
+              </button>
+            </div>
+          </>
+        )}
+        {err && <p className="warn">{t(err)}</p>}
+        <p className="sub">{t('scr.d')}</p>
+      </div>
+    </Dialog>
+  );
+}
+/** Always visible while I show something, so nobody forgets it. */
+export function Showing({ c }: { c: Call }) {
+  const t = useT(),
+    m = c.show;
+  if (!m) return null;
+  return (
+    <div className="strip showing">
+      <I n="screen" s={18} />
+      <span className="txt">
+        <b>{t('scr.mine', { a: m.title || t('scr.' + m.kind) })}</b>
+        <small>
+          {t(m.viewers.length ? 'scr.seen' : 'scr.unseen', { a: m.viewers.map(v => app.nameOf(v)).join(', ') })}
+          {m.audio && ' · ' + t('scr.withsound')}
+        </small>
+      </span>
+      <button className="btn soft" onClick={() => app.stopShow()}>
+        {t('scr.stop')}
+      </button>
+    </div>
+  );
+}
+
+const Subs = ({ c }: { c: Call }) => {
+  const now = Date.now(),
+    l = c.lines.filter(x => x.who !== app.state.me.pk && !x.gone && (x.out || x.text) && now - x.at < 12e3).slice(-2);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const i = setInterval(() => tick(n => n + 1), 1500);
+    return () => clearInterval(i);
+  }, []);
+  return (
+    <div className="subs" aria-hidden="true">
+      {l.map(x => (
+        <p key={x.key}>
+          <b>{app.nameOf(x.who)}</b> {x.out ?? x.text}
+        </p>
+      ))}
+    </div>
+  );
+};
+/** One picture, wherever it is put. Tells the sender how large it really is. */
+function Screen({ id, doc = document, sound }: { id: string; doc?: Document; sound: boolean }) {
+  const s = useApp(),
+    r = useRef<HTMLVideoElement>(null),
+    w = s.call?.shows.find(x => x.id === id);
+  useEffect(() => {
+    const v = r.current;
+    if (!v) return;
+    v.srcObject = app.screens?.streamOf(id) ?? null;
+    void v.play().catch(() => {});
+  }, [id, w?.live]);
+  useEffect(() => {
+    const v = r.current;
+    if (!v || !sound) return;
+    app.hearShow(id, v);
+    return () => app.hearShow(id, undefined, v);
+  }, [id, sound]);
+  useEffect(() => {
+    const v = r.current,
+      win = doc.defaultView;
+    if (!v || !win) return;
+    const tell = () => {
+      const b = v.getBoundingClientRect(),
+        k = win.devicePixelRatio || 1;
+      app.screens?.size(id, b.width * k, b.height * k, !doc.hidden && b.width > 0);
+    };
+    const o = new win.ResizeObserver(tell);
+    o.observe(v);
+    doc.addEventListener('visibilitychange', tell);
+    tell();
+    return () => {
+      o.disconnect();
+      doc.removeEventListener('visibilitychange', tell);
+    };
+  }, [id, doc]);
+  return (
+    <>
+      <video ref={r} playsInline autoPlay muted={!sound} />
+      {!w?.live && (
+        <span className="waiting">
+          <Spin />
+        </span>
+      )}
+    </>
+  );
+}
+/** A window that can stand on another display or beside a game. It belongs to this page, so it closes with the call. */
+function Own({
+  id,
+  title,
+  close,
+  children,
+}: {
+  id: string;
+  title: string;
+  close: () => void;
+  children: (d: Document) => ReactNode;
+}) {
+  const [win, setWin] = useState<Window>(),
+    shut = useRef(close);
+  shut.current = close;
+  useEffect(() => {
+    const w = window.open('', 'jt-watch-' + id, 'popup,width=1120,height=630');
+    if (!w) return shut.current();
+    w.document.title = title;
+    w.document.documentElement.className = 'own ' + document.documentElement.className;
+    w.document.documentElement.dataset.theme = 'dark';
+    for (const l of document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')) {
+      const x = w.document.createElement('link');
+      x.rel = 'stylesheet';
+      x.href = l.href;
+      w.document.head.append(x);
+    }
+    const gone = () => shut.current();
+    w.addEventListener('pagehide', gone);
+    setWin(w);
+    return () => {
+      w.removeEventListener('pagehide', gone);
+      w.close();
+    };
+  }, [id]);
+  return win ? createPortal(children(win.document), win.document.body) : null;
+}
+
+/** Everything that is shown by others: cards to choose from, and the pictures that were chosen. */
+export function Watch({ c }: { c: Call }) {
+  const t = useT(),
+    [own, setOwn] = useState<string[]>([]),
+    [full, setFull] = useState(false),
+    box = useRef<HTMLDivElement>(null),
+    seen = c.shows.filter(x => x.watching),
+    rest = c.shows.filter(x => !x.watching);
+  useEffect(() => {
+    const f = () => setFull(document.fullscreenElement === box.current && !!box.current);
+    document.addEventListener('fullscreenchange', f);
+    return () => document.removeEventListener('fullscreenchange', f);
+  }, []);
+  const tools = (id: string, where: 'here' | 'own') => {
+    const x = c.shows.find(v => v.id === id)!;
+    return (
+      <div className="tools2">
+        <Face p={app.look(id)} size={24} />
+        <b>{app.nameOf(id)}</b>
+        {x.audio && (
+          <label title={t('scr.volume')}>
+            <I n="speak" s={17} />
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={x.volume}
+              aria-label={t('scr.volume')}
+              onChange={e => app.setShowVolume(id, +e.target.value)}
+            />
+          </label>
+        )}
+        {where === 'here' && (
+          <>
+            {!full && !touch && <IconBtn n="popout" s={17} label={t('scr.own')} onClick={() => setOwn([...own, id])} />}
+            <IconBtn
+              n="max"
+              s={15}
+              label={t(full ? 'scr.small' : 'scr.full')}
+              onClick={() => void (full ? document.exitFullscreen() : fill(box.current))}
+            />
+          </>
+        )}
+        <IconBtn n="x" s={17} label={t('scr.leave')} onClick={() => app.watch(id, false)} />
+      </div>
+    );
+  };
+  return (
+    <>
+      {rest.map(x => (
+        <div key={x.id} className="strip showcard">
+          <Face p={app.look(x.id)} size={32} />
+          <span className="txt">
+            {t('scr.shows', { a: app.nameOf(x.id), b: t('scr.' + x.kind).toLocaleLowerCase() })}
+          </span>
+          <button className="btn main" onClick={() => app.watch(x.id, true)}>
+            <I n="screen" s={18} />
+            {t('scr.watch')}
+          </button>
+        </div>
+      ))}
+      {!!seen.length && (
+        <div ref={box} className={'watch' + (full ? ' full' : '')} data-n={Math.min(4, seen.length)}>
+          {seen.map(x =>
+            own.includes(x.id) ? (
+              <div key={x.id} className="scr away">
+                <p className="sub">{t('scr.isown', { a: app.nameOf(x.id) })}</p>
+                <button className="btn soft" onClick={() => setOwn(own.filter(o => o !== x.id))}>
+                  {t('scr.back')}
+                </button>
+                <Own id={x.id} title={app.nameOf(x.id)} close={() => setOwn(o => o.filter(y => y !== x.id))}>
+                  {doc => (
+                    <div className="scr">
+                      <Screen id={x.id} doc={doc} sound />
+                      {tools(x.id, 'own')}
+                      <Subs c={c} />
+                    </div>
+                  )}
+                </Own>
+              </div>
+            ) : (
+              <div key={x.id} className="scr" onDoubleClick={() => fill(box.current)}>
+                <Screen id={x.id} sound />
+                {tools(x.id, 'here')}
+              </div>
+            ),
+          )}
+          {full && <Subs c={c} />}
+        </div>
+      )}
+    </>
+  );
+}

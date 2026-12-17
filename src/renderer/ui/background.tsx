@@ -48,20 +48,23 @@ export function Background({ scope }: { scope: Scope }) {
   return (
     <div className="stack lore">
       <p className="sub">{t('bg.d')}</p>
-      <label className="field">
-        <span>{t('bg.about')}</span>
-        <textarea
-          rows={3}
-          maxLength={500}
-          value={about}
-          placeholder={t('bg.ph')}
-          onChange={e => {
-            dirty.current = true;
-            setAbout(e.target.value);
-          }}
-          onBlur={save}
-        />
-      </label>
+      {/* a group's introduction says it already; what was written here before stays */}
+      {(scope.kind !== 'group' || !!b.about || dirty.current) && (
+        <label className="field">
+          <span>{t('bg.about')}</span>
+          <textarea
+            rows={3}
+            maxLength={500}
+            value={about}
+            placeholder={t('bg.ph')}
+            onChange={e => {
+              dirty.current = true;
+              setAbout(e.target.value);
+            }}
+            onBlur={save}
+          />
+        </label>
+      )}
       <form
         onSubmit={e => {
           e.preventDefault();

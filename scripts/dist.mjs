@@ -7,6 +7,7 @@ const lab = process.argv.includes('--lab'),
   as = process.argv[process.argv.indexOf('--as') + 1],
   version = lab && process.argv.includes('--as') ? as : JSON.parse(fs.readFileSync('package.json', 'utf8')).version,
   notes = `release-notes/${version}.md`,
+  oldest = fs.readFileSync('src/shared/compat.ts', 'utf8').match(/OLDEST = '([\d.]+)'/)[1],
   run = (...a) => execFileSync(process.execPath, a, { stdio: 'inherit' });
 if (!lab && !fs.existsSync(notes)) throw new Error(`write ${notes} first: it is shown to everybody who updates`);
 if (!fs.existsSync('resources/native/audio/audiocpp_server.exe')) throw new Error('run "npm run native" first');
@@ -17,6 +18,7 @@ run(
   'nsis',
   '--publish',
   'never',
+  `-c.releaseInfo.vendor.oldest=${oldest}`,
   ...(fs.existsSync(notes) ? [`-c.releaseInfo.releaseNotesFile=${notes}`] : []),
   ...(lab
     ? [

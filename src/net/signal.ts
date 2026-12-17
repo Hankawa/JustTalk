@@ -166,7 +166,12 @@ export class Signal {
   }
   /** `keepMs`: also deliver through relays that come online within this time. */
   send(to: string, data: unknown, keepMs = 8000) {
-    if (isPk(to)) this.publish([['p', to]], seal(this.key(to), data), keepMs);
+    if (!isPk(to)) return;
+    try {
+      this.publish([['p', to]], seal(this.key(to), data), keepMs);
+    } catch {
+      // 64 digits that are no key: one such friend must not keep the others from hearing of me
+    }
   }
   broadcast(secret: string, data: unknown) {
     const t = tagHash(secret),

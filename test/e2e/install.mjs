@@ -1,11 +1,13 @@
 // Installing, upgrading and updating for real, with a "JustTalk Lab" that shares nothing with a normal JustTalk.
 //   node scripts/dist.mjs --lab
-//   node test/e2e/install.mjs        needs .lab/lab-release/{0.2.0,0.2.1,0.2.2}; older ones are built from their tags the same way
+//   node test/e2e/install.mjs        needs .lab/lab-release/{0.2.1,0.2.2,0.3.0}; older ones are built from their tags the same way
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { launch, LAB, sleep } from './lib.mjs';
+// the oldest is installed first, the second over it, and the newest arrives as an update from inside the app
+const [OLD, MID, NEW] = (process.argv.find(a => /^--versions=/.test(a))?.slice(11) ?? '0.2.1,0.2.2,0.3.0').split(',');
 let pass = 0,
   fail = 0;
 const ok = (n, c, i = '') => {
@@ -41,7 +43,7 @@ let mode = 'good',
   served = 0;
 const feed = http.createServer((q, r) => {
   const name = decodeURIComponent(q.url.split('?')[0].slice(1)),
-    f = path.join(R, '0.2.2', path.basename(name));
+    f = path.join(R, NEW, path.basename(name));
   if (mode === 'down') return void q.socket.destroy();
   if (!fs.existsSync(f)) return void r.writeHead(404).end();
   let b = fs.readFileSync(f);
@@ -76,8 +78,8 @@ const voice = {
 const friend = 'a'.repeat(64);
 let c;
 try {
-  install('0.2.0');
-  ok('0.2.0 is installed', version().startsWith('0.2.0'), version());
+  install(OLD);
+  ok(`${OLD} is installed`, version().startsWith(OLD), version());
   c = await start({
     db: {
       onboarded: true,
@@ -115,8 +117,8 @@ try {
   await c.close();
   await sleep(2500);
 
-  install('0.2.1');
-  ok('the 0.2.1 installer replaces it in the same folder', version().startsWith('0.2.1'), version());
+  install(MID);
+  ok(`the ${MID} installer replaces it in the same folder`, version().startsWith(MID), version());
   c = await start();
   ok('same identity', (await c.state(s => s.me.pk)) === id);
   ok(
@@ -160,7 +162,7 @@ try {
   await c.wait(s => s.update.state === 'available', 30000);
   ok(
     'the new version is found, with its notes',
-    (await c.page.locator('.notes').innerText()).includes('译音更快'),
+    (await c.page.locator('.notes').innerText()).includes('网页版'),
     (await up()).version,
   );
   await sleep(1500);
@@ -185,8 +187,8 @@ try {
   await sleep(500);
   const pids = await c.state(s => s.engine.pids);
   await c.page.locator('.about .btn.main').click();
-  for (let i = 0; i < 90 && !(fs.existsSync(exe) && version().startsWith('0.2.2')); i++) await sleep(1000);
-  ok('0.2.2 is installed', version().startsWith('0.2.2'), version());
+  for (let i = 0; i < 90 && !(fs.existsSync(exe) && version().startsWith(NEW)); i++) await sleep(1000);
+  ok(`${NEW} is installed`, version().startsWith(NEW), version());
   await sleep(4000);
   const alive = pids.filter(p => {
     try {
@@ -200,7 +202,7 @@ try {
   c = await start();
   ok(
     'and everything is still there',
-    await c.state(s => s.me.name === '老用户' && s.friends.length === 1 && s.info.version === '0.2.2'),
+    await c.state(`s => s.me.name === '老用户' && s.friends.length === 1 && s.info.version === '${NEW}'`),
   );
   ok('it says once that voices are learned now', await c.page.getByText('逐步学习你的声音').isVisible());
   await c.shot('updated');

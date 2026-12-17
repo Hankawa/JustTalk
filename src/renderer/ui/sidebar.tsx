@@ -1,10 +1,14 @@
 // The list that is always there: the current call, requests, groups, friends, and me.
-import { useEffect, useState, type ReactNode } from 'react';
-import { app, type Friend, type Group } from '../app.ts';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { app, spot, type Friend, type Group } from '../app.ts';
 import { LANG } from '../../shared/langs.ts';
 import type { TFn } from '../i18n.ts';
 import { I, IconBtn, Pop, useApp, useT, when } from './common.tsx';
 import { Face, Faces, GroupPic, type Dot } from './face.tsx';
+import { ChannelList } from './channels.tsx';
+import { Tiles } from './home.tsx';
+import { KeepSafe } from './web.tsx';
+import { jt } from '../engine-client.ts';
 
 export type Ask = (d: string) => void;
 
@@ -35,8 +39,9 @@ export const Clock = ({ at }: { at: number }) => {
   );
 };
 
-const Unread = ({ id, quiet }: { id: string; quiet?: boolean }) => {
-  const n = useApp().unread[id];
+const Unread = ({ ids, quiet }: { ids: string[]; quiet?: boolean }) => {
+  const u = useApp().unread,
+    n = ids.reduce((n, id) => n + (u[id] ?? 0), 0);
   return n ? <em className={'badge num' + (quiet ? ' quiet' : '')}>{n > 99 ? '99+' : n}</em> : null;
 };
 
@@ -61,7 +66,7 @@ function GroupItem({ g, t }: { g: Group; t: TFn }) {
       </span>
       <span className="end">
         {voice.length ? <Faces pks={voice} size={20} max={3} /> : m && <time>{when(m.at, s.set.ui)}</time>}
-        <Unread id={g.secret} quiet={g.mute} />
+        <Unread ids={[g.secret, ...app.place(g).channels.map(c => spot(g.secret, c.id))]} quiet={g.mute} />
       </span>
     </button>
   );
@@ -82,7 +87,7 @@ function FriendItem({ f, t }: { f: Friend; t: TFn }) {
       </span>
       <span className="end">
         {m && <time>{when(m.at, s.set.ui)}</time>}
-        <Unread id={f.pk} />
+        <Unread ids={[f.pk]} />
       </span>
     </button>
   );
@@ -165,6 +170,8 @@ export function Sidebar({ ask }: { ask: Ask }) {
         </div>
       )}
       <div className="list">
+        {jt.web && <KeepSafe ask={ask} at="list" />}
+        {jt.web && <Tiles ask={ask} />}
         {!!requests.length && <Section title={t('f.requests')} />}
         {requests.map(f => (
           <div key={f.pk} className="item req">
@@ -184,7 +191,12 @@ export function Sidebar({ ask }: { ask: Ask }) {
         </Section>
         {!groups.length && <p className="hint">{t('g.empty')}</p>}
         {groups.map(g => (
-          <GroupItem key={g.secret} g={g} t={t} />
+          <Fragment key={g.secret}>
+            <GroupItem g={g} t={t} />
+            {s.view.k === 'group' && s.view.secret === g.secret && !!app.place(g).channels.length && (
+              <ChannelList g={g} />
+            )}
+          </Fragment>
         ))}
         <Section title={t('friends')}>
           <IconBtn n="plus" s={17} label={t('addfriend')} onClick={() => ask('friend')} />
@@ -206,7 +218,7 @@ function engineNote(t: TFn): string | undefined {
   if (s.asleep) return undefined;
   if (s.busy) return t(s.busy === 'probe' ? 'ai.testing' : 'ai.starting');
   if (!s.relays.some(r => r.up)) return t('sig.off');
-  if (!e || (e.hear === 'ready' && e.translate === 'ready')) return undefined;
+  if (jt.web || !e || (e.hear === 'ready' && e.translate === 'ready')) return undefined;
   return t([e.hear, e.translate].includes('failed') ? 'ai.failed' : 'ai.missing');
 }
 function Me({ ask }: { ask: Ask }) {
@@ -214,7 +226,7 @@ function Me({ ask }: { ask: Ask }) {
     t = useT(),
     [open, setOpen] = useState(false),
     note = engineNote(t),
-    fresh = ['available', 'ready'].includes(s.update.state);
+    fresh = !jt.web && ['available', 'ready'].includes(s.update.state);
   return (
     <footer>
       {note && (

@@ -22,7 +22,12 @@ export const UI_LANGS: [UiLang, string][] = [
 ];
 export const makeT = (l: UiLang) => {
   const own: Record<string, string> = TEXTS[l] ?? en;
+  const eng = en as Record<string, string>,
+    web = !!(globalThis as any).jt?.web;
+  // "key@web": the same text where the desktop program speaks of "this computer" or of something a browser does not have
   return (k: string, v?: Record<string, string | number>): string =>
-    (own[k] ?? (en as Record<string, string>)[k] ?? k).replace(/\{(\w)\}/g, (_, n) => String(v?.[n] ?? ''));
+    ((web ? (own[k + '@web'] ?? eng[k + '@web']) : undefined) ?? own[k] ?? eng[k] ?? k).replace(/\{(\w)\}/g, (_, n) =>
+      String(v?.[n] ?? ''),
+    );
 };
 export type TFn = ReturnType<typeof makeT>;

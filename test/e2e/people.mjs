@@ -144,6 +144,14 @@ try {
   await photo(c, f2, 190);
   await c.page.evaluate(`localStorage.panel='1'`);
   await c.page.locator('.list .item', { hasText: '周末小队' }).click();
+  await c.page.locator('.panel .title').waitFor();
+  ok(
+    'a member cannot change the group before its founder has allowed it',
+    (await c.page.locator('.panel .title').getAttribute('readonly')) !== null &&
+      !(await c.page.locator('.panel input[type=file]').count()),
+  );
+  await cs.a.page.evaluate(`window.__jt.setCrew('${G}',{admins:['${pk.c}']})`);
+  await c.page.locator('.panel .title:not([readonly])').waitFor({ timeout: 10000 });
   await c.page.locator('.panel .who input[type=file], .panel input[type=file]').first().setInputFiles(f2);
   await c.page.locator('dialog .acts.end .main').click();
   await c.page.locator('dialog').waitFor({ state: 'detached' });

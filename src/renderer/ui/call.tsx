@@ -1,14 +1,18 @@
 // A call: who is here, who is speaking, and what is being said.
 import { useEffect, useState } from 'react';
-import { app, versionCmp, type Call, type Person } from '../app.ts';
+import { app, type Call, type Person } from '../app.ts';
+import { fit } from '../../shared/compat.ts';
 import { friendCode } from '../../net/crypto.ts';
 import type { Line } from '../../net/interpreter.ts';
 import { LANG } from '../../shared/langs.ts';
-import { CopyBtn, I, IconBtn, Pop, Range, Seg, Spin, useApp, useLevel, useStick, useT } from './common.tsx';
+import { Back, CopyBtn, I, IconBtn, Pop, Range, Seg, Spin, useApp, useLevel, useStick, useT } from './common.tsx';
 import { Face, hue } from './face.tsx';
 import { Clock, type Ask } from './sidebar.tsx';
 import { Composer, Messages } from './chat.tsx';
 import { Background } from './background.tsx';
+import { Showing, ShowButton, Watch } from './screens.tsx';
+import { CloudDialog } from './web.tsx';
+import { jt } from '../engine-client.ts';
 
 /** Names in a caption carry their owner's colour: 小鱼 the friend, not a small fish. */
 const Named = ({ text }: { text: string }) => {
@@ -39,6 +43,47 @@ const Named = ({ text }: { text: string }) => {
 };
 
 const linked = (p: Person) => p.stats?.state === 'direct' || p.stats?.state === 'relayed';
+/** Nobody here can translate. A friend's computer may, even if the friend is busy with something else. */
+function Lost({ c }: { c: Call }) {
+  const s = useApp(),
+    t = useT(),
+    [cloud, setCloud] = useState(false),
+    paid = jt.web?.cloud() && !(s.set.cloud && s.cloud?.up && !s.cloud.no),
+    can = app.helpers().slice(0, 3);
+  return (
+    <div className="strip lost">
+      {c.asked ? <Spin /> : <I n="chip" s={18} />}
+      <span className="txt">
+        {c.asked ? t('help.asked', { a: app.nameOf(c.asked) }) : t(can.length ? 'help.lost' : 'help.none')}
+      </span>
+      {!c.asked &&
+        can.map(f => (
+          <button key={f.pk} className="btn soft" onClick={() => app.askHelp(f.pk)}>
+            {t('help.ask', { a: app.nameOf(f.pk) })}
+          </button>
+        ))}
+      {paid && (
+        <button className="btn soft" onClick={() => setCloud(true)}>
+          {t('cloud.use')}
+        </button>
+      )}
+      {cloud && <CloudDialog close={() => setCloud(false)} />}
+    </div>
+  );
+}
+/** A computer that only translates: small, and clearly not a person. */
+const HelperSeat = ({ p }: { p: Person }) => {
+  const t = useT();
+  return (
+    <div className="seat helper" style={hue(p.hue)} title={t('help.seat.d')}>
+      <span className="emblem">
+        <I n="chip" s={24} />
+      </span>
+      <b>{t('help.seat', { a: app.friend(p.id) ? app.nameOf(p.id) : p.name.replace(/ \(PC\)$/, '') })}</b>
+      <small>{t(linked(p) ? 'help.works' : 'link.' + (p.stats?.state ?? 'connecting'))}</small>
+    </div>
+  );
+};
 /** One person at the table. The bubble grows and its mouth moves with the voice. */
 function Seat({ p, size }: { p: Person; size: number }) {
   const s = useApp(),
@@ -52,7 +97,7 @@ function Seat({ p, size }: { p: Person; size: number }) {
     foreign = lang && !me.includes(lang),
     known = app.friend(p.id),
     mine = s.info?.version ?? '',
-    ver = p.ready && mine ? versionCmp(p.ver ?? '0.2.0', mine) : 0;
+    ver = p.ready && mine ? fit(mine, p.ver, p.min) : 'same';
   return (
     <div
       ref={level}
@@ -86,7 +131,9 @@ function Seat({ p, size }: { p: Person; size: number }) {
       )}
       <Pop open={open} close={() => setOpen(false)} kind="card2">
         {st === 'failed' && <p className="warn">{t('link.failed.d')}</p>}
-        {!!ver && <p className="note">{t(ver < 0 ? 'ver.older' : 'ver.newer', { a: p.ver ?? '0.2.0' })}</p>}
+        {ver !== 'same' && (
+          <p className={ver.endsWith('must') ? 'warn' : 'note'}>{t('ver.' + ver, { a: p.ver ?? '0.2.0' })}</p>
+        )}
         <Range label={t('volume')} v={p.volume} max={2} set={v => app.setVolume(p.id, v)} />
         <Seg
           label={t('listen')}
@@ -107,6 +154,7 @@ function Seat({ p, size }: { p: Person; size: number }) {
           <dd>{t(p.voice ? 'voice.own' : 'voice.generic')}</dd>
         </dl>
         {p.ready && !p.caps.hear && !p.caps.translate && <p className="sub">{t('peer.noai')}</p>}
+        {p.caps.paid && <p className="sub">{t('peer.cloud')}</p>}
         {!known && p.ready && (
           <button className="btn soft" onClick={() => app.addFriend(friendCode(p.id)) === 'ok' && setOpen(false)}>
             <I n="userplus" s={17} />
@@ -242,9 +290,10 @@ export function CallView({ c, ask }: { c: Call; ask: Ask }) {
     [side, setSide] = useState<Side>(),
     [read, setRead] = useState(0),
     stick = useStick(c.lines),
-    people = [...c.people].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    people = [...c.people].sort((a, b) => +!!a.helper - +!!b.helper || (a.id < b.id ? -1 : 1)),
     n = people.length + 1,
-    size = (n <= 2 ? 132 : n <= 4 ? 112 : n <= 6 ? 92 : 76) - (side ? 18 : 0),
+    watching = c.shows.some(x => x.watching),
+    size = watching ? 44 : (n <= 2 ? 132 : n <= 4 ? 112 : n <= 6 ? 92 : 76) - (side ? 18 : 0),
     others = c.chat.filter(m => !m.system && !m.mine).length;
   useEffect(() => {
     if (side === 'chat') setRead(others);
@@ -270,12 +319,19 @@ export function CallView({ c, ask }: { c: Call; ask: Ask }) {
   const toggle = (x: Side) => setSide(side === x ? undefined : x);
   return (
     <div className="split">
-      <section className={'call' + (c.lines.length ? '' : ' quiet')}>
+      <section className={'call' + (c.lines.length || watching ? '' : ' quiet') + (watching ? ' watching' : '')}>
         <header className="top">
+          <Back />
           <span className="txt">
             <b>{c.name}</b>
             <Clock at={c.since} />
           </span>
+          {s.cloud?.busy && (
+            <small className="paid" title={t('cloud.busy.d')}>
+              <I n="globe" s={15} />
+              {t('cloud.busy')}
+            </small>
+          )}
           <IconBtn n="note" label={t('bg')} on={side === 'bg'} onClick={() => toggle('bg')} />
           <button className="btn soft" onClick={() => ask('invite')}>
             <I n="userplus" s={18} />
@@ -292,10 +348,11 @@ export function CallView({ c, ask }: { c: Call; ask: Ask }) {
           </div>
         )}
         {c.full && <div className="strip bad">{t('call.full')}</div>}
+        {c.lost && <Lost c={c} />}
+        <Showing c={c} />
+        <Watch c={c} />
         <div className="stage" data-n={n}>
-          {people.map(p => (
-            <Seat key={p.id} p={p} size={size} />
-          ))}
+          {people.map(p => (p.helper ? <HelperSeat key={p.id} p={p} /> : <Seat key={p.id} p={p} size={size} />))}
           {c.ringing && !people.some(p => p.id === c.ringing) && (
             <div className="seat ringing" style={hue(app.look(c.ringing).hue)}>
               <span className="bubble">
@@ -338,6 +395,7 @@ export function CallView({ c, ask }: { c: Call; ask: Ask }) {
             <I n={s.set.aloud ? 'speak' : 'cc'} s={22} />
             <span>{t(s.set.aloud ? 'aloud' : 'aloud.off')}</span>
           </button>
+          <ShowButton c={c} />
           <button
             className={'ctl' + (side === 'chat' ? ' on' : '')}
             aria-pressed={side === 'chat'}

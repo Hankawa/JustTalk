@@ -5,10 +5,11 @@ import { UI_LANGS, type UiLang } from '../i18n.ts';
 import { LANGS, type Lang } from '../../shared/langs.ts';
 import { notesFor } from '../../shared/update.ts';
 import { filesFor, type Stage } from '../../shared/catalog.ts';
-import { Dialog, GB, I, Range, Seg, Spin, Switch, useApp, useT } from './common.tsx';
+import { Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
 import { LangChips, ProfileEditor } from './profile.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
 import { Identity } from './card.tsx';
+import { WebVoice, WhoTranslates } from './web.tsx';
 import { bytesOf, canWorld, Download, needsWorld, progress, usePack } from './models.tsx';
 
 export const UiLangSelect = () => {
@@ -125,18 +126,24 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
     ),
     voice: () => (
       <>
-        <p className="sub">{t('voice.d')}</p>
-        <VoiceLab />
+        {jt.web ? (
+          <WebVoice />
+        ) : (
+          <>
+            <p className="sub">{t('voice.d')}</p>
+            <VoiceLab />
+          </>
+        )}
         <Switch
           label={t('voice.learn')}
           hint={t('voice.learn.d')}
           on={x.learnVoice}
           set={v => put({ learnVoice: v, learnTold: true })}
         />
-        {!!s.voice?.n && <p className="sub">{t('voice.learned', { a: s.voice.n })}</p>}
+        {!jt.web && !!s.voice?.n && <p className="sub">{t('voice.learned', { a: s.voice.n })}</p>}
         <h3>{t('voice.who')}</h3>
         <div className="packs" role="radiogroup" aria-label={t('voice.who')}>
-          {(['all', 'self', 'none'] as const).map(k => (
+          {VOICES.map(k => (
             <button
               key={k}
               role="radio"
@@ -158,12 +165,14 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
         <hr />
         <Range label={t('mic.gain')} v={x.micGain} max={2} set={v => put({ micGain: v })} />
         <Range label={t('volume.out')} v={x.volume} max={1.5} set={v => put({ volume: v })} />
+        <Range label={t('dub')} hint={t('dub.d')} v={x.dub} max={1.5} set={v => put({ dub: v })} />
         <Range label={t('bed')} hint={t('bed.d')} v={x.bed} max={0.6} set={v => put({ bed: v })} />
         <hr />
+        <Switch label={t('duck')} hint={t('duck.d')} on={x.duck} set={v => put({ duck: v })} />
         <Switch label={t('spatial')} hint={t('spatial.d')} on={x.spatial} set={v => put({ spatial: v })} />
         <Switch label={t('echo')} on={x.echo} set={v => put({ echo: v })} />
         <Switch label={t('noise')} on={x.noise} set={v => put({ noise: v })} />
-        <Switch label={t('ptt')} hint={t('ptt.d')} on={x.ptt} set={v => put({ ptt: v })} />
+        {EAGER && <Switch label={t('ptt')} hint={t('ptt.d')} on={x.ptt} set={v => put({ ptt: v })} />}
       </>
     ),
     general: () => (
@@ -179,13 +188,20 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           ]}
         />
         <hr />
-        <Switch label={t('notify')} hint={t('notify.d')} on={x.notify} set={v => put({ notify: v })} />
+        {'Notification' in window && (
+          <Switch
+            label={t('notify')}
+            hint={t('notify.d')}
+            on={x.notify && (!jt.web || Notification.permission === 'granted')}
+            set={async v => put({ notify: v && (!jt.web || (await Notification.requestPermission()) === 'granted') })}
+          />
+        )}
         <Switch label={t('sounds')} hint={t('sounds.d')} on={x.sounds} set={v => put({ sounds: v })} />
         <Switch label={t('dnd')} hint={t('dnd.d')} on={s.me.dnd} set={v => app.setProfile({ dnd: v })} />
-        <Switch label={t('tray')} hint={t('tray.d')} on={x.tray} set={v => put({ tray: v })} />
+        {!jt.web && <Switch label={t('tray')} hint={t('tray.d')} on={x.tray} set={v => put({ tray: v })} />}
       </>
     ),
-    ai: () => <Engine />,
+    ai: () => (jt.web ? <WhoTranslates /> : <Engine />),
     net: () => <Network />,
     priv: () => (
       <>
@@ -198,14 +214,16 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           ))}
         </dl>
         <Switch label={t('priv.replay')} hint={t('priv.replay.d')} on={x.replay} set={v => put({ replay: v })} />
-        <button className="btn soft" onClick={() => jt.showFolder('data')}>
-          {t('priv.folder')}
-        </button>
+        {!jt.web && (
+          <button className="btn soft" onClick={() => jt.showFolder('data')}>
+            {t('priv.folder')}
+          </button>
+        )}
       </>
     ),
     about: () => <About />,
   };
-  const fresh = ['available', 'ready'].includes(s.update.state);
+  const fresh = !jt.web && ['available', 'ready'].includes(s.update.state);
   return (
     <Dialog title={t('settings')} onClose={close} kind="big">
       <div className="settings">
@@ -342,6 +360,17 @@ function Engine() {
         ]}
       />
       <p className="sub">{t('give.d')}</p>
+      <Seg
+        label={t('lend')}
+        v={x.lend}
+        set={v => app.setSetting({ lend: v })}
+        o={[
+          ['ask', t('give.askme')],
+          ['yes', t('give.yes')],
+          ['no', t('give.no')],
+        ]}
+      />
+      <p className="sub">{t('lend.d')}</p>
       <label className="field">
         <span>{t('ai.device')}</span>
         <select value={x.device} disabled={!!s.call} onChange={v => app.setSetting({ device: v.target.value })}>
@@ -474,7 +503,7 @@ function About() {
           </small>
           {(u.state === 'current' || u.state === 'error') && <small>{t('up.at', { a: at(u.at) })}</small>}
         </span>
-        {u.state === 'available' ? (
+        {jt.web ? null : u.state === 'available' ? (
           <button className="btn main" onClick={() => void jt.downloadUpdate()}>
             <I n="down" s={18} />
             {t('download')}
@@ -511,23 +540,27 @@ function About() {
           <Notes text={u.notes} />
         </>
       )}
-      <Switch
-        label={t('up.auto')}
-        hint={t('up.auto.d')}
-        on={s.set.autoUpdate}
-        set={v => app.setSetting({ autoUpdate: v })}
-      />
-      <div className="acts">
-        <button className="btn text" onClick={() => jt.openExternal(REPO)}>
-          GitHub
-        </button>
-        <button className="btn text" onClick={() => jt.openExternal(REPO + '/issues')}>
-          {t('about.feedback')}
-        </button>
-        <button className="btn text" onClick={() => jt.showFolder('logs')}>
-          {t('about.logs')}
-        </button>
-      </div>
+      {!jt.web && (
+        <Switch
+          label={t('up.auto')}
+          hint={t('up.auto.d')}
+          on={s.set.autoUpdate}
+          set={v => app.setSetting({ autoUpdate: v })}
+        />
+      )}
+      {!jt.web && (
+        <div className="acts">
+          <button className="btn text" onClick={() => jt.openExternal(REPO)}>
+            GitHub
+          </button>
+          <button className="btn text" onClick={() => jt.openExternal(REPO + '/issues')}>
+            {t('about.feedback')}
+          </button>
+          <button className="btn text" onClick={() => jt.showFolder('logs')}>
+            {t('about.logs')}
+          </button>
+        </div>
+      )}
     </>
   );
 }

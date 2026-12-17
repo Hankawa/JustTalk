@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deflateSync } from 'node:zlib';
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { deflateSync, gunzipSync, gzipSync } from 'node:zlib';
 import {
   CardError,
   getChunk,
@@ -11,7 +12,7 @@ import {
   openIdentityCard,
   pack,
   putChunk,
-} from '../../src/main/card.ts';
+} from '../../src/shared/card.ts';
 /** The smallest real PNG: one pixel. */
 const png = (() => {
   const base = Buffer.concat([
@@ -33,6 +34,7 @@ const SK = 'ab'.repeat(32),
     dms: { f1: [{ id: '1', at: 1, text: '秘密的话' }] },
     bounds: { width: 3 },
   };
+/** as Node writes it */ const hex = (b: Uint8Array) => Buffer.from(b);
 const code = (c: string) => (e: any) => e instanceof CardError && e.code === c;
 test('an identity travels inside a picture and comes back whole', async () => {
   const card = await makeIdentityCard(png, { db: pack(db, true) }, 'correct horse');
@@ -44,7 +46,7 @@ test('an identity travels inside a picture and comes back whole', async () => {
 });
 test('nothing can be read or changed without the password', async () => {
   const card = await makeIdentityCard(png, { db: pack(db, true) }, 'correct horse'),
-    text = card.toString('latin1');
+    text = hex(card).toString('latin1');
   for (const s of [SK, Buffer.from(SK, 'hex').toString('latin1'), Buffer.from('小林').toString('latin1'), 'friends'])
     assert.ok(!text.includes(s));
   await assert.rejects(openIdentityCard(card, 'correct horsE'), code('password'));
@@ -55,7 +57,7 @@ test('nothing can be read or changed without the password', async () => {
 });
 test('two cards of the same person with the same password have nothing in common', async () => {
   const [a, b] = await Promise.all([0, 1].map(() => makeIdentityCard(png, { db: pack(db, true) }, 'correct horse')));
-  const tail = (c: Buffer) => getChunk(c, 'jtIc')!.subarray(-200).toString('hex');
+  const tail = (c: Uint8Array) => hex(getChunk(c, 'jtIc')!).subarray(-200).toString('hex');
   assert.notEqual(tail(a), tail(b));
 });
 test('other pictures, broken files and cards from the future are told apart', async () => {
@@ -66,9 +68,9 @@ test('other pictures, broken files and cards from the future are told apart', as
   const hurt = Buffer.from(card);
   hurt[hurt.length - 60] ^= 255;
   assert.throws(() => inspect(hurt), code('damaged'));
-  const raw = getChunk(card, 'jtIc')!.toString('latin1').replace('{"v":1', '{"v":9');
+  const raw = hex(getChunk(card, 'jtIc')!).toString('latin1').replace('{"v":1', '{"v":9');
   assert.throws(() => inspect(putChunk(png, 'jtIc', Buffer.from(raw, 'latin1'))), code('newer'));
-  const greedy = getChunk(card, 'jtIc')!.toString('latin1').replace('"n":131072', '"n":1073741824');
+  const greedy = hex(getChunk(card, 'jtIc')!).toString('latin1').replace('"n":131072', '"n":1073741824');
   assert.throws(() => inspect(putChunk(png, 'jtIc', Buffer.from(greedy, 'latin1'))), code('damaged'));
 });
 test('a name card holds the friend code and no secret', () => {
@@ -148,4 +150,25 @@ test('on a new computer the card brings the person, the computer keeps its devic
   assert.deepEqual(m.settings, { theme: 'dark', mic: 'local mic' });
   assert.equal(m.modelsDir, 'D:/m');
   assert.equal(m.onboarded, true);
+});
+test('cards written by 0.2.2 can be read, and 0.2.2 can read ours', async () => {
+  // 0.2.2 used the functions of Node: the same steps, written down once more and independently
+  const pw = 'correct horse',
+    key = (k: any) => scryptSync(pw, Buffer.from(k.salt, 'base64'), 32, { N: k.n, r: k.r, p: k.p, maxmem: 1 << 30 });
+  const kdf = { n: 1 << 17, r: 8, p: 1, salt: randomBytes(16).toString('base64') },
+    iv = randomBytes(12),
+    head = Buffer.from(JSON.stringify({ v: 1, at: 5, kdf, iv: iv.toString('base64') }) + '\n'),
+    c = createCipheriv('aes-256-gcm', key(kdf), iv);
+  c.setAAD(head);
+  const body = Buffer.concat([c.update(gzipSync(JSON.stringify({ db: pack(db, true) }))), c.final()]),
+    old = putChunk(png, 'jtIc', Buffer.concat([head, c.getAuthTag(), body]));
+  assert.equal((await openIdentityCard(old, pw)).db.sk, SK);
+  const raw = hex(getChunk(await makeIdentityCard(png, { db: pack(db, true) }, pw), 'jtIc')!),
+    i = raw.indexOf(10),
+    h = JSON.parse(raw.toString('utf8', 0, i)),
+    d = createDecipheriv('aes-256-gcm', key(h.kdf), Buffer.from(h.iv, 'base64'));
+  d.setAAD(raw.subarray(0, i + 1));
+  d.setAuthTag(raw.subarray(i + 1, i + 17));
+  const back = JSON.parse(gunzipSync(Buffer.concat([d.update(raw.subarray(i + 17)), d.final()])).toString());
+  assert.equal(back.db.name, '小林');
 });

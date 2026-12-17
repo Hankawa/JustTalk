@@ -1,7 +1,7 @@
 {
   "name": "justtalk",
   "productName": "JustTalk",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Voice chat where everyone speaks their own language and hears everyone else in theirs.",
   "license": "MIT",
   "private": true,
@@ -10,6 +10,8 @@
   "scripts": {
     "native": "node scripts/fetch-native.mjs",
     "build": "node scripts/build.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "web": "npm run build:web && node --env-file-if-exists=server/.env --import=data:text/javascript,process.env.JT_SERVER=1 dist-server/server.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-force-exit --test-timeout=60000 --experimental-strip-types --no-warnings test/unit/*.test.ts",

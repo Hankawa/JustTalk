@@ -4,9 +4,15 @@ export type UpdateState =
   | { state: 'checking' }
   | { state: 'current'; at: number }
   | { state: 'error'; reason: 'offline' | 'unavailable' | 'damaged' | 'disk'; at: number; version?: string }
-  | { state: 'available'; version: string; notes: string; bytes: number }
+  | {
+      state: 'available';
+      version: string;
+      notes: string;
+      bytes: number;
+      /** this version no longer works */ must?: boolean;
+    }
   | { state: 'downloading'; version: string; notes: string; bytes: number; percent: number; bps: number }
-  | { state: 'ready'; version: string; notes: string };
+  | { state: 'ready'; version: string; notes: string; must?: boolean };
 
 const TITLES = {
   zh: /^#+\s*(?:简体)?中文/,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { alike, sameSound, soundIn, spoken, voiceIn } from '../../src/shared/names.ts';
 import { askName, Lore } from '../../src/engine/lore.ts';
 import { buildPrompt } from '../../src/engine/mt.ts';
+import { OWN_WORDS, ownWords } from '../../src/net/wire.ts';
 import type { LoreInput } from '../../src/shared/types.ts';
 import type { Lang } from '../../src/shared/langs.ts';
 test('nicknames are reduced to what people say', () => {
@@ -100,6 +101,19 @@ test('foreign names are ordered, everyday words only explained, the rest is not 
   assert.ok(!a.notes.some(n => n.includes('团子')));
   assert.ok(l.hints('晚上开黑吗', 'en').notes.some(n => n.includes('一起打游戏')));
   assert.deepEqual(l.hints('你好', 'en'), { terms: [], notes: ['我们常一起玩 VRChat。'] });
+});
+test('a message from another place brings its own description', async () => {
+  const l = await lore();
+  assert.deepEqual(l.hints('你好', 'en', '这个频道：做饭').notes, ['这个频道：做饭']);
+  assert.deepEqual(l.hints('你好', 'en', '').notes, [], 'nothing known about that place');
+  const long = '我昨天晚上回家的时候在楼下碰到了以前的同学，聊了很久才上楼，结果把晚饭的事情完全忘记了。';
+  assert.deepEqual(l.hints(long, 'en', '这个频道：做饭').notes, [], 'a long sentence explains itself');
+});
+test('a list of own words stays short and keeps the latest', () => {
+  const w = ownWords([...Array.from({ length: 30 }, (_, i) => 'w' + i), 'w29', ' x ', '', 7]);
+  assert.equal(w.length, OWN_WORDS);
+  assert.deepEqual(w.slice(-2), ['w29', 'x']);
+  assert.deepEqual(ownWords('nothing'), []);
 });
 test('captions show the nickname, the voice says it', async () => {
   const l = await lore();

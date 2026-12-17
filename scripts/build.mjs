@@ -22,6 +22,7 @@ const node = {
 await Promise.all([
   build({ ...node, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.cjs' }),
   build({ ...node, entryPoints: ['src/engine/host.ts'], outfile: 'dist/engine.cjs' }),
+  build({ ...node, entryPoints: ['src/capture/host.ts'], outfile: 'dist/capture.cjs' }),
   build({
     ...common,
     platform: 'node',

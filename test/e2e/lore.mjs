@@ -45,19 +45,27 @@ try {
   // background is written before anybody else is there, in the group page
   for (const x of cs) await x.page.evaluate(`localStorage.panel = '1'`);
   await a.page.locator('.item', { hasText: '周五开黑' }).click();
-  await a.page.locator('.lore textarea').fill('我们常一起玩 VRChat，“模型”指虚拟形象。');
+  const about = x => x.page.evaluate(`window.__jt.aboutOf({kind:'group',id:'${secret}'})`),
+    until = async (x, text) => {
+      for (let i = 0; i < 40 && !(await about(x)).includes(text); i++) await sleep(250);
+      if (!(await about(x)).includes(text)) throw new Error('no description: ' + (await about(x)));
+    };
+  await a.page.getByLabel('群组介绍').fill('我们常一起玩 VRChat，“模型”指虚拟形象。');
+  await a.page.getByLabel('群组介绍').blur();
+  ok(
+    'the description of the group is enough, there is no second field',
+    (await a.page.locator('.lore textarea').count()) === 0,
+  );
   await a.page.locator('.lore input').fill('开黑 = 一起打游戏');
   await a.page.locator('.lore form button').click();
-  await a.wait(s => s.groups[0].lore?.words.length === 1 && s.groups[0].lore.about.includes('VRChat'), 5000);
+  await a.wait(s => s.groups[0].lore?.words.length === 1, 5000);
+  await until(a, 'VRChat');
   ok('background and a word are saved from the group page', true);
   await a.shot('lore-group');
   for (const x of cs) await x.page.evaluate(`window.__jt.join('${secret}','周五开黑','group')`);
   await Promise.all(cs.map(x => x.wait(s => s.call?.people.length === 2 && s.call.people.every(p => p.ready), 45000)));
-  await Promise.all(
-    [b, c].map(x =>
-      x.wait(s => s.groups[0].lore?.about.includes('VRChat') && s.groups[0].lore.words[0]?.w === '开黑', 10000),
-    ),
-  );
+  await Promise.all([b, c].map(x => x.wait(s => s.groups[0].lore?.words[0]?.w === '开黑', 10000)));
+  await Promise.all([b, c].map(x => until(x, 'VRChat')));
   ok('everyone in the group receives it on joining', true);
   ok(
     'the group remembers its members',
@@ -129,8 +137,12 @@ try {
   await a.page.locator('.said form input').fill(t2.replace('地图', '幻月岛'));
   await a.page.locator('.said form button').click();
   await a.page.getByText('记住“幻月岛”').click();
-  await Promise.all(cs.map(x => x.wait(s => s.groups[0].lore.words.some(w => w.w === '幻月岛'), 8000)));
-  ok('the corrected word is remembered for the whole group', true, k2 ? t2 : '');
+  await a.wait(s => s.me.words.includes('幻月岛'), 8000);
+  ok('the corrected word is remembered as one of mine', true, k2 ? t2 : '');
+  ok(
+    'and stays here while my own computer recognises me',
+    (await c.state(`s => s.call.people.find(p => p.id === '${pk[0]}').words.length`)) === 0,
+  );
   await a.shot('lore-fixed');
   // original voice for somebody I half understand
   await c.page.locator('.seat', { hasText: 'はると' }).locator('.bubble').click();
@@ -152,10 +164,8 @@ try {
     (await c.page.evaluate(`window.__jt.mixer.voice('${pk[1]}').foreign`)) === false,
   );
   // edited by somebody else, during the call
-  await b.page.getByRole('button', { name: '背景情報', exact: true }).click();
-  await b.page.locator('.panel .lore textarea').fill('VRChatで遊ぶ仲間です。');
-  await b.page.keyboard.press('Escape');
-  await Promise.all([a, c].map(x => x.wait(s => s.groups[0].lore.about.startsWith('VRChatで'), 8000)));
+  await b.page.evaluate(`window.__jt.setGroup('${secret}',{about:'VRChatで遊ぶ仲間です。'})`);
+  await Promise.all([a, c].map(x => until(x, 'VRChatで')));
   ok('anyone can edit the background during a call, newest wins', true);
   for (const x of cs) await x.page.evaluate('window.__jt.hangup()');
   await sleep(800);
@@ -169,7 +179,7 @@ try {
   });
   ok(
     'background survives a restart',
-    await cs[1].state(s => s.groups[0].lore?.words.length === 2 && s.groups[0].lore.about.startsWith('VRChatで')),
+    (await cs[1].state(s => s.groups[0].lore?.words.length === 1)) && (await about(cs[1])).includes('VRChatで'),
   );
   // notes about a friend are private until shared
   await cs[1].wait(s => s.relays.some(r => r.up), 20000);

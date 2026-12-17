@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent as Ptr } from 'react';
 import { app, type Friend } from '../app.ts';
 import { LANG, LANGS, type Lang } from '../../shared/langs.ts';
 import { MAX_BYTES, PICTURE_SIZE } from '../../net/pictures.ts';
+import { OWN_WORDS } from '../../net/wire.ts';
 import { Dialog, I, IconBtn, Range, Sure, useApp, useT } from './common.tsx';
 import { Face, FACES, faceOf, GroupPic, hue } from './face.tsx';
 import { Background } from './background.tsx';
@@ -14,6 +15,7 @@ export const HUES = [12, 38, 70, 110, 150, 185, 215, 250, 285, 325];
 async function encode(c: HTMLCanvasElement): Promise<Uint8Array | undefined> {
   for (const q of [0.9, 0.82, 0.74, 0.64, 0.52, 0.4, 0.28, 0.15]) {
     const b = await new Promise<Blob | null>(r => c.toBlob(r, 'image/webp', q));
+    if (b && b.type !== 'image/webp') return undefined; // Safari writes no WebP, and nothing else is accepted by others
     if (b && b.size <= MAX_BYTES) return new Uint8Array(await b.arrayBuffer());
   }
   return undefined;
@@ -191,12 +193,12 @@ export function PictureEditor({ size = 112 }: { size?: number }) {
   );
 }
 
-const list = (v: string) =>
+const list = (v: string, n = 5) =>
   v
     .split(/[,，、;；]/)
     .map(x => x.trim().slice(0, 24))
     .filter(Boolean)
-    .slice(0, 5);
+    .slice(0, n);
 export function LangChips({ on, set, not }: { on: Lang[]; set: (l: Lang[]) => void; not?: Lang }) {
   return (
     <div className="chips">
@@ -245,6 +247,20 @@ export function ProfileEditor() {
           onBlur={e => app.setProfile({ aka: list(e.target.value) })}
         />
         <small>{t('p.aka.d')}</small>
+      </label>
+      <label className="field">
+        <span>{t('p.words')}</span>
+        <input
+          key={s.me.words.join()}
+          maxLength={500}
+          defaultValue={s.me.words.join(', ')}
+          placeholder={t('p.words.ph')}
+          onBlur={e => {
+            const words = list(e.target.value, OWN_WORDS);
+            if (words.join() !== s.me.words.join()) app.setProfile({ words });
+          }}
+        />
+        <small>{t('p.words.d', { n: OWN_WORDS })}</small>
       </label>
       <div className="field">
         <span>{t('p.learning')}</span>

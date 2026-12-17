@@ -1,0 +1,348 @@
+/* The browser version: no window frame, and room for phones. Loaded before the common styles, so everything here names .web first. */
+.web #root {
+  grid-template-rows: minmax(0, 1fr);
+}
+.web,
+.web body,
+.web #root {
+  height: 100dvh;
+}
+.web body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+.web dialog,
+.web .dlg {
+  max-height: calc(100dvh - 32px);
+}
+.web dialog.big {
+  height: min(680px, calc(100dvh - 32px));
+}
+.web .view {
+  border-radius: 0;
+}
+.web .sidehead {
+  padding-top: 10px;
+}
+.web .ob .page {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+}
+.web .keep.inlist {
+  display: none;
+}
+.start .body {
+  align-content: safe center;
+}
+.start .wide {
+  min-width: 160px;
+  min-height: 44px;
+}
+.web .backbtn,
+.web .side .tiles {
+  display: none;
+}
+/* fingers are wider than pointers, and nothing can hover */
+@media (pointer: coarse) {
+  .web .tools2 {
+    opacity: 1;
+  }
+  .web .tools2 {
+    opacity: 1;
+  }
+  .web .tools {
+    opacity: 1;
+  }
+  .web .tools .icon {
+    width: 36px;
+    height: 36px;
+  }
+  .web input:not([type='checkbox'], [type='range'], [type='radio']),
+  .web select,
+  .web textarea {
+    font-size: 16px; /* below that, Safari zooms in */
+  }
+}
+/* phones: one thing at a time, the list or what was opened from it */
+@media (max-width: 620px) {
+  .web .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .web .app:not(.deep) > .view,
+  .web .app.deep > .side {
+    display: none;
+  }
+  .web .side {
+    padding: max(6px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom));
+  }
+  .web .side .home {
+    display: none;
+  }
+  .web .sidehead {
+    flex-direction: row;
+    justify-content: space-between;
+  }
+  .web .sidehead::before {
+    content: 'JustTalk';
+    font-size: 20px;
+    font-weight: 700;
+    padding-left: 6px;
+  }
+  .web .sidehead .pop {
+    left: auto;
+    right: 0;
+  }
+  .web .mebar {
+    flex-direction: row;
+  }
+  .web .side .list {
+    margin: 0 -14px;
+    padding: 0 14px;
+  }
+  .web .side .tiles {
+    display: grid;
+    gap: 9px;
+    padding: 6px 0 4px;
+  }
+  .web .side .tile {
+    padding: 11px;
+    gap: 10px;
+    border-radius: 16px;
+  }
+  .web .side .tile span {
+    width: 38px;
+    height: 38px;
+  }
+  .web .side .item {
+    justify-content: flex-start;
+    padding: 9px 8px;
+  }
+  .web .side .item > .txt {
+    display: grid;
+  }
+  .web .side .item time {
+    display: block;
+  }
+  .web .side .item .faces,
+  .web .engine,
+  .web .callcard .icon {
+    display: flex;
+  }
+  .web .callcard .icon {
+    justify-content: center;
+    align-items: center;
+  }
+  .web .callcard .txt {
+    display: grid;
+  }
+  .web .callcard > button:first-child {
+    justify-content: flex-start;
+    padding: 6px 8px;
+  }
+  .web .side .end {
+    position: static;
+  }
+  .web .side h3 {
+    justify-content: space-between;
+    padding: 12px 2px 4px 9px;
+  }
+  .web .side h3 > span {
+    display: inline;
+  }
+  .web .side .hint {
+    display: block;
+  }
+  .web .backbtn {
+    display: grid;
+    margin-left: -6px;
+  }
+  .web .view {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .web .top {
+    padding-inline: 10px;
+  }
+  .web .call > .top {
+    padding-left: 10px;
+  }
+  /* icons only: the name of the call needs the room */
+  .web .call > .top :is(.btn, .paid) {
+    font-size: 0;
+    gap: 0;
+    padding-inline: 10px;
+  }
+  .web .panel {
+    width: 100%;
+    border: 0;
+  }
+  .web .msgs {
+    padding-inline: 12px;
+  }
+  .web .msg .body {
+    max-width: 84%;
+  }
+  .web .said .line {
+    flex-wrap: wrap;
+  }
+  .web .said .tools {
+    flex-basis: 100%;
+    padding-left: 47px;
+    margin-top: -4px;
+  }
+  .web .said.mine .tools {
+    justify-content: flex-end;
+    padding: 0;
+  }
+  /* tools only under the latest lines: otherwise they take more room than the words */
+  .web .said:not(:nth-last-child(-n + 2)) .tools {
+    display: none;
+  }
+  .web .composer {
+    margin: 6px 10px 10px;
+  }
+  .web .stage {
+    gap: 10px;
+    padding: 6px 10px 12px;
+  }
+  .web .stage .seat {
+    width: 104px;
+  }
+  .web .stage:not([data-n='1'], [data-n='2']) .seat {
+    width: 82px;
+  }
+  .web .stage:not([data-n='1'], [data-n='2']) .bubble .face {
+    --s: 60px !important;
+  }
+  .web .stage:is([data-n='1'], [data-n='2']) .bubble .face {
+    --s: 92px !important;
+  }
+  .web .watch {
+    margin: 0 0 6px;
+    flex: 0 0 auto;
+    aspect-ratio: 16 / 9;
+  }
+  .web .call.watching .stage .bubble .face {
+    --s: 40px !important;
+  }
+  .web .call.watching .talk {
+    flex: 1 1 60px;
+  }
+  .web .watch:not([data-n='1']) {
+    grid-template-columns: minmax(0, 1fr);
+    aspect-ratio: 16 / 18;
+    flex: 0 1 auto;
+  }
+  .web .watch.full {
+    aspect-ratio: auto;
+  }
+  .web .scr {
+    border-radius: 0;
+  }
+  .web .bar {
+    gap: 8px;
+    padding: 8px 10px 12px;
+  }
+  .web .ctl {
+    flex: 1;
+    max-width: 76px;
+    min-width: 0;
+    min-height: 52px;
+  }
+  .web .ctl.hang {
+    margin-left: 4px;
+  }
+  .web .card2 {
+    position: fixed;
+    inset: auto 10px max(10px, env(safe-area-inset-bottom)) 10px;
+    width: auto;
+    max-width: none;
+    translate: none;
+    z-index: 40;
+  }
+  .web .showcard,
+  .web .showing {
+    flex-wrap: nowrap !important;
+  }
+  .web .strip {
+    flex-wrap: wrap;
+    padding: 9px 14px;
+    justify-content: flex-end;
+  }
+  .web .strip > .txt {
+    flex: 1 1 70%;
+  }
+  .web dialog {
+    width: calc(100vw - 20px);
+  }
+  .web .dlg {
+    padding: 14px 18px 18px;
+  }
+  .web dialog.big {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .web .big > .dlg {
+    max-height: 100dvh;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  .web .settings {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .web .settings nav {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding: 2px 14px 8px;
+    scrollbar-width: none;
+  }
+  .web .settings nav button {
+    width: auto;
+    flex: none;
+    padding: 8px 13px;
+  }
+  .web .settings nav button span {
+    display: inline;
+  }
+  .web .settings nav .i {
+    display: none;
+  }
+  .web .row.range {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .web .row.range > span {
+    flex-basis: 100%;
+  }
+  .web .row.range input {
+    flex: 1;
+  }
+  .web .incoming {
+    inset-inline: 10px;
+    width: auto;
+  }
+  .web .ob .body {
+    padding: 22px 20px;
+    align-content: start;
+  }
+  .web .ob .page footer {
+    padding: 10px 20px max(14px, env(safe-area-inset-bottom));
+  }
+  .web .start .wide {
+    flex: 1;
+    margin-left: 14px;
+  }
+  .web .keep.inpage {
+    display: none;
+  }
+  .web .keep.inlist {
+    display: flex;
+    border-radius: 16px;
+    margin: 4px 0 8px;
+  }
+}

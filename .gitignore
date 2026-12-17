@@ -1,6 +1,8 @@
 node_modules/
 .lab/
 dist/
+dist-web/
+dist-server/
 release/
 resources/native/
 *.log

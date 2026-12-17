@@ -1,0 +1,244 @@
+// What the desktop program's main process does for the window, done by the browser instead. The rest of the app does not notice the difference.
+import type { Bridge, CardInfo, WebInfo } from '../renderer/engine-client.ts';
+import {
+  CardError,
+  inspect,
+  makeIdentityCard,
+  makeNameCard,
+  merge,
+  openIdentityCard,
+  owner,
+  pack,
+  usePictures,
+} from '../shared/card.ts';
+import { getPublicKey, hexToBytes, token } from '../net/crypto.ts';
+import type { UpdateState } from '../shared/update.ts';
+import { data, pictures } from './db.ts';
+import { WebEngine } from './engine.ts';
+
+declare const __VERSION__: string;
+/** Set by the server, see server/config.mjs. Everything is optional: without it the app works with public servers only. */
+interface Config {
+  relays?: string[];
+  ice?: boolean;
+  cloud?: { by: string; voices: boolean };
+}
+const base = new URL('./', location.href.split('#')[0]).href;
+let config: Config = {};
+const answer = async <T>(f: () => Promise<T> | T): Promise<T | { error: string }> => {
+  try {
+    return await f();
+  } catch (e) {
+    return { error: e instanceof CardError ? e.code : 'failed' };
+  }
+};
+
+// ---- links: /#join/<secret>/<name> and /#add/<friend code>. What follows the # is never sent to the server. ---------------------
+const taken = () => {
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+};
+const linkHere = () => (/^#(join|add)\//.test(location.hash) ? location.href : undefined);
+
+// ---- files ----------------------------------------------------------------------------------------------------------------------
+function pick(accept: string): Promise<File | undefined> {
+  return new Promise(ok => {
+    const i = document.createElement('input');
+    i.type = 'file';
+    i.accept = accept;
+    i.onchange = () => ok(i.files?.[0]);
+    i.oncancel = () => ok(undefined);
+    i.click();
+  });
+}
+function give(name: string, b: Uint8Array<ArrayBuffer>) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([b], { type: 'image/png' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+}
+
+// ---- identity cards, the same files as on the desktop ------------------------------------------------------------------------------
+let card: { file: Uint8Array; open?: any } | undefined;
+const load = (file: Uint8Array): CardInfo => {
+  const k = inspect(file);
+  card = k.kind === 'identity' ? { file } : undefined;
+  return k;
+};
+
+// ---- a phone must not fall asleep in the middle of a call ----------------------------------------------------------------------------
+let awake: { release(): Promise<void> } | undefined,
+  calling = false;
+async function stayAwake() {
+  if (!calling || awake || document.visibilityState !== 'visible') return;
+  const l = await (navigator as any).wakeLock?.request('screen').catch(() => undefined);
+  if (!l) return;
+  awake = l;
+  l.addEventListener('release', () => (awake = undefined));
+  if (!calling) void l.release();
+}
+document.addEventListener('visibilitychange', () => void stayAwake());
+
+// ---- the server may get a new version while the page is open. It keeps working; the person decides when to load the new one. ---------
+let built: number | undefined,
+  tell: (s: UpdateState) => void = () => {};
+async function look() {
+  if (document.visibilityState !== 'visible') return;
+  try {
+    const v = await (
+      await fetch(base + 'version.json', { cache: 'no-store', signal: AbortSignal.timeout(8000) })
+    ).json();
+    built ??= v.built;
+    if (v.built !== built) tell({ state: 'ready', version: String(v.version), notes: '' });
+  } catch {
+    /* offline: later */
+  }
+}
+void look();
+setInterval(() => void look(), 20 * 60e3);
+document.addEventListener('visibilitychange', () => void look());
+
+const engine = new WebEngine(base);
+const nothing = async () => {};
+const never = () => () => {};
+export const web: WebInfo = {
+  base,
+  relays: () => config.relays ?? [],
+  cloud: () => config.cloud,
+  canText: () => engine.canText,
+  async ice() {
+    if (!config.ice) return [];
+    try {
+      return (await (await fetch(base + 'api/ice', { signal: AbortSignal.timeout(4000) })).json()).servers ?? [];
+    } catch {
+      return [];
+    }
+  },
+};
+const bridge: Bridge = {
+  web,
+  async load() {
+    const [db] = await Promise.all([
+      data.all(),
+      fetch(base + 'config.json', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+        .then(r => r.json())
+        .then(c => (config = c))
+        .catch(() => {}),
+    ]);
+    return db;
+  },
+  save: async (k, v) => void (await data.set(k, v)),
+  info: async () => ({
+    version: __VERSION__,
+    cpu: '',
+    cores: navigator.hardwareConcurrency || 4,
+    ramGB: 0,
+    locale: navigator.language,
+    link: linkHere(),
+    e2e: false,
+    data: '',
+  }),
+  pictures: () => pictures.all(),
+  savePicture: (h, b) => pictures.save(h, b),
+  keepPictures: h => pictures.keep(h),
+  reload: async () => location.reload(),
+  linkTaken: taken,
+  openExternal: u => {
+    if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener,noreferrer');
+  },
+  inCall: on => {
+    calling = on;
+    if (on) void stayAwake();
+    else void awake?.release();
+  },
+  engineLink: async () => {
+    const { port1, port2 } = new MessageChannel();
+    engine.serve(port1);
+    window.postMessage('jt:engine-port', location.origin, [port2]);
+  },
+  onLink: f => {
+    const h = () => {
+      const l = linkHere();
+      if (l) f(l);
+    };
+    addEventListener('hashchange', h);
+    return () => removeEventListener('hashchange', h);
+  },
+  cardLoad: b => answer(() => load(b)),
+  cardPick: () =>
+    answer(async () => {
+      const f = await pick('image/png');
+      return f && load(new Uint8Array(await f.arrayBuffer()));
+    }) as Promise<CardInfo | { error: string } | undefined>,
+  cardSave: o =>
+    answer(async () => {
+      let out: Uint8Array<ArrayBuffer>;
+      if (o.kind === 'name') out = makeNameCard(o.png, o.code, o.name);
+      else {
+        const db = pack(await data.all(), !!o.talks),
+          pw = String(o.password ?? '');
+        out = await makeIdentityCard(
+          o.png,
+          { app: __VERSION__, db, pictures: usePictures(db, await pictures.all()) },
+          pw,
+        );
+        if ((await openIdentityCard(out, pw)).db.sk !== db.sk) throw new CardError('damaged');
+        await data.set('cardAt', Date.now());
+      }
+      const name = `JustTalk ${o.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'card'}${o.kind === 'identity' ? ' ID' : ''}.png`;
+      give(name, out);
+      return { path: name };
+    }),
+  cardOpen: password =>
+    answer(async () => {
+      if (!card) throw new CardError('not-a-card');
+      const j = (card.open = await openIdentityCard(card.file, password));
+      return owner(j, await data.all(), getPublicKey(hexToBytes(j.db.sk)));
+    }),
+  cardApply: () =>
+    answer(async () => {
+      const j = card?.open;
+      if (!j) throw new CardError('not-a-card');
+      const here = await data.all(),
+        next = merge(here, j.db, here.sk === j.db.sk);
+      for (const [h, b] of Object.entries(j.pictures ?? {})) await pictures.save(h, b as string);
+      next.here = { id: here.here?.id ?? token(10), since: Math.max(Date.now(), (here.here?.since ?? 0) + 1) };
+      next.cardAt = Date.now(); // whoever restored from a card has one
+      await data.replace(next);
+      location.reload();
+      return true as const;
+    }),
+  cardForget: async () => {
+    card = undefined;
+  },
+  cardRenew: sk =>
+    answer(async () => {
+      if (!/^[0-9a-f]{64}$/.test(sk)) throw new CardError('damaged');
+      const here = await data.all(),
+        friends = (here.friends ?? []).map((f: any) => (f.state === 'friend' ? { ...f, state: 'out' } : f));
+      await data.replace({ ...here, sk, friends, formerly: here.sk, cardAt: undefined });
+      location.reload();
+      return true as const;
+    }),
+  // a browser tab has no window frame, notification area, updater or folders
+  setBackground: nothing,
+  checkUpdate: look,
+  downloadUpdate: nothing,
+  installUpdate: async () => location.reload(),
+  autoUpdate: nothing,
+  pickModel: async () => [],
+  pickModelsDir: async () => undefined,
+  showFolder: () => {},
+  attention: () => {},
+  focus: () => window.focus(),
+  setDevice: () => {},
+  win: () => {},
+  onMax: never,
+  onHidden: never,
+  onDnd: never,
+  onUpdate: f => {
+    tell = f;
+    return () => (tell = () => {});
+  },
+};
+(window as any).jt = bridge;

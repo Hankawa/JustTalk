@@ -11,7 +11,8 @@ import { SettingsView } from './ui/settings.tsx';
 import { Onboarding } from './ui/onboarding.tsx';
 import { AddFriend, CallInvite, Incoming, Invited, JoinRoom, NewGroup } from './ui/dialogs.tsx';
 import { CardDialog, Elsewhere } from './ui/card.tsx';
-import { Download, GiveModels, progress, Upgrade, VoiceNotes } from './ui/models.tsx';
+import { Download, GiveModels, Helping, progress, Upgrade, VoiceNotes } from './ui/models.tsx';
+import { KeepSafe, Start } from './ui/web.tsx';
 import './styles.css';
 
 /** Tells about a new version once; never in the middle of a call. */
@@ -20,14 +21,39 @@ function UpdateStrip({ ask }: { ask: (d: string) => void }) {
     t = useT(),
     [hidden, hide] = useState(() => localStorage.updateSeen as string | undefined),
     u = s.update;
+  if (app.mustUpdate && !s.call)
+    return (
+      <div className="strip bad">
+        <I n="down" s={18} />
+        <span className="txt">{t('up.must')}</span>
+        <button
+          className="btn main"
+          onClick={() => {
+            if (jt.web) return void jt.installUpdate();
+            void jt.checkUpdate();
+            ask('settings:about');
+          }}
+        >
+          {t(jt.web ? 'web.reload' : 'up.now')}
+        </button>
+      </div>
+    );
   if (s.call || (u.state !== 'available' && u.state !== 'ready') || hidden === u.state + u.version) return null;
   return (
     <div className="strip">
       <I n="down" s={18} />
-      <span className="txt">{t(u.state === 'ready' ? 'up.ready' : 'up.available', { a: u.version })}</span>
-      <button className="btn soft" onClick={() => ask('settings:about')}>
-        {t('up.view')}
-      </button>
+      <span className="txt">
+        {t(jt.web ? 'web.new' : u.state === 'ready' ? 'up.ready' : 'up.available', { a: u.version })}
+      </span>
+      {jt.web ? (
+        <button className="btn soft" onClick={() => void jt.installUpdate()}>
+          {t('web.reload')}
+        </button>
+      ) : (
+        <button className="btn soft" onClick={() => ask('settings:about')}>
+          {t('up.view')}
+        </button>
+      )}
       <IconBtn n="x" s={16} label={t('close')} onClick={() => hide((localStorage.updateSeen = u.state + u.version))} />
     </div>
   );
@@ -39,7 +65,7 @@ function Stage({ ask }: { ask: (d: string) => void }) {
     g = v.k === 'group' ? s.groups.find(x => x.secret === v.secret) : undefined;
   if (v.k === 'call' && s.call) return <CallView key={s.call.secret} c={s.call} ask={ask} />;
   if (f) return <DmView key={f.pk} f={f} />;
-  if (g) return <GroupView key={g.secret} g={g} />;
+  if (g && v.k === 'group') return <GroupView key={g.secret} g={g} ch={v.ch} />;
   return <Home ask={ask} />;
 }
 function Root() {
@@ -91,20 +117,33 @@ function Root() {
     <>
       <Bar />
       {!s.onboarded ? (
-        <Onboarding />
+        jt.web ? (
+          <Start />
+        ) : (
+          <Onboarding />
+        )
       ) : (
         <main className={'app' + (s.view.k === 'home' ? '' : ' deep')}>
           <Sidebar ask={ask} />
           <div className="view">
             <UpdateStrip ask={ask} />
             <GiveModels />
+            <Helping />
             <VoiceNotes />
-            {app.outdated && !progress(s) ? <Upgrade /> : <Download strip />}
+            <KeepSafe ask={ask} at="page" />
+            {jt.web ? null : app.outdated && !progress(s) ? <Upgrade /> : <Download strip />}
             <Stage ask={ask} />
           </div>
         </main>
       )}
-      {dlg === 'friend' && <AddFriend close={close} />}
+      {(dlg === 'friend' || (s.adding && s.onboarded)) && (
+        <AddFriend
+          close={() => {
+            close();
+            app.linkDone();
+          }}
+        />
+      )}
       {dlg === 'join' && <JoinRoom close={close} />}
       {dlg === 'group' && <NewGroup close={close} />}
       {dlg === 'invite' && <CallInvite close={close} />}
@@ -120,22 +159,23 @@ function Root() {
     </>
   );
 }
-const Bar = () => (
-  <header className="titlebar">
-    <img src="./logo.svg" alt="" width={18} height={18} />
-    <span>JustTalk</span>
-    <div>
-      <button aria-label="Minimize" onClick={() => jt.win('min')}>
-        <I n="min" s={14} />
-      </button>
-      <button aria-label="Maximize" onClick={() => jt.win('max')}>
-        <I n="max" s={13} />
-      </button>
-      <button aria-label="Close" className="x" onClick={() => jt.win('close')}>
-        <I n="x" s={14} />
-      </button>
-    </div>
-  </header>
-);
+const Bar = () =>
+  jt.web ? null : (
+    <header className="titlebar">
+      <img src="./logo.svg" alt="" width={18} height={18} />
+      <span>JustTalk</span>
+      <div>
+        <button aria-label="Minimize" onClick={() => jt.win('min')}>
+          <I n="min" s={14} />
+        </button>
+        <button aria-label="Maximize" onClick={() => jt.win('max')}>
+          <I n="max" s={13} />
+        </button>
+        <button aria-label="Close" className="x" onClick={() => jt.win('close')}>
+          <I n="x" s={14} />
+        </button>
+      </div>
+    </header>
+  );
 (window as any).__jt = app;
 createRoot(document.getElementById('root')!).render(<Root />);

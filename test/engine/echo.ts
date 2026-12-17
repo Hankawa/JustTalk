@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { makeEngine, load24, LAB } from './harness.ts';
 import { down24to16 } from '../../src/engine/audio.ts';
 import type { Lang } from '../../src/shared/langs.ts';
-const e = makeEngine('auto', 'echo') as any;
+const e = makeEngine((process.argv[2] as any) ?? 'auto', 'echo') as any;
 await e.start(['hear', 'translate']);
 const P = [
   ['小林', 'zh'],
@@ -42,13 +42,20 @@ for (let i = 0; i < 60; i++)
     k: 'hiss',
   });
 const Y = X.filter((_, i) => i % 5 === 0);
-for (const [tag, ab] of [
-  ['names only', ''],
-  ['names and background', about],
-]) {
+// what people write for people, and a full list of own words
+const rules = '这个频道：一起练习日语和打游戏，不用主动说话，安静挂机也可以。大家互相尊重，不要刷屏，说错没关系。',
+  OWN =
+    '面捕 全身追踪 捏模 换装 着色器 骨骼 穿模 预制体 烘焙 掉帧 热更新 消融实验 基线 审稿 截稿 打野 蹲草 大招 回城 推塔'.split(
+      ' ',
+    );
+for (const [tag, ab, own] of [
+  ['names only', '', []],
+  ['names and background', about, []],
+  ['a channel with rules and 20 own words', rules, OWN],
+] as [string, string, string[]][]) {
   await e.setLore({
     people: P,
-    words: [{ w: '开黑', aka: ['一起打游戏'] }],
+    words: [...own.map(w => ({ w, aka: [] })), { w: '开黑', aka: ['一起打游戏'] }],
     about: ab,
     langs: ['zh', 'ja', 'ko', 'en'],
   });
@@ -60,9 +67,20 @@ for (const [tag, ab] of [
     const h = await e.hear(x);
     e.streams.delete('t');
     n[k] = (n[k] ?? 0) + 1;
-    const hits = [...P.map(p => p.name), 'VRChat', 'Unity', '建模', '开黑', '一起打游戏', '哈鲁托', '智宇'].filter(w =>
-      h.text.includes(w),
-    ).length;
+    const hits = [
+      ...P.map(p => p.name),
+      'VRChat',
+      'Unity',
+      '建模',
+      '开黑',
+      '一起打游戏',
+      '哈鲁托',
+      '智宇',
+      '挂机',
+      '刷屏',
+      '练习日语',
+      ...own,
+    ].filter(w => h.text.includes(w)).length;
     if (hits) {
       bad[k] = (bad[k] ?? 0) + 1;
       ex.push(`${h.text.slice(0, 40)} (${h.conf.toFixed(2)}, ${(x.length / 16000).toFixed(1)}s)`);

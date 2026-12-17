@@ -13,10 +13,15 @@
 | Silero VAD model | v4/v5 ONNX | MIT | github.com/snakers4/silero-vad |
 | Electron, Chromium | 45 | MIT, BSD and others (`LICENSES.chromium.html`) | electronjs.org |
 | Mean speaker description, 1024 numbers computed from 89 recordings of FLEURS (Google) | – | CC BY 4.0 | huggingface.co/datasets/google/fleurs |
+| C++/WinRT (headers used by our capture program) | Windows SDK 10.0.26100 | MIT | github.com/microsoft/cppwinrt |
 | React | 19 | MIT | react.dev |
 | nostr-tools, @noble/hashes, @noble/curves, @noble/ciphers | – | Unlicense / MIT | github.com/nbd-wtf/nostr-tools |
 | LLVM OpenMP runtime | – | Apache-2.0 with LLVM exception | llvm.org |
 | Microsoft Visual C++ runtime | 14.x | Microsoft redistributable terms | microsoft.com |
+
+## Delivered by the browser version
+
+React, nostr-tools, @noble/* and the Silero VAD model, under the licences above. The server uses `ws` (MIT) and nostr-tools. The temporary public address uses Cloudflare's `cloudflared` (Apache-2.0), downloaded onto the server and not distributed.
 
 ## Models, downloaded after installation
 

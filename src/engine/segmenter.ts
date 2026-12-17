@@ -4,8 +4,9 @@
 //  * at a pause the recogniser starts early so its latency hides inside the pause
 // The sound is never cut where the text is cut: later words are always heard together with the ones before them.
 import { Down24to16, RATE } from './audio.ts';
-import { isFiller, isLaugh, type Hear, type Heard, type Tongues } from './asr.ts';
+import { isFiller, isLaugh, type Hear, type Heard, type Tongues } from './speech.ts';
 import { LANG, speechUnits, type Lang } from '../shared/langs.ts';
+import { Loudness } from '../shared/loudness.ts';
 
 export interface SegPiece {
   uid: number;
@@ -209,7 +210,7 @@ export class Segmenter {
       if (this.frameN === 512) {
         this.frameN = 0;
         this.vadT += 0.032;
-        this.step(this.vad(this.frame.slice()), this.loud(this.frame));
+        this.step(this.vad(this.frame.slice()), this.loudness.of(this.frame));
       }
     }
   }
@@ -226,19 +227,7 @@ export class Segmenter {
     return o;
   }
 
-  private peak = 0;
-  private floor = 0.01;
-  /** Is there sound, compared with how loud this person is and how noisy the room? The detector goes on saying "speech" for 180 ms after the last sound, and for a
-   *  second in every tenth sentence. Nobody should wait for that. */
-  private loud(f: Float32Array) {
-    let s = 0;
-    for (let i = 0; i < f.length; i++) s += f[i] * f[i];
-    const v = Math.sqrt(s / f.length);
-    this.floor = v < this.floor ? v : Math.min(0.02, this.floor * 1.006 + 1e-6); // follows a fan within seconds
-    this.peak = Math.max(v, this.peak * 0.985); // forgets a shout within two seconds
-    if (this.peak < this.floor * 25) return true; // a soft voice in a noisy room: only the detector can tell
-    return v > Math.max(this.peak * 0.05, 0.0012);
-  }
+  private loudness = new Loudness();
   /** the silence was noticed by loudness, so it is not reported late */ private exact = false;
 
   private step(speech: boolean, loud = true) {

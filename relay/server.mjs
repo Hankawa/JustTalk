@@ -4,14 +4,11 @@ import { WebSocketServer } from 'ws';
 import http from 'node:http';
 import { verifyEvent } from 'nostr-tools/pure';
 export const KIND = 25050;
-export function startRelay({ port = 7447, host = '0.0.0.0', maxConnections = 2000, perMinute = 600 } = {}) {
+/** The relay without a web server of its own: hand it connections with `wss.handleUpgrade`. */
+export function createRelay({ maxConnections = 2000, perMinute = 600 } = {}) {
   const clients = new Map();
   const stats = { forwarded: 0, rejected: 0 };
-  const server = http.createServer((q, r) => {
-    r.setHeader('content-type', 'application/json');
-    r.end(JSON.stringify({ name: 'justtalk-relay', clients: clients.size, ...stats }));
-  });
-  const wss = new WebSocketServer({ server, maxPayload: 96 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 96 * 1024 });
   wss.on('connection', ws => {
     if (clients.size >= maxConnections) return ws.close(1013);
     const c = { subs: new Map(), n: 0, t: Date.now(), alive: true };
@@ -84,25 +81,43 @@ export function startRelay({ port = 7447, host = '0.0.0.0', maxConnections = 200
       ws.ping();
     }
   }, 30000);
+  return {
+    wss,
+    stats,
+    clients,
+    close() {
+      clearInterval(beat);
+      for (const ws of clients.keys()) ws.terminate();
+      wss.close();
+    },
+  };
+}
+export function startRelay({ port = 7447, host = '0.0.0.0', ...limits } = {}) {
+  const relay = createRelay(limits),
+    server = http.createServer((q, r) => {
+      r.setHeader('content-type', 'application/json');
+      r.end(JSON.stringify({ name: 'justtalk-relay', clients: relay.clients.size, ...relay.stats }));
+    });
+  server.on('upgrade', (q, socket, head) =>
+    relay.wss.handleUpgrade(q, socket, head, ws => relay.wss.emit('connection', ws, q)),
+  );
   return new Promise((res, rej) => {
     server.once('error', rej);
     server.listen(port, host, () =>
       res({
         port: server.address().port,
-        stats,
-        clients,
+        stats: relay.stats,
+        clients: relay.clients,
         close: () =>
           new Promise(r => {
-            clearInterval(beat);
-            for (const ws of clients.keys()) ws.terminate();
-            wss.close();
+            relay.close();
             server.close(() => r());
           }),
       }),
     );
   });
 }
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replaceAll('\\', '/').split('/').pop())) {
+if (process.argv[1]?.replaceAll('\\', '/').endsWith('relay/server.mjs') || process.env.JT_RELAY) {
   const r = await startRelay({ port: +(process.env.PORT ?? 7447), host: process.env.HOST ?? '0.0.0.0' });
   console.log('JustTalk relay listening on port', r.port);
 }

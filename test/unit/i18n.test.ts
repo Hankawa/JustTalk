@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { makeT, TEXTS, UI_LANGS } from '../../src/renderer/i18n.ts';
 const ui = 'src/renderer/ui/',
-  src = [...fs.readdirSync(ui).map(f => ui + f), 'src/renderer/ui.tsx', 'src/renderer/app.ts']
+  src = [...fs.readdirSync(ui).map(f => ui + f), 'src/renderer/ui.tsx', 'src/renderer/app.ts', 'src/web/main.tsx']
     .map(f => fs.readFileSync(f, 'utf8'))
     .join('\n');
 const slots = (s: string) =>
@@ -27,15 +27,18 @@ test('every text the interface asks for exists, and none is left over', () => {
     built = [
       'add',
       'card',
+      'cloud.no',
       'ai',
       'bg.scope',
       'call',
       'link',
       'pack',
       'priv',
+      'scr',
       'set',
       'st',
       'up.error',
+      'ver',
       'verdict',
       'voice',
       'voice-',
@@ -44,7 +47,12 @@ test('every text the interface asks for exists, and none is left over', () => {
   for (const k of asked) if (!/[.-]$/.test(k)) assert.ok(en[k], 'missing ' + k);
   assert.ok(asked.length > 200);
   for (const k of Object.keys(en))
-    assert.ok(used.has(k) || built.some(b => k.startsWith(b.endsWith('-') ? b : b + '.')), 'unused ' + k);
+    assert.ok(
+      used.has(k) ||
+        (k.endsWith('@web') && k.slice(0, -4) in en) ||
+        built.some(b => k.startsWith(b.endsWith('-') ? b : b + '.')),
+      'unused ' + k,
+    );
 });
 test('numbers and names are filled in', () => {
   assert.equal(makeT('en')('invited.d', { a: 'Team' }), 'Join "Team"?');

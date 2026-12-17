@@ -6,6 +6,7 @@ import { app } from 'electron';
 import electronUpdater from 'electron-updater';
 import fs from 'node:fs';
 import path from 'node:path';
+import { versionCmp } from '../shared/compat.ts';
 import type { UpdateState } from '../shared/update.ts';
 
 const { autoUpdater } = electronUpdater;
@@ -19,6 +20,7 @@ export class Updater {
   private quiet = true;
   private notes = '';
   private bytes = 0;
+  private must = false;
   /** `feed`: test rigs only. */
   constructor(send: (s: UpdateState) => void, feed?: string) {
     this.send = send;
@@ -31,14 +33,19 @@ export class Updater {
       const notes = Array.isArray(i.releaseNotes) ? i.releaseNotes.map(n => n.note ?? '').join('\n') : i.releaseNotes;
       this.notes = (notes ?? '').slice(0, 20_000);
       this.bytes = i.files?.[0]?.size ?? 0;
-      this.set({ state: 'available', version: i.version, notes: this.notes, bytes: this.bytes });
+      // written by scripts/dist.mjs: versions below this one cannot talk to current ones any more
+      const oldest = (i as { vendor?: { oldest?: unknown } }).vendor?.oldest;
+      this.must = typeof oldest === 'string' && versionCmp(app.getVersion(), oldest) < 0;
+      this.set({ state: 'available', version: i.version, notes: this.notes, bytes: this.bytes, must: this.must });
     });
     autoUpdater.on('update-not-available', () => this.set({ state: 'current', at: Date.now() }));
     autoUpdater.on('download-progress', p => {
       if (this.state.state === 'downloading')
         this.set({ ...this.state, percent: p.percent, bps: p.bytesPerSecond, bytes: p.total || this.bytes });
     });
-    autoUpdater.on('update-downloaded', i => this.set({ state: 'ready', version: i.version, notes: this.notes }));
+    autoUpdater.on('update-downloaded', i =>
+      this.set({ state: 'ready', version: i.version, notes: this.notes, must: this.must }),
+    );
     autoUpdater.on('error', e => this.failed(e));
   }
   private log() {

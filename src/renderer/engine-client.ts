@@ -2,6 +2,8 @@ import type { Caps, EngineStatus, Piece, ProbeResult, SpeakRequest, VoiceProfile
 import type { ModelState } from '../engine/models.ts';
 import type { Lang } from '../shared/langs.ts';
 import type { UpdateState } from '../shared/update.ts';
+import type { CloudState } from '../web/cloud.ts';
+export type { CloudState };
 export type CardInfo = { kind: 'identity'; at: number } | { kind: 'name'; code: string; name: string };
 export interface CardOwner {
   name: string;
@@ -16,7 +18,28 @@ export interface CardOwner {
   /** already the identity of this computer */ same: boolean;
   /** name of the identity that would be replaced */ replaces?: string;
 }
+/** Present only in the browser version. */
+export interface WebInfo {
+  /** where this page lives, with a slash at the end; links for other people start with it */ base: string;
+  /** what the server offers; known after `load` */ relays(): string[];
+  /** the paid service of this server, if it has one: which companies do the work, and where voices would be stored */
+  cloud(): { by: string; voices: boolean } | undefined;
+  ice(): Promise<RTCIceServer[]>;
+  /** messages can be translated by the paid service */ canText(): boolean;
+}
+export interface Source {
+  id: string;
+  kind: 'screen' | 'window';
+  title: string;
+  picture: string;
+  icon?: string;
+}
 export interface Bridge {
+  /** desktop only: browsers show a list of their own */
+  screens?(): Promise<Source[]>;
+  /** pictures of it arrive on a port of their own, see feed.ts */ screenPictures?(id: string): Promise<boolean>;
+  chooseScreen?(c: { id: string; sound: 'app' | 'all' | 'none' }): Promise<void>;
+  web?: WebInfo;
   load(): Promise<any>;
   save(k: string, v: unknown): Promise<void>;
   info(): Promise<{
@@ -84,6 +107,7 @@ type Ev = {
   dropped: { stream: string; uid: number; seq: number };
   fault: string;
   link: null;
+  /** browsers only: what the paid service can do at the moment */ cloud: CloudState;
   need: { r: number; id: string; sha: string; from: number; to: number };
   needless: { r: number };
 };

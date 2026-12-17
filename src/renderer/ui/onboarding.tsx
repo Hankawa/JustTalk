@@ -32,7 +32,7 @@ const CROWD: [string, number, Lang, number][] = [
   ['0000009c21d7', 38, 'en', 72],
 ];
 /** Me among others, everybody greeting in their own language. */
-const Greeting = () => {
+export const Greeting = () => {
   const s = useApp();
   return (
     <div className="greet" aria-hidden="true">

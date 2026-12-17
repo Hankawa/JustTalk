@@ -1,5 +1,5 @@
 // Assembles resources/native from pinned upstream releases plus our patched TTS server.
-//   node scripts/fetch-native.mjs [--build-tts] [--build-llama]
+//   node scripts/fetch-native.mjs [--build-tts] [--build-llama] [--build-capture]
 // --build-tts rebuilds tts-server.exe from source (needs Visual Studio C++ and git); otherwise native/bin/tts-server.exe is used.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -108,6 +108,13 @@ if (process.argv.includes('--build-tts')) {
   fs.copyFileSync(path.join(src, 'build-qtts/tts-server.exe'), bin);
 }
 fs.copyFileSync(bin, path.join(OUT, 'llama/tts-server.exe'));
+if (process.argv.includes('--build-capture'))
+  execFileSync(
+    'powershell',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'native/build-capture.ps1')],
+    { stdio: 'inherit' },
+  );
+fs.copyFileSync(path.join(ROOT, 'native/bin/capture.exe'), path.join(OUT, 'capture.exe'));
 fs.writeFileSync(
   path.join(OUT, 'versions.json'),
   JSON.stringify(

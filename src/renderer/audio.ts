@@ -222,6 +222,31 @@ export class Mixer {
     v.src.connect(v.orig);
     v.src.connect(v.tap);
   }
+  // ---- listening only: for a call this computer merely translates ------------------------------------------------------------
+  private taps = new Map<string, { el: HTMLAudioElement; src: MediaStreamAudioSourceNode; tap: AudioWorkletNode }>();
+  async tap(id: string, s: MediaStream, f: (x: Float32Array) => void) {
+    await this.ready;
+    this.untap(id);
+    const el = new Audio();
+    el.muted = true;
+    el.srcObject = s;
+    void el.play().catch(() => {});
+    const src = this.ctx.createMediaStreamSource(s),
+      tap = new AudioWorkletNode(this.ctx, 'tap', { numberOfOutputs: 0 });
+    tap.port.onmessage = e => f(e.data);
+    src.connect(tap);
+    this.taps.set(id, { el, src, tap });
+    void this.ctx.resume();
+  }
+  untap(id?: string) {
+    for (const [k, t] of this.taps)
+      if (!id || k === id) {
+        t.src.disconnect();
+        t.tap.disconnect();
+        t.el.srcObject = null;
+        this.taps.delete(k);
+      }
+  }
   listen(id: string, f?: (x: Float32Array) => void) {
     this.voice(id).onAudio = f;
   }
@@ -252,6 +277,16 @@ export class Mixer {
   }
   setVolume(id: string, x: number) {
     this.voice(id).vol.gain.setTargetAtTime(x, this.ctx.currentTime, 0.03);
+  }
+  /** How loud translated voices are, apart from everything else. */
+  setDub(x: number) {
+    this.ttsVol = x;
+    for (const v of this.voices.values()) v.tts.gain.setTargetAtTime(x, this.ctx.currentTime, 0.03);
+  }
+  /** Is a translated voice speaking at the moment? */
+  get dubbing() {
+    for (const [id, v] of this.voices) if (!id.startsWith('~') && v.nodes.size) return true;
+    return false;
   }
   setMaster(x: number) {
     this.master.gain.setTargetAtTime(x, this.ctx.currentTime, 0.03);
@@ -442,7 +477,7 @@ export class ClipReceiver {
   }
   push(from: string, b: ArrayBuffer) {
     const u = new Uint8Array(b);
-    if (u.length < 4) return;
+    if (u.length < 4 || typeof AudioDecoder === 'undefined') return; // Safari before 26: captions only
     const n = new DataView(b).getUint16(1);
     if (n > 400 || 3 + n > u.length) return;
     let head;

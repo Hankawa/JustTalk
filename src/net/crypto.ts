@@ -9,6 +9,14 @@ export const token = (n: number) => {
   while (s.length < n) for (const b of randomBytes(n * 2)) if (b < 248 && s.length < n) s += A[b % 31];
   return s;
 };
+export const sha = (b: Uint8Array) => sha256(b);
+export const utf8 = utf8ToBytes;
+/** Like `token`, but always the same for the same bytes: at least 20 characters from 32 bytes. */
+export function tokenFrom(seed: Uint8Array, n: number): string {
+  let s = '';
+  for (let b = seed; s.length < n; b = sha256(b)) for (const x of b) if (x < 248 && s.length < n) s += A[x % 31];
+  return s;
+}
 export const tagHash = (s: string) => bytesToHex(sha256(utf8ToBytes('jt-room-tag:' + s))).slice(0, 40);
 export const roomKey = (s: string) => sha256(utf8ToBytes('jt-room-key:' + s));
 export const seal = (key: Uint8Array, data: unknown) => nip44.encrypt(JSON.stringify(data), key);
@@ -56,9 +64,13 @@ export function parseFriendCode(s: string): string | undefined {
   return b.length === 35 && c[0] === b[32] && c[1] === b[33] && c[2] === b[34] ? bytesToHex(k) : undefined;
 }
 // Room invite: "justtalk://join/<secret>#<name>". The secret is the only thing needed to find and decrypt the room.
-export const roomInvite = (secret: string, name: string) => `justtalk://join/${secret}#${encodeURIComponent(name)}`;
+// For people without the program: "https://…/#join/<secret>/<name>". Browsers never send what follows the # to the server.
+export const roomInvite = (secret: string, name: string, web?: string) =>
+  web ? `${web}#join/${secret}/${encodeURIComponent(name)}` : `justtalk://join/${secret}#${encodeURIComponent(name)}`;
 export function parseInvite(s: string): { secret: string; name: string } | undefined {
-  const m = s.trim().match(/^(?:justtalk:\/\/join\/)?([a-hj-km-np-z2-9]{20})(?:#(.*))?$/i);
+  const m =
+    s.trim().match(/^(?:justtalk:\/\/join\/)?([a-hj-km-np-z2-9]{20})(?:#(.*))?$/i) ??
+    s.trim().match(/^https?:\/\/[^\s#]+#join\/([a-hj-km-np-z2-9]{20})(?:\/([^\s/]*))?$/i);
   if (!m) return undefined;
   let name = '';
   try {

@@ -8,7 +8,17 @@ export const sleep = ms => new Promise(r => setTimeout(r, ms));
 /** Starts a real, separate JustTalk process with its own data folder. `wav`: what its microphone hears. */
 export async function launch(
   name,
-  { wav, models = path.join(LAB, 'appmodels'), fresh = true, db, args = [], exe, size = [1180, 760], env = {} } = {},
+  {
+    wav,
+    models = path.join(LAB, 'appmodels'),
+    fresh = true,
+    db,
+    args = [],
+    exe,
+    size = [1180, 760],
+    env = {},
+    real,
+  } = {},
 ) {
   const data = path.join(LAB, 'e2e', name);
   if (fresh) fs.rmSync(data, { recursive: true, force: true });
@@ -24,10 +34,13 @@ export async function launch(
     `--data-dir=${data}`,
     `--models=${models}`,
     '--e2e=1',
-    '--use-fake-ui-for-media-stream',
-    ...(wav
-      ? ['--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`]
-      : ['--use-fake-device-for-media-stream']),
+    // `real`: pictures of real windows. Chromium pretends everything or nothing, so the test has to replace the microphone itself, see mute().
+    ...(real ? [] : ['--use-fake-ui-for-media-stream']),
+    ...(real
+      ? []
+      : wav
+        ? ['--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`]
+        : ['--use-fake-device-for-media-stream']),
     ...args,
   ];
   const app = await _electron.launch({
@@ -65,3 +78,14 @@ export async function launch(
     close: () => app.close().catch(() => {}),
   };
 }
+/** Puts silence in the place of the microphone of this computer. */
+export const mute = c =>
+  c.page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const x = new AudioContext(),
+        o = x.createGain(),
+        d = x.createMediaStreamDestination();
+      o.connect(d);
+      return d.stream;
+    };
+  });

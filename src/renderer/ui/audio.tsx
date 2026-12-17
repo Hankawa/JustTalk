@@ -70,7 +70,11 @@ export function Devices({ meter }: { meter?: boolean }) {
       <label className="field">
         <span>{t('speaker')}</span>
         <span className="pair">
-          <select value={set.spk} onChange={e => app.setSetting({ spk: e.target.value })}>
+          <select
+            hidden={!('setSinkId' in AudioContext.prototype)}
+            value={set.spk}
+            onChange={e => app.setSetting({ spk: e.target.value })}
+          >
             <option value="default">{t('sysdefault')}</option>
             {opts('audiooutput')}
           </select>
@@ -80,6 +84,68 @@ export function Devices({ meter }: { meter?: boolean }) {
           </button>
         </span>
       </label>
+    </div>
+  );
+}
+
+/** Reads a text aloud into the microphone and hands over the sound. Used where no engine runs on this device. */
+export function Record({ done, failed }: { done: (x: Float32Array) => void; failed: (why: string) => void }) {
+  const s = useApp(),
+    t = useT(),
+    lang = s.me.hears[0],
+    [sec, setSec] = useState(0),
+    buf = useRef<Float32Array[]>([]),
+    on = useRef(true);
+  const stop = () => {
+    if (!on.current) return;
+    on.current = false;
+    const live = !!app.state.call,
+      x = new Float32Array(buf.current.reduce((a, b) => a + b.length, 0));
+    app.mixer.onMic = live ? p => app.ai.push('self', p) : () => {};
+    if (!live) app.mixer.closeMic();
+    let o = 0;
+    for (const b of buf.current) {
+      x.set(b, o);
+      o += b.length;
+    }
+    done(x);
+  };
+  useEffect(() => {
+    let timer: any;
+    const open = app.state.call
+      ? Promise.resolve()
+      : app.mixer.openMic({ deviceId: s.set.mic, echo: false, noise: s.set.noise, gain: s.set.micGain });
+    open.then(
+      () => {
+        const a = Date.now();
+        app.mixer.onMic = p => {
+          buf.current.push(p.slice());
+        };
+        timer = setInterval(() => {
+          const n = (Date.now() - a) / 1000;
+          setSec(n);
+          if (n > 20) stop();
+        }, 200);
+      },
+      e => failed(e.name === 'NotAllowedError' ? 'mic.denied' : 'mic.none'),
+    );
+    return () => {
+      clearInterval(timer);
+      if (!on.current) return;
+      on.current = false;
+      app.mixer.onMic = app.state.call ? p => app.ai.push('self', p) : () => {};
+      if (!app.state.call) app.mixer.closeMic();
+    };
+  }, []);
+  return (
+    <div className="stack">
+      <blockquote lang={lang} className="script rec">
+        {LANG[lang].enrol}
+      </blockquote>
+      <Meter />
+      <button className="btn main" disabled={sec < 8} onClick={stop}>
+        {t('voice.stop')} <span className="num">{Math.floor(sec)} s</span>
+      </button>
     </div>
   );
 }

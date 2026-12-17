@@ -1,0 +1,148 @@
+// Puts the browser version on a Linux machine reached over ssh. Everything lives in one folder of one user and runs as that user's own services: no root,
+// no changes to a web server or to anything else on the machine.
+//   node scripts/deploy.mjs <ssh host>              build, upload, switch over, check; goes back by itself if the new version does not answer
+//   node scripts/deploy.mjs <ssh host> --rollback   the version before
+//   node scripts/deploy.mjs <ssh host> --tunnel     also a temporary public https address (Cloudflare quick tunnel), until there is a domain
+//   node scripts/deploy.mjs <ssh host> --status
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const [host, ...flags] = process.argv.slice(2),
+  on = f => flags.includes('--' + f);
+if (!host || !/^[\w.@-]+$/.test(host)) {
+  console.log('usage: node scripts/deploy.mjs <ssh host> [--tunnel] [--rollback] [--status]');
+  process.exit(2);
+}
+const DIR = 'justtalk-web',
+  PORT = 8787,
+  KEEP = 5,
+  ssh = (script, input) =>
+    execFileSync('ssh', ['-o', 'BatchMode=yes', host, 'bash -s'], {
+      input: 'set -euo pipefail\ncd ~\n' + script,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'inherit'],
+      ...(input ?? {}),
+    }).trim(),
+  // answers within ten seconds, and with the version that was just installed
+  check = `for i in $(seq 20); do if curl -fsS -m 2 http://127.0.0.1:${PORT}/health >/dev/null 2>&1; then echo up; exit 0; fi; sleep .5; done; echo down`;
+
+const TUNNEL = {
+  url: 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.1/cloudflared-linux-amd64',
+  sha256: '0b11d07d65a43a66da5f9a883a8defe8aa5da0d69b4cfcf461601cd32cbf7657',
+};
+const address = () =>
+  ssh(
+    `journalctl --user -u justtalk-tunnel -n 400 --no-pager -o cat 2>/dev/null | grep -oE 'https://[a-z0-9-]+\\.trycloudflare\\.com' | tail -1 || true`,
+  );
+const status = () => {
+  console.log(
+    ssh(
+      `echo "version  $(basename $(readlink ${DIR}/current))"; systemctl --user show justtalk-web -p ActiveState,NRestarts,MemoryCurrent,CPUUsageNSec | tr '\\n' ' '; echo; curl -fsS -m 3 http://127.0.0.1:${PORT}/health; echo; journalctl --user -u justtalk-web -n 8 --no-pager -o cat`,
+    ),
+  );
+  const a = address();
+  if (a) console.log('address  ' + a);
+};
+
+if (on('status')) {
+  status();
+  process.exit(0);
+}
+if (on('rollback')) {
+  console.log(
+    ssh(`cd ${DIR}; now=$(basename $(readlink current)); before=$(ls -1 releases | sort | grep -B1 -x "$now" | head -1)
+[ "$before" != "$now" ] || { echo "nothing older"; exit 1; }
+ln -sfn releases/$before current; systemctl --user restart justtalk-web; echo "$now -> $before"; ${check}`),
+  );
+  process.exit(0);
+}
+
+execFileSync(process.execPath, ['scripts/build-web.mjs'], { stdio: 'inherit' });
+const id = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, ''),
+  pack = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-deploy-')),
+  tar = path.join(pack, 'release.tgz');
+fs.mkdirSync(path.join(pack, id));
+fs.cpSync('dist-web', path.join(pack, id, 'web'), { recursive: true });
+fs.copyFileSync('dist-server/server.mjs', path.join(pack, id, 'server.mjs'));
+execFileSync('tar', ['-czf', 'release.tgz', id], { cwd: pack });
+
+const unit = `[Unit]
+Description=JustTalk in the browser
+After=network.target
+
+[Service]
+WorkingDirectory=%h/${DIR}
+EnvironmentFile=-%h/${DIR}/env
+Environment=JT_SERVER=1 NODE_ENV=production HOST=127.0.0.1 PORT=${PORT} WEB_ROOT=%h/${DIR}/current/web DATA_DIR=%h/${DIR}/data
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning %h/${DIR}/current/server.mjs
+Restart=always
+RestartSec=2
+MemoryMax=512M
+CPUQuota=200%
+Nice=5
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target
+`,
+  tunnelUnit = `[Unit]
+Description=JustTalk: temporary public address
+After=justtalk-web.service
+
+[Service]
+ExecStart=%h/${DIR}/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:${PORT}
+Restart=always
+RestartSec=10
+MemoryMax=256M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
+`;
+console.log('uploading', Math.round(fs.statSync(tar).size / 1024), 'KB');
+ssh(`mkdir -p ${DIR}/releases ${DIR}/data .config/systemd/user; chmod 700 ${DIR}; touch ${DIR}/env; chmod 600 ${DIR}/env
+if ss -tlnH | awk '{print $4}' | grep -q ':${PORT}$' && ! systemctl --user is-active -q justtalk-web; then echo "port ${PORT} is taken" >&2; exit 1; fi`);
+execFileSync('scp', ['-q', '-o', 'BatchMode=yes', tar.replaceAll('\\', '/'), `${host}:${DIR}/release.tgz`], {
+  stdio: 'inherit',
+});
+fs.rmSync(pack, { recursive: true });
+const result = ssh(`cat > .config/systemd/user/justtalk-web.service <<'UNIT'
+${unit}UNIT
+cd ${DIR}
+before=$(readlink current || true)
+tar -xzf release.tgz -C releases && rm release.tgz
+ln -sfn releases/${id} current
+systemctl --user daemon-reload
+systemctl --user enable -q justtalk-web
+systemctl --user restart justtalk-web
+ok=$(${check.replace(/exit 0/, 'break').replace('; echo down', '')})
+if [ "$ok" != up ]; then
+  journalctl --user -u justtalk-web -n 15 --no-pager -o cat >&2
+  if [ -n "$before" ]; then ln -sfn "$before" current; systemctl --user restart justtalk-web; echo "failed, back to $before"; else echo failed; fi
+  exit 0
+fi
+ls -1 releases | sort -r | tail -n +${KEEP + 1} | while read r; do rm -rf "releases/$r"; done
+echo "running ${id}"`);
+console.log(result);
+if (/failed/.test(result)) process.exit(1);
+
+if (on('tunnel')) {
+  ssh(`cd ${DIR}
+if ! echo "${TUNNEL.sha256}  cloudflared" | sha256sum -c --status 2>/dev/null; then
+  curl -fsSL -m 300 -o cloudflared.new '${TUNNEL.url}'
+  echo "${TUNNEL.sha256}  cloudflared.new" | sha256sum -c --status || { echo "cloudflared: wrong checksum" >&2; rm cloudflared.new; exit 1; }
+  chmod 700 cloudflared.new; mv cloudflared.new cloudflared
+fi
+grep -q ^IP_HEADER= env || echo IP_HEADER=cf-connecting-ip >> env
+cat > ~/.config/systemd/user/justtalk-tunnel.service <<'UNIT'
+${tunnelUnit}UNIT
+systemctl --user daemon-reload
+systemctl --user enable -q justtalk-tunnel
+systemctl --user is-active -q justtalk-tunnel || systemctl --user start justtalk-tunnel
+systemctl --user restart justtalk-web`);
+  for (let i = 0; i < 20 && !address(); i++) execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},1500)']);
+}
+status();

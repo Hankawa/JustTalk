@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 // a MessagePort can only reach the page this way
 ipcRenderer.on('engine-port', e => window.postMessage('jt:engine-port', '*', e.ports));
 
+ipcRenderer.on('pictures-port', e => window.postMessage('jt:pictures-port', '*', e.ports));
+
 const call =
   (c: string) =>
   (...a: unknown[]) =>
@@ -42,6 +44,9 @@ contextBridge.exposeInMainWorld('jt', {
   cardApply: call('card:apply'),
   cardForget: call('card:forget'),
   cardRenew: call('card:renew'),
+  screens: call('screens:list'),
+  chooseScreen: call('screens:choose'),
+  screenPictures: call('screens:pictures'),
   win: (a: string) => ipcRenderer.send('win', a),
   onLink: on('app:link'),
   onMax: on('win:max'),

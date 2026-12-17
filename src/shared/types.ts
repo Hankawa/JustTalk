@@ -33,6 +33,7 @@ export interface Caps {
   writes?: Lang[];
   says?: Lang[];
   power: number;
+  /** each sentence costs money, because a hosted service does the work */ paid?: boolean;
 }
 export interface Piece {
   stream: string;
@@ -75,4 +76,7 @@ export interface SpeakRequest {
   spk?: string;
   spkSec?: number;
   mood?: number;
+  /** for the paid service: permission to use the voice this person stored there, and which of its own voices to use otherwise */
+  cloud?: string;
+  seed?: number;
 }

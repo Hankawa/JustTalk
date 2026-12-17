@@ -22,13 +22,9 @@ export const FriendCode = () => {
   );
 };
 
-export function Home({ ask }: { ask: Ask }) {
+export function Tiles({ ask }: { ask: Ask }) {
   const s = useApp(),
-    t = useT(),
-    friends = s.friends.filter(f => f.state === 'friend').sort(byPresence),
-    here = friends.filter(f => app.online(f.pk)),
-    away = friends.filter(f => !app.online(f.pk)),
-    live = s.groups.filter(g => g.secret !== s.call?.secret && app.inVoice(g.secret).length);
+    t = useT();
   const actions: [string, string, number, () => void][] = [
     ['newroom', 'wave', 38, () => void app.newRoom(t('roomname', { a: s.me.name }))],
     ['joinroom', 'door', 170, () => ask('join')],
@@ -36,29 +32,48 @@ export function Home({ ask }: { ask: Ask }) {
     ['newgroup', 'people', 225, () => ask('group')],
   ];
   return (
+    <div className="tiles">
+      {actions.map(([k, icon, h, go]) => (
+        <button key={k} className="tile" style={hue(h)} onClick={go}>
+          <span>
+            <I n={icon} s={24} />
+          </span>
+          <b>{t(k)}</b>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Home({ ask }: { ask: Ask }) {
+  const s = useApp(),
+    t = useT(),
+    friends = s.friends.filter(f => f.state === 'friend').sort(byPresence),
+    here = friends.filter(f => app.online(f.pk)),
+    away = friends.filter(f => !app.online(f.pk)),
+    // every room somebody is in, and I am not
+    live = s.groups.flatMap(g =>
+      ['', ...app.place(g).channels.flatMap(c => (c.kind === 'voice' ? [c.id] : []))].flatMap(ch =>
+        app.inVoice(g.secret, ch).length && !(s.call?.group === g.secret && (s.call.ch ?? '') === ch)
+          ? [{ g, ch }]
+          : [],
+      ),
+    );
+  return (
     <section className="page home">
-      <div className="tiles">
-        {actions.map(([k, icon, h, go]) => (
-          <button key={k} className="tile" style={hue(h)} onClick={go}>
-            <span>
-              <I n={icon} s={24} />
-            </span>
-            <b>{t(k)}</b>
-          </button>
-        ))}
-      </div>
+      <Tiles ask={ask} />
       {!!live.length && (
         <>
           <h2>{t('home.live')}</h2>
           <div className="cards wide">
-            {live.map(g => (
-              <div key={g.secret} className="card live">
+            {live.map(({ g, ch }) => (
+              <div key={g.secret + ch} className="card live">
                 <GroupPic g={g} size={52} />
                 <span className="txt">
-                  <b>{g.name}</b>
-                  <Faces pks={app.inVoice(g.secret)} size={26} max={6} />
+                  <b>{[g.name, app.channel(g, ch)?.name].filter(Boolean).join(' · ')}</b>
+                  <Faces pks={app.inVoice(g.secret, ch)} size={26} max={6} />
                 </span>
-                <button className="btn main" onClick={() => void app.join(g.secret, g.name, 'group')}>
+                <button className="btn main" onClick={() => void app.joinVoice(g.secret, ch)}>
                   {t('join')}
                 </button>
               </div>

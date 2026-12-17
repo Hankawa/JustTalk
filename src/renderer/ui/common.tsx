@@ -1,10 +1,15 @@
 // Building blocks shared by every screen.
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { app } from '../app.ts';
+import { jt } from '../engine-client.ts';
 import { makeT, type TFn } from '../i18n.ts';
 
 export const useApp = () => useSyncExternalStore(app.subscribe, app.get);
 export const useT = (): TFn => makeT(useApp().set.ui);
+/** On a phone, focusing a field opens the keyboard over half the screen: only when somebody touches it. */
+export const EAGER = !matchMedia('(pointer: coarse)').matches;
+/** Who may use my voice. A browser cannot speak itself, so "only this computer" would mean nobody there. */
+export const VOICES = jt.web ? (['all', 'none'] as const) : (['all', 'self', 'none'] as const);
 export const GB = (n: number) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(0, Math.round(n / 1e6)) + ' MB');
 
 const PATHS: Record<string, string> = {
@@ -41,7 +46,12 @@ const PATHS: Record<string, string> = {
   down: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   side: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM15 5v14',
   alert: 'M12 4 2.500 20h19zM12 10v4.500M12 17v.500',
+  screen: 'M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM9 20h6M12 16v4',
+  popout: 'M13 5h6v6M19 5l-8 8M16 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1h4',
   min: 'M5 12h14',
+  up: 'M12 19V6M6 11l6-6 6 6',
+  lower: 'M12 5v13M6 13l6 6 6-6',
+  chev: 'M7 10l5 5 5-5',
   max: 'M6 6h12v12H6z',
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.500 21a7.500 7.500 0 0 1 15 0',
   globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18',
@@ -98,6 +108,12 @@ export const IconBtn = ({
     <I n={n} s={s} />
   </button>
 );
+
+/** Phones show the list or a page, not both; elsewhere this is hidden by the styles. */
+export const Back = () => {
+  const t = useT();
+  return <IconBtn n="back" kind="backbtn" label={t('home')} onClick={() => app.go({ k: 'home' })} />;
+};
 
 export function CopyBtn({ text, label, kind = 'soft' }: { text: string; label: string; kind?: string }) {
   const t = useT(),

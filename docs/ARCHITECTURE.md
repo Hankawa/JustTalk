@@ -26,6 +26,36 @@ Everybody translates into their own language, so the listening language is a per
 
 Audio goes from the window to the engine over a MessagePort. Model servers listen on 127.0.0.1 only; the llama.cpp and speech servers require a random token. The engine restarts after a crash without ending the call.
 
+## The browser version
+
+The same window runs in a browser. `src/web/bridge.ts` replaces Electron (IndexedDB instead of a file, links, downloads) and `src/web/engine.ts` replaces the engine process behind the same calls; calls, groups, identity and interface are not written twice. `server/` hands out the page, forwards the encrypted signalling like any other relay, and issues short-lived TURN access. Running it: [WEB.md](WEB.md).
+
+A browser has no models, so somebody else does the work. From the outside it looks the same whoever does it, because every source states its abilities in the same form (`Caps`) and the rules in `src/net/plan.ts` do the rest:
+
+1. a computer in the call; versions from 0.2.0 do this without knowing about browsers
+2. a friend's computer whose owner is not in the call. It is asked over the encrypted channel, joins visibly as a helper and leaves with the last person (`src/renderer/lend.ts`)
+3. a hosted service, for people who agreed to it and only while neither of the others can do it (`server/cloud`)
+
+Whoever listens for a person without a recogniser sends them what was understood (`heard`), so they see and can correct their own words, and their voice can be learned. Messages that the receiver cannot translate are translated by their author's computer on request (`trq`, `tra`).
+
+**The hosted service is off by default and never an open bill.** Keys stay on the server. People sign in with the key of their identity; there are no accounts. Every call has to pass `server/cloud/purse.ts` first: an invitation code with an amount, a limit per person and day, limits per day and month for everybody, and a switch. The service only ever hears the person who agreed (`mayHear`), never other people in the call. Providers are behind three small interfaces; a model without a known price is not used.
+
+## Channels
+
+A group may have up to 30 channels. Each is a small signed record (`src/net/place.ts`); members pass records on like messages, and the newest valid one wins. There is no server that could say who is in charge, so it has to follow from the group itself: the secret of a new group is derived from its founder's public key, which makes the founder provable to everybody who has the secret. The founder names administrators; only their records count, unless the group is open to changes by everybody. Groups made before 0.3.0 have no founder, everybody may change them.
+
+Removing somebody cannot take away what they know. So the group gets a new key, the others receive it automatically from the founder, and the old one is abandoned.
+
+A voice channel is a room whose secret is derived from the group's secret and the channel's id. It exists without anybody creating or keeping it. Being alone or silent costs nothing: no recogniser runs while nobody is there to hear, muted microphones send no packets.
+
+## Shared screens
+
+Pictures go directly from one person to another over a connection of their own (`src/net/screens.ts`), so that they can never hold up voices. Nothing is encoded for nobody: each viewer says how large the picture is on their screen and gets that size; whoever hides the window gets nothing until it is visible again. The encoder of the graphics card is used where there is one.
+
+On the desktop the pictures come from a small program of our own (`native/capture`, handed over by `src/capture/host.ts`), because Chromium manages only 10 to 15 a second. It runs while something is shown, and makes pictures only while somebody watches. If it cannot start, Chromium takes over.
+
+Sound is taken from one program (`applicationLoopback`) or from the whole computer except JustTalk, so nobody hears themselves. Shared sound, original voices and translated voices have separate volumes, and the first is lowered while a translation is spoken. Measurements: [research/10-screens.md](research/10-screens.md).
+
 ## Decisions
 
 **Recognition happens at the speaker, translation and speech at the listener.** The speaker's microphone is the cleanest signal and each computer recognises one person. Only text travels in addition to the voice. Whoever benefits pays for the translation.
@@ -48,9 +78,13 @@ Audio goes from the window to the engine over a MessagePort. Model servers liste
 
 **A voice improves while its owner talks** (`src/shared/voicebank.ts`). The description that is made for every sentence anyway is averaged if the sentence is long and clear enough and sounds like the owner. Learning happens on the owner's computer. A voice that was only learned is given to nobody before the owner has said who may use it. Measurements: [research/5-voice.md](research/5-voice.md).
 
-**An identity moves as a picture** (`src/main/card.ts`). The identity card is a PNG with an encrypted chunk (scrypt, AES-256-GCM); the name card only holds the public friend code. An identity is active on one computer at a time: the one that was started last says so in a signed message to itself and the others stop. After a leak the owner changes to a new key, signed by the old one, and friends are asked to confirm it, because a thief could do the same. Design and risks: [research/7-identity.md](research/7-identity.md).
+**An identity moves as a picture** (`src/shared/card.ts`). The identity card is a PNG with an encrypted chunk (scrypt, AES-256-GCM); the name card only holds the public friend code. An identity is active on one computer at a time: the one that was started last says so in a signed message to itself and the others stop. After a leak the owner changes to a new key, signed by the old one, and friends are asked to confirm it, because a thief could do the same. Design and risks: [research/7-identity.md](research/7-identity.md).
 
 **People find each other over Nostr relays.** One common relay is enough. Messages are signed and encrypted end to end (NIP-44, kind 25050), including the WebRTC fingerprints. Group messages are signed by their author (kind 25051), so any member who was there can hand them to somebody who was away without being able to change them.
+
+**Context comes from what people write anyway.** The description of a channel, or else the name of the channel and the description of the group, tells the translator what a short message is about; short text messages also bring the two before them. Only the nearest level is used, because several at once translated worse. A wrong description does no harm, so there is no switch. Measurements: [research/11-context.md](research/11-context.md).
+
+**Versions agree without negotiating.** Everybody states their version and the oldest one they understand; both sides apply `fit()` from `src/shared/compat.ts`. See [PROTOCOL.md](PROTOCOL.md).
 
 **Pictures travel between friends.** A picture is cropped, re-encoded (which removes hidden data such as places) to at most 18 KB and named by its hash. Profiles carry only the hash; whoever lacks the picture asks the person, or a group member, for it and keeps it.
 
@@ -70,10 +104,16 @@ Audio goes from the window to the engine over a MessagePort. Model servers liste
 | chats, friends, notes | on this computer, not encrypted |
 | background of groups and rooms | synchronised between members, encrypted in transit |
 | notes about a friend | on this computer unless shared |
+| browser version | the same, in the browser's storage |
+| hosted service, only after agreeing | one's own speech and the text of the call go to the named provider; the server keeps sums of money, public keys and invitation codes, no contents |
+| a voice stored with a provider | a recording, after separate consent; deleted on request or after 60 days without use |
 
 Everything from the network is checked for type, length and range, and stripped of control and bidirectional characters. The window is sandboxed, isolated and has a strict content security policy.
 
 ## Known risks
+
+- The browser version is as trustworthy as its server: it delivers the program anew each time. The desktop program does not have this weakness.
+- A browser keeps the identity key unencrypted in its own storage, and may delete it. The interface asks people to save an identity card.
 
 - Direct connections show participants each other's IP address. Use a TURN relay and **Always use the relay** to avoid that.
 - A modified client could keep a voice description it received. **Only this computer** avoids sharing it.
@@ -85,4 +125,4 @@ Everything from the network is checked for type, length and range, and stripped 
 
 ## Room for later
 
-A remote API can take part as a helper that is not a participant: it states its languages like any other computer, and the rules stay the same. It must be off by default and say where speech is sent. `src/net` and `src/shared` do not depend on Electron, which keeps a phone app possible.
+A phone app can use `src/net`, `src/shared` and the window as they are. Models that run in real time on a phone are missing.

@@ -115,6 +115,7 @@ export class Interpreter {
    *  against it in a few steps instead of being written from the beginning. With a free graphics card this would only cost, so it is not done. */
   private ahead(who: string, uid: number, text: string, lang?: Lang) {
     const s = this.members.get(who);
+    if (this.self?.caps.paid) return; // a service starts from the beginning every time, so this would only cost
     if (!s || !lang || this.cost < SLOW_MS || this.early || speechUnits(text) < 5) return;
     const d = duties(this.me, s, this.all()).find(d => needsAny(lang, d.to, this.members));
     if (!d) return;
@@ -174,7 +175,7 @@ export class Interpreter {
       spk: p.spk,
       mood: p.mood,
     });
-    const mine = who !== this.me && needs(p.lang, this.self);
+    const mine = this.expects(who, p.lang);
     if (p.nonverbal) {
       if (mine) this.io.original(who, p.sec);
       this.show(l);
@@ -293,7 +294,7 @@ export class Interpreter {
       l = this.lines.get(`${who}:${f.uid}:${f.seq}`);
     if (!s || !l || l.live || !f.text) return;
     const old = l.text,
-      mine = who !== this.me && needs(f.lang, this.self);
+      mine = this.expects(who, f.lang);
     Object.assign(l, {
       text: f.text,
       lang: f.lang,
@@ -381,7 +382,9 @@ export class Interpreter {
     const voice = this.voiceFor(s),
       spk = s.voiceShare === 'none' ? undefined : p.spk; // without consent neither the profile nor the live embedding is used
     try {
-      await this.ai.speak({ id, text, lang: j.lang, voice, spk, spkSec: p.sec, mood: p.mood }, pcm => {
+      const cloud = s.voiceShare === 'none' ? undefined : s.cloud,
+        seed = parseInt(s.id.slice(0, 6), 16) || 0;
+      await this.ai.speak({ id, text, lang: j.lang, voice, spk, spkSec: p.sec, mood: p.mood, cloud, seed }, pcm => {
         if (!first) {
           first = performance.now() - j.at;
           this.io.metric?.({ who: s.id, firstAudioMs: first, translateMs: tMs });
@@ -426,7 +429,8 @@ export class Interpreter {
     this.show(l);
   }
   expects(who: string, lang: Lang | undefined) {
-    return !!lang && !!this.self && who !== this.me && needs(lang, this.self);
+    // whoever only helps hears nothing and needs nothing
+    return !!lang && !!this.self?.hears.length && who !== this.me && needs(lang, this.self);
   }
   leave(who: string) {
     this.dropLive(who);

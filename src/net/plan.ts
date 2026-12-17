@@ -9,6 +9,7 @@ export interface Member {
   caps: Caps;
   voiceShare: VoiceShare;
   voice?: VoiceProfile | null;
+  /** permission to speak in their voice with the paid service */ cloud?: string;
   connected: boolean;
 }
 /** What everybody could do before versions declared their languages. */
@@ -17,22 +18,25 @@ const writes = (m: Member, l: Lang | undefined) => m.caps.translate && (!l || (m
 const speaks = (m: Member, l: Lang | undefined) => m.caps.speak && (!l || (m.caps.says ?? FIRST).includes(l));
 const full = (m: Member, l: Lang | undefined) => m.caps.hear && writes(m, l) && speaks(m, l);
 const texty = (m: Member, l: Lang | undefined) => m.caps.hear && writes(m, l);
+/** A paid service belongs to a company. It only ever hears the person who agreed to that, never somebody else in the call. */
+const mayHear = (m: Member, s: Member) => m.id === s.id || s.caps.hear || !m.caps.paid;
 /** The member who turns `s`'s speech into `l`'s language. Listener first (cost stays with who benefits, text is tiny), then the speaker, then the strongest helper. */
 export function assignee(s: Member, l: Member, all: Member[]): { id: string; audio: boolean } | undefined {
   const to = l.hears[0];
   if (s.voiceShare === 'self' && full(s, to)) return { id: s.id, audio: true }; // "my voice never leaves this computer"
-  if (full(l, to) || (writes(l, to) && speaks(l, to) && s.caps.hear)) return { id: l.id, audio: true };
+  if ((full(l, to) && mayHear(l, s)) || (writes(l, to) && speaks(l, to) && s.caps.hear))
+    return { id: l.id, audio: true };
   if (full(s, to)) return { id: s.id, audio: true };
   const best = (can: (m: Member) => boolean) =>
     all
       .filter(m => m.id !== s.id && m.id !== l.id && m.connected && m.caps.power >= 2 && can(m))
       .sort((a, b) => b.caps.power - a.caps.power || (a.id < b.id ? -1 : 1))[0];
-  const help = best(m => full(m, to));
+  const help = best(m => full(m, to) && mayHear(m, s));
   if (help) return { id: help.id, audio: true };
   // nobody can give it a voice: captions, again from whoever is closest, and any helper rather than nothing
-  if (texty(l, to) || (writes(l, to) && s.caps.hear)) return { id: l.id, audio: false };
+  if ((texty(l, to) && mayHear(l, s)) || (writes(l, to) && s.caps.hear)) return { id: l.id, audio: false };
   if (texty(s, to)) return { id: s.id, audio: false };
-  const write = best(m => texty(m, to));
+  const write = best(m => texty(m, to) && mayHear(m, s));
   if (write) return { id: write.id, audio: false };
   return undefined;
 }

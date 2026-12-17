@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { app, type State } from '../app.ts';
 import { LANG } from '../../shared/langs.ts';
 import { filesFor, PACKS, type PackId, type Stage } from '../../shared/catalog.ts';
-import { GB, Spin, useApp, useT } from './common.tsx';
+import { GB, I, Spin, useApp, useT, VOICES } from './common.tsx';
 import { Face } from './face.tsx';
 
 export const bytesOf = (stages: Stage[]) => filesFor(stages, app.lite).reduce((n, m) => n + m.bytes, 0);
@@ -109,6 +109,44 @@ export function GiveModels() {
   );
 }
 
+/** Friends without a translation engine of their own ask for this computer; and while it helps, say so and let the owner stop it. */
+export function Helping() {
+  const s = useApp(),
+    t = useT(),
+    w = s.wantsHelp,
+    l = s.lending;
+  if (w && !s.call)
+    return (
+      <div className="strip">
+        <Face p={app.look(w.from)} size={30} />
+        <span className="txt">
+          {t('help.want', { a: app.nameOf(w.from) })}
+          <small>{t('help.want.d')}</small>
+        </span>
+        <button className="btn text" onClick={() => app.answerHelp('no')}>
+          {t('decline')}
+        </button>
+        <button className="btn text" onClick={() => app.answerHelp('always')}>
+          {t('help.always')}
+        </button>
+        <button className="btn soft" onClick={() => app.answerHelp('once')}>
+          {t('help.once')}
+        </button>
+      </div>
+    );
+  if (l)
+    return (
+      <div className="strip">
+        <I n="chip" s={18} />
+        <span className="txt">{t('help.now', { a: l.names.join(', ') || app.nameOf(l.for) })}</span>
+        <button className="btn soft" onClick={() => app.stopLend()}>
+          {t('help.stop')}
+        </button>
+      </div>
+    );
+  return null;
+}
+
 /** The voice is learned while people talk: say so once, and ask before a voice that was only learned is used by anybody else. */
 export function VoiceNotes() {
   const s = useApp(),
@@ -131,7 +169,7 @@ export function VoiceNotes() {
     return (
       <div className="strip">
         <span className="txt">{t('voice.ask')}</span>
-        {(['all', 'self', 'none'] as const).map(k => (
+        {VOICES.map(k => (
           <button
             key={k}
             className="btn soft"

@@ -16,26 +16,31 @@ export interface GroupMsg {
   at: number;
   text: string;
   sig: string;
+  /** channel; absent in the group's main conversation, the only one versions before 0.3.0 know */ c?: string;
   /** translation for me, never sent */ out?: string;
 }
 /** What travels: the message without anything local. */
 export type WireMsg = Omit<GroupMsg, 'out'>;
-export const wire = ({ id, who, at, text, sig }: GroupMsg): WireMsg => ({ id, who, at, text, sig });
+export const wire = ({ id, who, at, text, sig, c }: GroupMsg): WireMsg => ({
+  id,
+  who,
+  at,
+  text,
+  sig,
+  ...(c ? { c } : {}),
+});
 /** Proves membership in messages that go to one person instead of the whole group. */
 export const groupProof = (secret: string) => tagHash('group:' + secret).slice(0, 24);
 
-const body = (secret: string, at: number, text: string) => ({
+const body = (secret: string, at: number, text: string, c?: string) => ({
   kind: KIND,
   created_at: Math.floor(at / 1000),
-  tags: [
-    ['g', groupProof(secret)],
-    ['ms', String(at % 1000)],
-  ],
+  tags: [['g', groupProof(secret)], ['ms', String(at % 1000)], ...(c ? [['c', c]] : [])],
   content: text,
 });
-export function signMessage(secret: string, sk: Uint8Array, text: string, at = Date.now()): GroupMsg {
-  const e = finalizeEvent(body(secret, at, text.slice(0, MAX_TEXT)), sk);
-  return { id: e.id, who: e.pubkey, at, text: e.content, sig: e.sig };
+export function signMessage(secret: string, sk: Uint8Array, text: string, at = Date.now(), c?: string): GroupMsg {
+  const e = finalizeEvent(body(secret, at, text.slice(0, MAX_TEXT), c), sk);
+  return { id: e.id, who: e.pubkey, at, text: e.content, sig: e.sig, ...(c ? { c } : {}) };
 }
 /** A message is accepted only if its author really wrote exactly this, for exactly this group. */
 export function checkMessage(secret: string, m: any, now = Date.now()): WireMsg | undefined {
@@ -46,15 +51,16 @@ export function checkMessage(secret: string, m: any, now = Date.now()): WireMsg 
     m.at < 0 ||
     m.at > now + 120_000 ||
     typeof m.id !== 'string' ||
-    typeof m.sig !== 'string'
+    typeof m.sig !== 'string' ||
+    (m.c !== undefined && !(typeof m.c === 'string' && /^[a-z0-9]{8}$/.test(m.c)))
   )
     return undefined;
   try {
-    if (!verifyEvent({ ...body(secret, m.at, m.text), id: m.id, pubkey: m.who, sig: m.sig })) return undefined;
+    if (!verifyEvent({ ...body(secret, m.at, m.text, m.c), id: m.id, pubkey: m.who, sig: m.sig })) return undefined;
   } catch {
     return undefined;
   }
-  return { id: m.id, who: m.who, at: m.at, text: m.text, sig: m.sig };
+  return wire(m);
 }
 /** Adds messages in time order; returns the same array when nothing was new. */
 export function merge(have: GroupMsg[], more: GroupMsg[]): GroupMsg[] {
@@ -62,15 +68,30 @@ export function merge(have: GroupMsg[], more: GroupMsg[]): GroupMsg[] {
   const fresh = more.filter(m => !ids.has(m.id) && ids.add(m.id));
   if (!fresh.length) return have;
   const all = [...have, ...fresh].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
-  return all.slice(-KEEP);
+  return latest(all, () => KEEP);
 }
-/** What someone who knows `ids` is missing, newest last, within one message's size. */
-export function missing(have: GroupMsg[], ids: unknown): WireMsg[] {
+/** The last messages of every channel, so that a lively one does not push out the others. */
+function latest(all: GroupMsg[], n: (c: string) => number): GroupMsg[] {
+  const count = new Map<string, number>(),
+    out: GroupMsg[] = [];
+  for (let i = all.length - 1; i >= 0; i--) {
+    const c = all[i].c ?? '',
+      k = count.get(c) ?? 0;
+    if (k >= n(c)) continue;
+    count.set(c, k + 1);
+    out.push(all[i]);
+  }
+  return out.length === all.length ? all : out.reverse();
+}
+/** What two members compare: both sides have to look at the same stretch. */
+const window = (have: GroupMsg[]) => latest(have, c => (c ? SYNC_MAX / 2 : SYNC_MAX));
+/** What someone who knows `ids` is missing, newest last, within one message's size. `old`: they know no channels. */
+export function missing(have: GroupMsg[], ids: unknown, old = false): WireMsg[] {
   const known = new Set(Array.isArray(ids) ? ids.filter(x => typeof x === 'string') : []);
   const out: WireMsg[] = [];
   let size = 0;
-  for (const m of have.slice(-SYNC_MAX).reverse()) {
-    if (known.has(m.id.slice(0, 12))) continue;
+  for (const m of [...window(have)].reverse()) {
+    if (known.has(m.id.slice(0, 12)) || (old && m.c)) continue;
     size += m.text.length + 260;
     if (size > SYNC_CHARS) break;
     out.unshift(wire(m));
@@ -78,4 +99,7 @@ export function missing(have: GroupMsg[], ids: unknown): WireMsg[] {
   return out;
 }
 /** Short ids of what I have, to send along when asking. */
-export const inventory = (have: GroupMsg[]) => have.slice(-SYNC_MAX).map(m => m.id.slice(0, 12));
+export const inventory = (have: GroupMsg[]) =>
+  window(have)
+    .slice(-400)
+    .map(m => m.id.slice(0, 12));

@@ -2,6 +2,38 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.3.0 – 2026-12-17
+
+### Added
+- Text channels and voice channels in groups; a founder who can be proven, administrators, removing somebody by moving the group to a new key (`src/net/place.ts`, `src/renderer/ui/channels.tsx`)
+- Voice channels are always there. Alone or muted, nothing is recognised, translated or sent
+- Showing windows and screens, with the sound of one program or of the computer without the call; several people at once, only encoded for those who watch and at their size (`src/net/screens.ts`, `src/main/screens.ts`). Pictures come from `native/capture`, 60 a second where Chromium manages 10 to 15
+- Own volume for translated voices and for what is shown; the latter gets quieter while a translation is spoken
+- Descriptions of channels and groups, and for short messages the two before, are used for translation; own words for recognition (`docs/research/11-context.md`)
+- `min` in profiles and `vendor.oldest` in latest.yml: versions that can no longer work together say so and lead to the update (`src/shared/compat.ts`, `docs/PROTOCOL.md`)
+- `scripts/verify.mjs` runs all combinations of clients and versions
+- Browser version (`src/web`, `server`, `docs/WEB.md`): the same window without models, for computers, phones and tablets
+- A computer can translate a call its owner is not part of (`src/renderer/lend.ts`); friends ask, the owner decides
+- People without a recogniser get their own words back (`heard`), can correct them and have their voice learned
+- Messages are translated by their author's computer when the receiver cannot (`trq`, `tra`)
+- Optional hosted translation behind a gateway with invitation codes and spending limits (`server/cloud`); off without keys
+- Invitations as web addresses, read by both versions
+- Silero speech detection without a native library (`src/shared/vad.ts`); the desktop program still uses sherpa-onnx
+
+### Changed
+- A message is translated with the background of its own conversation, not of the call that happens to be going on
+- A corrected word is remembered as one of the speaker's own instead of one of the group's
+- Private notes, introductions and names of absent friends are no longer part of what a paid service would receive
+- The identity card format is read and written by one implementation for both versions (`src/shared/card.ts`); files are unchanged
+
+### Fixed
+- A stream that had just been opened for somebody could be closed again because of an outdated list of abilities, so their translation was missing
+- Rows in the settings were squeezed into each other when texts were long
+- A friend entry with an impossible key kept presence messages from reaching the friends after it
+
+### Compatibility
+- Calls, messages, groups and identity cards work with 0.2.0 and later, also between those versions and browsers. Own captions, lending, message translation, channels and shared screens need 0.3.0. Earlier versions see the main conversation and the main voice room of a group.
+
 ## 0.2.2 – 2026-12-17
 
 ### Added

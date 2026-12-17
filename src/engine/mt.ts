@@ -12,7 +12,7 @@ export interface MtOpts {
   context?: Turn[];
   tone?: Tone;
   hints?: Hints;
-  /** changes whenever names or background change, so remembered answers are not reused */ rev?: number;
+  /** changes whenever names or background change, so remembered answers are not reused */ rev?: number | string;
 }
 export function buildPrompt(text: string, to: Lang, o: MtOpts = {}): string {
   const zh = LANG[to].zh,

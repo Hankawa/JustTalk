@@ -18,9 +18,12 @@ JustTalk is a voice and text chat app for Windows: friends, groups, rooms, direc
 - **Languages**: Chinese, English, Japanese, Korean, German, French, Spanish, Italian, Portuguese, Russian, Indonesian, Thai, Vietnamese
 - **Captions** with the original underneath, corrections, and replay of the last sentences
 - **Names and in-jokes**: nicknames are recognised, and each group can note what it talks about
+- **Channels**: groups can have text channels and voice channels that are always open
+- **Screen sharing**: show a window or a screen with its sound, several people at once; translated and original voices have their own volume
 - **Profiles** with pictures, group chat that catches up after being offline, do not disturb
 - **Identity card**: an encrypted picture that brings your identity, friends and chats to a new computer
 - **Friends help out**: if your computer can't translate in time, another one in the call does it for you
+- **Browser version**: friends who don't want to install anything join from a browser on a computer, phone or tablet, and your computer translates. You host it yourself, see [WEB.md](docs/WEB.md) (in Chinese)
 
 | | |
 |---|---|

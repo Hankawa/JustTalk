@@ -1,6 +1,6 @@
 # For AI agents and new maintainers
 
-JustTalk is a social voice app first. Translation is its infrastructure, not its subject. Read `README.md`, `docs/ARCHITECTURE.md` and `docs/STATUS.md` (current state and open questions, in Chinese) before changing anything.
+JustTalk is a social voice app first. Translation is its infrastructure, not its subject. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/PROTOCOL.md` and `docs/STATUS.md` (current state and open questions, in Chinese) before changing anything.
 
 ## Principles
 
@@ -9,6 +9,16 @@ JustTalk is a social voice app first. Translation is its infrastructure, not its
 3. Nobody's voice is used or shared without their consent, and real recordings never leave the computer.
 4. Measure before choosing. Keep failed experiments in `docs/research`.
 5. Say what is not verified. Tests on one computer are not tests between networks.
+
+## One product, two clients
+
+The desktop program and the browser version are one product. They share identity, friends, groups, calls and almost all code; only what the device forces apart may differ.
+
+1. **No change is finished while only one of them has it.** New functions, fixes, texts, pictures, documents, tests and the release cover both. Where a browser or a phone cannot do something, it shows the nearest useful thing, and the reason is written down in `docs/WEB.md`.
+2. **Write it once.** Interface, calls, groups and identity live in `src/renderer`, `src/net` and `src/shared`. What differs goes behind `jt` (`src/web/bridge.ts`, `src/main/preload.ts`) or the engine interface, not into a second component.
+3. **Test the newest of both with each other, every round**, and both with the last two minor versions: `node scripts/verify.mjs`. Neither is released without that.
+4. **Both carry the same version** and are released together, in the order given in `docs/PROTOCOL.md`.
+5. **Old versions may lose new functions, never old ones.** When one really cannot go on, it says so and leads to the update; friends, groups, channels, voice, chats, settings and models survive. Rules: `docs/PROTOCOL.md`.
 
 ## Look and wording
 
@@ -29,6 +39,14 @@ JustTalk is a social voice app first. Translation is its infrastructure, not its
 - Keep `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1`. Without it Windows sometimes moves the weights out of graphics memory beside games, and everything takes ten times as long.
 - `llama-server.exe` and the DLLs next to it in `native/bin/llama` are our own build (`native/build-llama.ps1`, run it in PowerShell). The official files lack `draft_text`.
 - A description of a voice may only leave the computer through `voiceOpen()` or `callVoice` in `app.ts`.
+- The window runs in Electron and in browsers. Anything from Node or Electron in `src/renderer`, `src/net` or `src/shared` breaks the browser version; differences belong behind `jt.web` and in `src/web`. Texts that speak of "this computer" get a second version with the key `…@web`.
+- While something is awaited, abilities in a call change. Look members up again afterwards instead of keeping a list.
+- What people tell the app about themselves and each other does not go to a paid service: notes, introductions, own words, names of people who aren't there. Only descriptions of groups and channels do (`aboutOf` and `loreInput` in `app.ts`).
+- Several descriptions at once translate worse than the nearest one alone (docs/research/11-context.md).
+- Chromium asks Windows for permission before every captured picture, which limits it to 10 to 15 a second on some computers. `native/capture` (built with `native/build-capture.ps1`) asks once; Chromium is only the way out when that doesn't start.
+- Flags for fake media in tests also fake the shared screen. Use `real: true` in `test/e2e/lib.mjs`, and never keep pictures that show other windows of the person at the computer.
+- Nothing may call a paid provider outside `server/cloud/gateway.ts`, and nothing there before the purse has agreed. Never put keys into the repository, a test or a log.
+- `test/mock/vendors.ts` proves that our messages follow the documentation, not that a provider is good, fast or behaves as documented.
 - Peers on 0.2.0 drop languages they don't know from `hears`, and then do nothing for that person.
 
 ## Changing a model
@@ -42,10 +60,11 @@ JustTalk is a social voice app first. Translation is its infrastructure, not its
 
 1. Set the version in `package.json`. Patch for anything compatible; minor when peers on the previous version lose a function.
 2. Write `release-notes/<version>.md`, one `##` section per language, and update `CHANGELOG.md`.
-3. `npm run check`, all end-to-end tests, and `test/e2e/people.mjs --old=<previous JustTalk.exe>`.
+3. `npm run check`, `node scripts/dist.mjs --lab`, then `node scripts/verify.mjs`: the new program, browsers and real earlier versions with each other.
 4. `npm run dist`, then install over the previous version.
 5. Commit, tag `v<version>`, push, and create a **draft** with the installer, its blockmap and `latest.yml`:
    `gh release create v<version> --draft --title "JustTalk <version>" --notes-file release-notes/<version>.md release/JustTalk-Setup-<version>.exe release/JustTalk-Setup-<version>.exe.blockmap release/latest.yml`
-6. The owner publishes the draft. Installed versions find it through `latest.yml`; a release without that file is invisible to them.
+6. Put the same version of the browser version online: `node scripts/deploy.mjs <host>`. If it needs the new desktop program, only after step 7.
+7. The owner publishes the draft. Installed versions find it through `latest.yml`; a release without that file is invisible to them.
 
 A bad release: publish a higher version. Installed apps never go back to a lower one.

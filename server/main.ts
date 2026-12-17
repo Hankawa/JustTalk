@@ -1,0 +1,126 @@
+// The server behind the browser version. It hands out the page, introduces people to each other (the same encrypted relay as relay/server.mjs) and gives
+// out short-lived access to a TURN relay. It knows no accounts and sees no voices, texts or names. The paid translation service, if one is set up, lives
+// in cloud/ and is off without keys.
+//
+// Everything is set with environment variables, see server/example.env. One file, no database: node server.mjs
+import http from 'node:http';
+import path from 'node:path';
+import { createHmac } from 'node:crypto';
+// @ts-expect-error plain JS module
+import { createRelay } from '../relay/server.mjs';
+import { admin } from './admin.ts';
+import type { Gateway } from './cloud/gateway.ts';
+import { cloud } from './cloud/setup.ts';
+import { Files } from './files.ts';
+import { limiter, log } from './util.ts';
+
+export interface Options {
+  port: number;
+  host: string;
+  root: string;
+  /** coturn with `use-auth-secret`: addresses and the shared secret */ turn?: { urls: string[]; secret: string };
+  /** more relays for everybody who uses the page */ relays?: string[];
+  /** which header holds the visitor's address; only behind our own proxy */ ipHeader?: string;
+  /** the paid service, see cloud/ */ cloud?: Gateway;
+  /** for /admin; the page does not exist without it */ adminToken?: string;
+}
+export async function start(o: Options) {
+  const files = new Files(o.root),
+    relay = createRelay({ maxConnections: 3000 }),
+    ask = limiter(30, 60e3),
+    visits = limiter(60, 60e3),
+    manage = o.adminToken && o.cloud ? admin(o.adminToken, o.cloud) : undefined,
+    began = Date.now();
+  const address = (q: http.IncomingMessage) =>
+    (o.ipHeader &&
+      String(q.headers[o.ipHeader] ?? '')
+        .split(',')[0]
+        .trim()) ||
+    q.socket.remoteAddress ||
+    '';
+  const json = (r: http.ServerResponse, code: number, v: unknown) => {
+    r.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    r.end(JSON.stringify(v));
+  };
+  const own = (q: http.IncomingMessage) => {
+    const tls = q.headers['x-forwarded-proto'] === 'https' || (q.headers['cf-visitor'] ?? '').includes('https');
+    return `${tls ? 'wss' : 'ws'}://${q.headers.host}/relay`;
+  };
+  const pathOf = (q: http.IncomingMessage) => {
+    try {
+      return new URL(q.url ?? '/', 'http://x').pathname;
+    } catch {
+      return '/?';
+    }
+  };
+  const server = http.createServer(async (q, r) => {
+    const p = pathOf(q);
+    if (manage && p.startsWith('/admin') && (await manage(q, r, p, address(q)))) return;
+    if (q.method !== 'GET' && q.method !== 'HEAD') return json(r, 405, { error: 'method' });
+    if (p === '/config.json')
+      return json(r, 200, { relays: [own(q), ...(o.relays ?? [])], ice: !!o.turn, cloud: o.cloud?.public });
+    if (p === '/api/ice') {
+      if (!ask(address(q))) return json(r, 429, { error: 'slow-down' });
+      return json(r, 200, { servers: o.turn ? [turn(o.turn)] : [] });
+    }
+    if (p === '/health')
+      return json(r, 200, { ok: true, up: Math.round((Date.now() - began) / 1000), people: relay.clients.size });
+    files.serve(q, r, p);
+  });
+  server.on('upgrade', (q, socket, head) => {
+    const p = pathOf(q);
+    socket.on('error', () => {});
+    if (p === '/relay') relay.wss.handleUpgrade(q, socket, head, (ws: unknown) => relay.wss.emit('connection', ws, q));
+    else if (p === '/cloud' && o.cloud && visits(address(q))) o.cloud.accept(q, socket, head, address(q));
+    else socket.destroy();
+  });
+  await new Promise<void>((ok, no) => {
+    server.once('error', no);
+    server.listen(o.port, o.host, ok);
+  });
+  const port = (server.address() as { port: number }).port;
+  log('listening', { host: o.host, port, files: files.count, cloud: o.cloud?.public.by ?? 'off', admin: !!manage });
+  return {
+    port,
+    relay,
+    close: () =>
+      new Promise<void>(ok => {
+        relay.close();
+        o.cloud?.close();
+        server.closeAllConnections();
+        server.close(() => ok());
+      }),
+  };
+}
+/** The usual scheme of coturn: the name is the time it ends, the password its signature. Nobody can use it for long, and nothing has to be stored. */
+export function turn(t: { urls: string[]; secret: string }, now = Date.now()) {
+  const username = `${Math.floor(now / 1000) + 6 * 3600}:jt`;
+  return { urls: t.urls, username, credential: createHmac('sha1', t.secret).update(username).digest('base64') };
+}
+export function fromEnv(e: NodeJS.ProcessEnv): Options {
+  const list = (s?: string) => (s ?? '').split(/[\s,]+/).filter(Boolean);
+  return {
+    port: +(e.PORT ?? 8787),
+    host: e.HOST ?? '127.0.0.1',
+    root: path.resolve(e.WEB_ROOT ?? 'dist-web'),
+    relays: list(e.RELAYS),
+    ipHeader: e.IP_HEADER?.toLowerCase(),
+    cloud: cloud(e),
+    adminToken: e.ADMIN_TOKEN && e.ADMIN_TOKEN.length >= 20 ? e.ADMIN_TOKEN : undefined,
+    ...(e.TURN_SECRET && e.TURN_URLS ? { turn: { urls: list(e.TURN_URLS), secret: e.TURN_SECRET } } : {}),
+  };
+}
+export { Gateway } from './cloud/gateway.ts';
+export { Purse } from './cloud/purse.ts';
+export { Chat } from './cloud/chat.ts';
+export { AlibabaEar, AlibabaMouth } from './cloud/alibaba.ts';
+export { SonioxEar, SonioxMouth } from './cloud/soniox.ts';
+if (process.env.JT_SERVER) {
+  const s = await start(fromEnv(process.env));
+  for (const sig of ['SIGTERM', 'SIGINT'] as const)
+    process.on(sig, () => {
+      log('stopping');
+      setTimeout(() => process.exit(0), 3000).unref();
+      void s.close().then(() => process.exit(0));
+    });
+}

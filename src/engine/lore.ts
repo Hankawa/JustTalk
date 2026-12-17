@@ -224,10 +224,10 @@ export class Lore {
     return text;
   }
   /** A long sentence explains itself; background only distracts from it (docs/research/2-real-talk.md) unless they share a word. */
-  private touches(text: string) {
+  private touches(text: string, about: string) {
     const t = text.toLowerCase();
     return (
-      (this.about.toLowerCase().match(/[a-z][a-z0-9.+#-]{2,}|[ァ-ヶー]{3,}/g) ?? []).some(w => t.includes(w)) ||
+      (about.toLowerCase().match(/[a-z][a-z0-9.+#-]{2,}|[ァ-ヶー]{3,}/g) ?? []).some(w => t.includes(w)) ||
       this.words.some(w => has(text, w.w))
     );
   }
@@ -235,11 +235,12 @@ export class Lore {
   private written(p: Name, to: Lang) {
     return (to === 'ja' && scriptOf(p.name) === 'han' && p.owner !== 'ja' ? p.voices.ja : p.forms[to]) ?? p.name;
   }
-  /** Only what the sentence touches is mentioned: less to read, less to go wrong. */
-  hints(text: string, to: Lang): Hints {
+  /** Only what the sentence touches is mentioned: less to read, less to go wrong. `about`: for a message from another place than the one in front of me. */
+  hints(text: string, to: Lang, about?: string): Hints {
     const terms: [string, string][] = [],
       notes: string[] = [];
-    if (this.about && (speechUnits(text) < 32 || this.touches(text))) notes.push(this.about);
+    const back = about === undefined ? this.about : clean(about, 500);
+    if (back && (speechUnits(text) < 32 || this.touches(text, back))) notes.push(back);
     const from = scriptOf(this.people.reduce((t, p) => t.replaceAll(p.name, ' '), text));
     for (const p of this.people) {
       if (!has(text, p.name)) continue;

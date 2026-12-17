@@ -226,6 +226,7 @@ function SaveCard({ close }: { close: () => void }) {
           setBusy(false);
           if (r && 'error' in r) return setErr('card.failed');
           if (r) {
+            app.cardSaved();
             app.toast('card.saved');
             close();
           }

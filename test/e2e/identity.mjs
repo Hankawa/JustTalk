@@ -227,7 +227,7 @@ try {
 
   // ---- a stolen card -------------------------------------------------------------------------------------------------------------------
   const dms = await b.state(`s => s.dms['${pa}'].length`);
-  await a.page.evaluate('window.__jt.renew()');
+  await a.page.evaluate('void window.__jt.renew()'); // the page loads anew before this could answer
   await sleep(1500);
   await reloaded(a, `s => s.me.pk && s.me.pk !== '${pa}'`);
   const now = await a.state(s => s.me.pk);

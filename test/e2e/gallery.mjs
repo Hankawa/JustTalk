@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { LAB, launch, sleep } from './lib.mjs';
+import { channels, choosing, mine, showing } from './invented.mjs';
 const [out = 'gallery', ui = 'zh', theme = 'light', w = '1280', h = '820', ...only] = process.argv.slice(2);
 const dir = path.join(LAB, 'shots', out);
 fs.mkdirSync(dir, { recursive: true });
@@ -134,6 +135,12 @@ const esc = () => p.keyboard.press('Escape');
 await shot('home', () => go({ k: 'home' }));
 await shot('dm', () => go({ k: 'dm', pk: P[0].pk }));
 await shot('group', () => go({ k: 'group', secret: G }));
+await shot('channels', async () => {
+  await channels(p, G, ui, { [P[0].pk]: 'chan2', [P[1].pk]: 'chan2' });
+  await go({ k: 'group', secret: G, ch: 'chan0' });
+});
+await shot('channel-group', () => p.locator('.chat header .icon').last().click());
+await esc();
 await shot('add', async () => {
   await go({ k: 'home' });
   await p.locator('.tile').nth(2).click();
@@ -207,6 +214,7 @@ const call = {
   since: now - 754e3,
   muted: false,
   chat: [],
+  shows: [],
   huh: {},
   learn: {},
   people: [person(P[0]), person(P[1], { muted: true }), person(P[2], { ver: '0.2.0' })],
@@ -246,6 +254,15 @@ const start = async x => {
 };
 await start(call);
 await shot('call', () => {});
+await shot('choose', async () => {
+  await choosing(p);
+  await p.locator('.bar .ctl').nth(2).click();
+  await sleep(500);
+});
+await esc();
+await shot('watch', () => showing(p, [P[0].pk, P[2].pk]));
+await shot('show', () => mine(p, [P[1].pk]));
+await start(call);
 await shot('call-chat', async () => {
   await p.evaluate(
     ([a, b, t]) => {

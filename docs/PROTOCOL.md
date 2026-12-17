@@ -1,0 +1,105 @@
+# What clients say to each other
+
+The desktop program and the browser version are two clients of one network, together with every installed version that has not been updated yet. This file says what travels between them and how it may change. Keep it up to date in the same commit as the code.
+
+## Rules for changes
+
+1. **The browser version and the newest desktop program always know the same.** A feature that only one of them has needs a reason that lies in the device (a phone cannot show its screen, a browser has no models), not in the schedule.
+2. **Add, don't change.** A new field or a new message must be something older versions can ignore. They drop what they don't know.
+3. **An old version must lose nothing it had.** Where it cannot take part in something new, it gets the nearest thing it knows (a group's main conversation, an ordinary invitation), and the others are told.
+4. **Ask `knows(ver, feature)`** in `src/shared/compat.ts` when the other side's version matters. No version comparisons anywhere else.
+5. **Check everything that arrives**: type, length, range, and whether this person may say it (`src/net/wire.ts`, `src/net/place.ts`).
+
+## How long old versions work
+
+Supported are the current minor version and the one before it, with all their patches. At the moment: 0.3.x and 0.2.x.
+
+Older versions may stop working when, and only when, a change needs it: the cryptography, the identity, or a design that would otherwise have to be kept twice. Then:
+
+1. Raise `OLDEST` in `src/shared/compat.ts` with a new minor version. Everybody sends it as `min`.
+2. Publish the desktop program **before** the browser version that needs it, so that people who are told to update can.
+3. `scripts/dist.mjs` writes `OLDEST` into `latest.yml`. Installed programs below it show the update as necessary and cannot hide the notice.
+4. A program that meets somebody with a higher `min` than its own version says that it has to be updated and leads to the update. The other side sees that this person has to update.
+
+Versions before 0.3.0 don't know `min`. They show that the other side uses a newer version and that updating helps.
+
+An update never touches the identity, friends, groups, channels, voices, chats, settings or models; the data file is copied before the first start of a new version.
+
+## Order of a release
+
+1. `node scripts/verify.mjs` (below) with the packaged program.
+2. Desktop program as a draft release, then published by the owner.
+3. Browser version: `node scripts/deploy.mjs <host>`. Open pages go on working and offer to reload.
+
+Compatible changes may be released in any order.
+
+## Tests between versions
+
+`node scripts/verify.mjs` runs every combination that has to work: the new program, browsers, and real programs of earlier versions from `.lab/lab-release` (built from their tags with `node scripts/dist.mjs --lab`).
+
+| | browser | desktop, new | desktop, 0.2.x |
+|---|---|---|---|
+| browser | `lend`, `cloud`, `channels`, `screen` | `web`, `lend`, `move`, `channels`, `screen` | `web`, `move`, `channels` |
+| desktop, new | | `run`, `lore`, `mixed`, `social`, `people` | `people` |
+
+## Where messages travel
+
+| Way | Used for |
+|---|---|
+| Relays, sealed for one person (NIP-44, kind 25050, tag `p`) | finding each other, friends, direct messages, ringing, connection set-up |
+| Relays, sealed for a group (tag `r`, key from the group's secret) | who is there, group messages, channels |
+| Data channel `ctl` between two people in a call | everything during a call, as JSON |
+| Data channel `bulk` | translated speech as Opus |
+| Connections of their own | pictures and sound of a shared screen |
+
+Unless noted, messages exist since 0.2.0.
+
+### Profile, part of several messages
+
+`name`, `hue`, `hears`; since 0.2.1 `av`, `face`, `bio`, `learning`, `dnd`, `ver`; since 0.3.0 `ai` (0–3, what this computer does for others: nothing, messages, whole calls after asking, whole calls) and `min`.
+
+### Between friends
+
+| `t` | Meaning | Since |
+|---|---|---|
+| `freq` `fok` `fdel` | request, accepted, removed. `was`, `proof`: a new key for somebody known (0.2.2) | |
+| `pres` | here; `ask`: say so too | |
+| `dm` `dmok` | message, received | |
+| `ring` `unring` `nope` | call into a room, stopped, declined | |
+| `flore` | notes shared with one friend | |
+| `pic?` `pic` | pictures by their hash | 0.2.1 |
+| `dev` | to oneself: this identity is in use here | 0.2.2 |
+| `trq` `tra` | please translate this message of yours; translation | 0.3.0 |
+| `lend?` `lend` | may we use your computer for this call; no | 0.3.0 |
+| `group` | invitation; `f`: founder, `was`: replaces this group, sent by its founder (0.3.0) | |
+
+### In a group
+
+| `t` | Meaning | Since |
+|---|---|---|
+| `hello` `bye` | in the main voice room, or any other room on its own key | |
+| `ghi` | here; `have`: messages I know; `p`: digest of the records, `f`: founder (0.3.0) | 0.2.1 |
+| `gsync` | what somebody was missing; `p`: records (0.3.0) | 0.2.1 |
+| `gm` | message, signed (kind 25051); `c`: channel, part of the signature (0.3.0) | 0.2.1 |
+| `gmeta` | name and picture; ignored in groups with a founder unless sent by somebody who may | 0.2.1 |
+| `gp` | signed records (kind 25053): `ch:<id>`, `meta`, `crew` | 0.3.0 |
+| `gin` | I am in this voice channel; `s`: and show a screen | 0.3.0 |
+| `glore` | background notes | |
+
+A voice channel is a room whose secret is derived from the group's secret and the channel's id. Versions before 0.3.0 only see the main conversation and the main voice room, because they cannot check signatures that contain a channel.
+
+### In a call
+
+| `t` | Meaning | Since |
+|---|---|---|
+| `info` | profile, abilities (`caps`), sharing of the voice; `own`: tell me what you understood of me, `words`: what I often say, only sent when somebody else's computer listens for me, `helper`: only translates (0.3.0) | |
+| `voice` | description of a voice, or its withdrawal | |
+| `cvoice` | permission to use a voice stored with a paid service | 0.3.0 |
+| `talk` `part` `tent` `piece` `void` | speech being recognised | |
+| `tr` `redo` | translation for somebody; please take over a sentence | |
+| `heard` | to the speaker: this is what was understood | 0.3.0 |
+| `fix` `huh` | corrected; not understood | |
+| `mute` `chat` `lore` | | |
+| `shr` | I show something, or no longer | 0.3.0 |
+| `swant` | I want to see it at this size, or not at the moment, or no longer | 0.3.0 |
+| `ssdp` `sice` | connection for it | 0.3.0 |
