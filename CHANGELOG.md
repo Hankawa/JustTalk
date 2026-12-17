@@ -2,6 +2,17 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.2 – 2026-12-17
+
+### Added
+- Invitations into one channel (`roomInvite`/`appInvite` with `/v`, `/t`, `/v.<id>`; `acceptInvite`, `channelLink` in `app.ts`): a newcomer types a name and is a member of the group, in that channel; every channel menu copies its link. Older links work as before
+- Calls say whose computer translates for me (`call.via`); with none, the strip says that talking and writing work as usual
+- Operator page (`server/usage.ts`, `/admin`): people per day, week and month, returning, web or desktop; places, letters, pushes, visits, downloads, update checks; server health. Identities are kept as keyed hashes only; `USAGE=off` switches it off
+- Licence texts beside the prebuilt programs (`native/bin/licenses`)
+
+### Changed
+- README: try it in the browser or download, how it works, Ko-fi and Star History
+
 ## 0.4.1 – 2026-12-17
 
 ### Added
