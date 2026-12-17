@@ -10,7 +10,14 @@ export const KIND = 25050;
 /** `mailbox`: a file (or ':memory:') to keep mail in; without it mail is refused like everything else that is not signalling. */
 /** `onMail(pk, event, urgent)`: a kept letter that asks for a push (tag `push`: `msg` or `call`). */
 /** `watch`: counts for the operator (server/usage.ts): seen(pk, 'web' | 'desktop'), place(tag), count(key, n), connections(n). */
-export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, mailPerHour = 300, onMail, watch } = {}) {
+export function createRelay({
+  maxConnections = 2000,
+  perMinute = 600,
+  mailbox,
+  mailPerHour = 300,
+  onMail,
+  watch,
+} = {}) {
   const clients = new Map(),
     box = mailbox ? createMailbox(mailbox) : undefined;
   const stats = { forwarded: 0, rejected: 0 };
