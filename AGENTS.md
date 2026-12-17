@@ -1,6 +1,6 @@
 # For AI agents and new maintainers
 
-JustTalk is a social voice app first. Translation is its infrastructure, not its subject. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/PROTOCOL.md` and `docs/STATUS.md` (current state and open questions, in Chinese) before changing anything.
+JustChat (called JustTalk until 0.3) is a social voice app first. Inner names keep the old one: app id `app.justtalk.desktop`, the data folder, `justtalk://` links, the package and the repository. Changing them would lose people's data or links. Translation is its infrastructure, not its subject. Read `README.md`, `docs/ARCHITECTURE.md`, `docs/PROTOCOL.md` and `docs/STATUS.md` (current state and open questions, in Chinese) before changing anything.
 
 ## Principles
 
@@ -30,7 +30,7 @@ The desktop program and the browser version are one product. They share identity
 ## Traps
 
 - **Never delete a worktree or folder that contains a junction** to `node_modules` with `--force`: git and `rm` follow it and empty the original.
-- `exe/` may hold somebody's own installation. Never touch it. Test installers with `node scripts/dist.mjs --lab`, which shares nothing with a normal JustTalk.
+- `exe/` may hold somebody's own installation. Never touch it. Test installers with `node scripts/dist.mjs --lab`, which shares nothing with a normal JustChat.
 - `.lab/` holds models, recordings and experiments. It is not in git and must not be deleted.
 - Two tests with the same log folder end each other's model servers (`reapStale`).
 - The recogniser reads its hints aloud on near-silence; `unprompted` guards against it.
@@ -63,7 +63,7 @@ The desktop program and the browser version are one product. They share identity
 3. `npm run check`, `node scripts/dist.mjs --lab`, then `node scripts/verify.mjs`: the new program, browsers and real earlier versions with each other.
 4. `npm run dist`, then install over the previous version.
 5. Commit, tag `v<version>`, push, and create a **draft** with the installer, its blockmap and `latest.yml`:
-   `gh release create v<version> --draft --title "JustTalk <version>" --notes-file release-notes/<version>.md release/JustTalk-Setup-<version>.exe release/JustTalk-Setup-<version>.exe.blockmap release/latest.yml`
+   `gh release create v<version> --draft --title "JustChat <version>" --notes-file release-notes/<version>.md release/JustChat-Setup-<version>.exe release/JustChat-Setup-<version>.exe.blockmap release/latest.yml`
 6. Put the same version of the browser version online: `node scripts/deploy.mjs <host>`. If it needs the new desktop program, only after step 7.
 7. The owner publishes the draft. Installed versions find it through `latest.yml`; a release without that file is invisible to them.
 

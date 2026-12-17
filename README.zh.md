@@ -2,7 +2,7 @@
 
 <img src="resources/logo.svg" width="96" alt="">
 
-# JustTalk
+# JustChat
 
 和语言不同的朋友直接语音聊天。<br>
 每个人说自己的语言，听到的是自己的语言，声音仍是对方本人的。
@@ -13,7 +13,7 @@
 
 ![四个说不同语言的人在通话](docs/images/call.zh.webp)
 
-JustTalk 是一款 Windows 语音和文字聊天软件，有好友、群组、房间和私信。识别、翻译和配音都在参与者自己的电脑上进行，没有 JustTalk 服务器，也不需要注册账号。
+JustChat 是一款语音和文字聊天软件，有 Windows 版和网页版，有好友、群组、房间和私信。识别、翻译和配音都在参与者自己的电脑上进行，不需要注册账号。Windows 版不依赖我们的任何服务器；网页版 [justchat.party](https://justchat.party) 从那里加载页面，并借它帮助建立连接。
 
 - **语言**：中文、英语、日语、韩语、德语、法语、西班牙语、意大利语、葡萄牙语、俄语、印尼语、泰语、越南语
 - **字幕**：附带原文，可以更正，可以重听刚才的话
@@ -29,7 +29,7 @@ JustTalk 是一款 Windows 语音和文字聊天软件，有好友、群组、�
 
 ## 安装
 
-1. 从 [Releases](https://github.com/Hankawa/JustTalk/releases) 下载 `JustTalk-Setup-x.y.z.exe` 并运行。安装包没有代码签名，Windows 提示时选择“更多信息 › 仍要运行”。
+1. 从 [Releases](https://github.com/Hankawa/JustTalk/releases) 下载 `JustChat-Setup-x.y.z.exe` 并运行。安装包没有代码签名，Windows 提示时选择“更多信息 › 仍要运行”。
 2. 填写昵称，选择想听的语言，按提示下载模型。
 3. 把好友代码发给朋友，或创建房间并发送邀请链接。
 
@@ -74,4 +74,4 @@ npm start
 
 ## 许可
 
-JustTalk 自身代码采用 [MIT](LICENSE) 许可。组件与模型见 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md)。
+JustChat 自身代码采用 [MIT](LICENSE) 许可。组件与模型见 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md)。

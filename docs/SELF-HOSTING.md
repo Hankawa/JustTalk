@@ -2,7 +2,7 @@
 
 [中文](zh/SELF-HOSTING.md)
 
-JustTalk works without any server of yours. Two reasons to run one: the public relays are unreliable where you are, or your networks don't allow direct connections.
+JustChat works without any server of yours. Two reasons to run one: the public relays are unreliable where you are, or your networks don't allow direct connections.
 
 ## Contact server
 

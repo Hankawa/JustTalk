@@ -163,7 +163,7 @@ ssh -t ld sudo bash ~/justtalk-web/turn-setup.sh justchat.party
 
 ```powershell
 node scripts/verify.mjs                                # 全部组合，发布前必须通过
-node test/e2e/web.mjs "--exe=<JustTalk.exe>"          # 单独一项
+node test/e2e/web.mjs "--exe=<JustChat.exe>"          # 单独一项
 ```
 
 | 测试 | 内容 |

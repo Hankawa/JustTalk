@@ -58,7 +58,7 @@ Pictures go directly from one person to another over a connection of their own (
 
 On the desktop the pictures come from a small program of our own (`native/capture`, handed over by `src/capture/host.ts`), because Chromium manages only 10 to 15 a second. It runs while something is shown, and makes pictures only while somebody watches. If it cannot start, Chromium takes over.
 
-Sound is taken from one program (`applicationLoopback`) or from the whole computer except JustTalk, so nobody hears themselves. Shared sound, original voices and translated voices have separate volumes, and the first is lowered while a translation is spoken. Measurements: [research/10-screens.md](research/10-screens.md).
+Sound is taken from one program (`applicationLoopback`) or from the whole computer except JustChat, so nobody hears themselves. Shared sound, original voices and translated voices have separate volumes, and the first is lowered while a translation is spoken. Measurements: [research/10-screens.md](research/10-screens.md).
 
 ## Decisions
 

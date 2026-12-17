@@ -2,6 +2,23 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.0 – unreleased
+
+### Changed
+- The product is called JustChat. Inner names stay: app id `app.justtalk.desktop`, the data folder (`main.ts` maps the new name back), `justtalk://` (`justchat://` is registered beside it), the package name and the repository
+- Invitations are web addresses of justchat.party (`WEB_HOME`, `roomInvite` in `src/net/crypto.ts`); the browser offers to open the desktop program (`appInvite`)
+- Several helpers share the work by speaker (rendezvous hash of speaker and helper in `assignee`, `src/net/plan.ts`), so each speaker is recognised once and the next one lands elsewhere. Only when every member announces `caps.spread`; with a 0.3.x peer present everybody keeps the old rule
+- The own signalling relay `wss://justchat.party/relay` comes first in `DEFAULT_RELAYS`
+- The desktop program asks justchat.party for short-lived TURN access (`homeIce` in `app.ts`), unless a relay of one's own is set
+- Our own speech detector (`src/shared/vad.ts`) replaces sherpa-onnx-node in the desktop program; same decisions on 136 minutes of recordings (`bench/vadswap.ts`)
+
+### Added
+- "Other computers first" (`holdBack` setting, `caps.busy`): a provider is only used for others when nobody else can; its own seat shows how many people it translates for (`call.serving`)
+- Connection check in the network settings (`src/net/netcheck.ts`): UDP, NAT mapping, IPv6, relay, signalling; a report without addresses
+- Licence texts in the installer (`licenses/`) and on the page (`/licenses.txt`), built by `scripts/licenses.mjs`
+- `server/root-setup.sh` (nginx site and certificate) and `server/turn-setup.sh` (coturn) for the miniPC, run once by its owner
+- `test/e2e/capacity.mjs`: one computer with models, up to seven browsers without
+
 ## 0.3.1 – 2026-12-17
 
 ### Changed

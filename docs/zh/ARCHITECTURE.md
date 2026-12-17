@@ -61,7 +61,7 @@
 
 电脑版的画面由自己的小程序采集（`native/capture`，经 `src/capture/host.ts` 交给窗口），因为 Chromium 每秒只能取 10–15 帧。它只在共享期间运行，只在有人观看时产生画面；启动不了时改用 Chromium。
 
-声音取自单个程序（`applicationLoopback`），或除 JustTalk 以外的整台电脑，所以没有人会听到自己。共享的声音、原声、译音分别调音量，播放译音时自动压低共享的声音。数据见[画面共享实验](../research/10-screens.md)。
+声音取自单个程序（`applicationLoopback`），或除 JustChat 以外的整台电脑，所以没有人会听到自己。共享的声音、原声、译音分别调音量，播放译音时自动压低共享的声音。数据见[画面共享实验](../research/10-screens.md)。
 
 ## 关键决策
 
