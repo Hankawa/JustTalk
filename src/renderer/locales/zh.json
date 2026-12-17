@@ -664,5 +664,8 @@
   "push.d": "新消息和来电会通过浏览器的推送服务送到这台设备，内容在这里解密，服务器和推送服务都看不到。",
   "push.install": "在 iPhone 和 iPad 上，请先用 Safari 的“共享 › 添加到主屏幕”，再从主屏幕打开 JustChat。",
   "push.denied": "浏览器不允许通知。请在网站设置中允许后再试。",
-  "push.failed": "现在无法开启推送，请稍后再试。"
+  "push.failed": "现在无法开启推送，请稍后再试。",
+  "invited.voice": "{a} 邀请你来语音聊天",
+  "invited.text": "{a} 邀请你来聊天",
+  "ch.invite": "复制邀请链接"
 }

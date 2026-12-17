@@ -664,5 +664,8 @@
   "push.d": "Tin nhắn và cuộc gọi mới đến thiết bị này qua dịch vụ đẩy của trình duyệt. Nội dung được giải mã tại đây; máy chủ và dịch vụ đẩy đều không đọc được.",
   "push.install": "Trên iPhone và iPad, hãy dùng Chia sẻ › Thêm vào Màn hình chính trong Safari trước, rồi mở JustChat từ màn hình chính.",
   "push.denied": "Trình duyệt không cho phép thông báo. Hãy cho phép trong cài đặt trang rồi thử lại.",
-  "push.failed": "Hiện chưa bật được thông báo đẩy. Vui lòng thử lại sau."
+  "push.failed": "Hiện chưa bật được thông báo đẩy. Vui lòng thử lại sau.",
+  "invited.voice": "{a} mời bạn trò chuyện bằng giọng nói",
+  "invited.text": "{a} mời bạn trò chuyện",
+  "ch.invite": "Sao chép liên kết mời"
 }

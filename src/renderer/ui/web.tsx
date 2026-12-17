@@ -21,7 +21,7 @@ export function Start() {
     const i = s.invite;
     void app.mixer.ctx.resume();
     app.finishOnboarding();
-    if (i) void app.join(i.secret, i.name || t('room'), 'room');
+    if (i) app.acceptInvite(i);
   };
   return (
     <main className="ob start">
@@ -36,7 +36,13 @@ export function Start() {
         }}
       >
         <div className="body stack">
-          <h1>{s.invite ? t('invited.d', { a: s.invite.name || t('room') }) : t('web.start')}</h1>
+          <h1>
+            {s.invite
+              ? t(s.invite.ch ? (s.invite.ch.kind === 'voice' ? 'invited.voice' : 'invited.text') : 'invited.d', {
+                  a: s.invite.name || t('room'),
+                })
+              : t('web.start')}
+          </h1>
           <p className="lead">{t('web.start.d')}</p>
           <label className="field">
             <span>{t('p.name')}</span>

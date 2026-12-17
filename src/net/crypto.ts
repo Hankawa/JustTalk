@@ -103,19 +103,36 @@ export function parseFriendCode(s: string): string | undefined {
 // Room invite: "https://justchat.party/#join/<secret>/<name>", which works for everybody, with or without the program. Browsers never send what follows
 // the # to the server. "justchat://join/<secret>#<name>" (and justtalk:// from before) opens the program directly. The secret is all it takes.
 export const WEB_HOME = 'https://justchat.party/';
-export const roomInvite = (secret: string, name: string, web = WEB_HOME) =>
-  `${web}#join/${secret}/${encodeURIComponent(name)}`;
-export const appInvite = (secret: string, name: string) => `justchat://join/${secret}#${encodeURIComponent(name)}`;
-export function parseInvite(s: string): { secret: string; name: string } | undefined {
-  const m =
-    s.trim().match(/^(?:just(?:talk|chat):\/\/join\/)?([a-hj-km-np-z2-9]{20})(?:#(.*))?$/i) ??
-    s.trim().match(/^https?:\/\/[^\s#]+#join\/([a-hj-km-np-z2-9]{20})(?:\/([^\s/]*))?$/i);
+// Since 0.4.2 a link may name a channel of the group: "…/<name>/v" its voice room, "/t" its conversation, "/v.ch:abcdefgh" another voice channel.
+// The kind travels in the link, because somebody new cannot know it before the group's records reach them.
+export type InviteChannel = { kind: 'voice' | 'text'; id: string };
+const chPart = (c?: InviteChannel) =>
+  !c ? '' : `/${c.kind === 'voice' ? 'v' : 't'}${c.id && c.id !== 'voice' ? '.' + c.id : ''}`;
+export const roomInvite = (secret: string, name: string, web = WEB_HOME, ch?: InviteChannel) =>
+  `${web}#join/${secret}/${encodeURIComponent(name)}${chPart(ch)}`;
+export const appInvite = (secret: string, name: string, ch?: InviteChannel) =>
+  `justchat://join/${secret}${chPart(ch)}#${encodeURIComponent(name)}`;
+export function parseInvite(s: string): { secret: string; name: string; ch?: InviteChannel } | undefined {
+  const t = s.trim(),
+    app = t.match(
+      /^(?:just(?:talk|chat):\/\/join\/)?([a-hj-km-np-z2-9]{20})(?:\/([vt])(?:\.(ch:[a-hj-km-np-z2-9]{8}))?)?(?:#(.*))?$/i,
+    ),
+    web = app
+      ? undefined
+      : t.match(
+          /^https?:\/\/[^\s#]+#join\/([a-hj-km-np-z2-9]{20})(?:\/([^\s/]*)(?:\/([vt])(?:\.(ch:[a-hj-km-np-z2-9]{8}))?)?)?$/i,
+        );
+  const m = app ? [app[1], app[4], app[2], app[3]] : web ? [web[1], web[2], web[3], web[4]] : undefined;
   if (!m) return undefined;
   let name = '';
   try {
-    name = decodeURIComponent(m[2] ?? '');
+    name = decodeURIComponent(m[1] ?? '');
   } catch {
     /* keep empty */
   }
-  return { secret: m[1].toLowerCase(), name: name.slice(0, 40) };
+  const k = m[2]?.toLowerCase(),
+    ch: InviteChannel | undefined = k
+      ? { kind: k === 'v' ? 'voice' : 'text', id: m[3]?.toLowerCase() ?? (k === 'v' ? 'voice' : '') }
+      : undefined;
+  return { secret: m[0].toLowerCase(), name: name.slice(0, 40), ...(ch ? { ch } : {}) };
 }

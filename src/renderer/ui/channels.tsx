@@ -47,6 +47,14 @@ export function ChannelMenu({ m, g, c, edit }: { m: MenuHandle; g: Group; c: Cha
       ) : (
         <Item icon="chat" label={t('ch.open')} act={done(() => app.openChannel(g.secret, c.id))} />
       )}
+      <Item
+        icon="link"
+        label={t('ch.invite')}
+        act={done(() => {
+          void navigator.clipboard.writeText(app.channelLink(g, c.id));
+          app.toast('copied');
+        })}
+      />
       {!!n && <Item icon="check" label={t('ch.markread')} act={done(() => app.markRead(spot(g.secret, c.id)))} />}
       <Item icon={may ? 'pen' : 'info'} label={t(may ? 'ch.edit' : 'ch.info')} act={done(() => edit(c.id))} />
       {may && !fixed(c) && i > 0 && (

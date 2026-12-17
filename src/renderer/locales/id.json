@@ -664,5 +664,8 @@
   "push.d": "Pesan dan panggilan baru sampai ke perangkat ini lewat layanan push browser. Isinya dibuka di sini; server kami maupun layanan push tidak bisa membacanya.",
   "push.install": "Di iPhone dan iPad, pilih dulu Bagikan › Tambah ke Layar Utama di Safari, lalu buka JustChat dari layar utama.",
   "push.denied": "Browser tidak mengizinkan notifikasi. Izinkan di pengaturan situs, lalu coba lagi.",
-  "push.failed": "Push belum bisa diaktifkan sekarang. Coba lagi nanti."
+  "push.failed": "Push belum bisa diaktifkan sekarang. Coba lagi nanti.",
+  "invited.voice": "{a} mengundang Anda ke obrolan suara",
+  "invited.text": "{a} mengundang Anda mengobrol",
+  "ch.invite": "Salin tautan undangan"
 }

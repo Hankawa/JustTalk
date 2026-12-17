@@ -20,6 +20,7 @@ import {
   parseFriendCode,
   parseInvite,
   roomInvite,
+  type InviteChannel,
   token,
   finalizeEvent,
   verifyEvent,
@@ -307,7 +308,7 @@ export interface State {
   incoming?: { from: string; secret: string; name: string; at: number };
   voice?: { id: string; /** sentences learned from */ n: number; /** only learned, never recorded */ only: boolean };
   toast?: { text: string; kind: 'info' | 'bad'; n: number };
-  invite?: { secret: string; name: string };
+  invite?: { secret: string; name: string; ch?: InviteChannel };
   /** a friend code that came with a link */ adding?: string;
   /** when the identity card was last saved; only kept in browsers, which may forget everything */ cardAt?: number;
   info?: Awaited<ReturnType<typeof jt.info>>;
@@ -2742,6 +2743,21 @@ export class App {
   }
   inviteLink(secret: string, name: string) {
     return roomInvite(secret, name, jt.web?.base);
+  }
+  /** A link straight into one channel of a group: for people who have nothing yet, the shortest way into a conversation. */
+  channelLink(g: Group, id: string) {
+    const c = this.channel(g, id);
+    return roomInvite(g.secret, g.name, jt.web?.base, { kind: c?.kind === 'voice' ? 'voice' : 'text', id });
+  }
+  /** Following an invitation: a room is joined as before; a channel makes me a member of its group and takes me there, into the voice if it is one. */
+  acceptInvite(i = this.state.invite) {
+    if (!i) return;
+    if (!i.ch) return void this.join(i.secret, i.name || this.t('room'), 'room');
+    if (!this.state.groups.some(g => g.secret === i.secret))
+      this.addToGroups({ secret: i.secret, name: i.name || 'Group', members: [], at: Date.now() });
+    this.up({ invite: undefined });
+    if (i.ch.kind === 'voice') void this.joinVoice(i.secret, i.ch.id);
+    this.go({ k: 'group', secret: i.secret, ch: i.ch.id || undefined });
   }
   linkDone() {
     if (this.state.adding) this.up({ adding: undefined });

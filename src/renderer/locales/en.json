@@ -664,5 +664,8 @@
   "push.d": "New messages and calls reach this device through the browser's push service. They are opened here; neither our server nor the push service can read them.",
   "push.install": "On iPhone and iPad, first use Share › Add to Home Screen in Safari, then open JustChat from the home screen.",
   "push.denied": "The browser does not allow notifications. Allow them in the site settings and try again.",
-  "push.failed": "Push can't be switched on right now. Please try again later."
+  "push.failed": "Push can't be switched on right now. Please try again later.",
+  "invited.voice": "{a} invites you to a voice chat",
+  "invited.text": "{a} invites you to chat",
+  "ch.invite": "Copy invite link"
 }

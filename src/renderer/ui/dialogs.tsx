@@ -170,17 +170,21 @@ export function Invited() {
   return (
     <Dialog title={t('invited')} onClose={() => app.dismissInvite()}>
       <div className="stack">
-        <p className="lead">{t('invited.d', { a: name })}</p>
+        <p className="lead">
+          {t(i.ch ? (i.ch.kind === 'voice' ? 'invited.voice' : 'invited.text') : 'invited.d', { a: name })}
+        </p>
         {jt.web && !matchMedia('(pointer: coarse)').matches && (
-          <a className="sub" href={appInvite(i.secret, name)}>
+          <a className="sub" href={appInvite(i.secret, name, i.ch)}>
             {t('invited.app')}
           </a>
         )}
         <div className="acts end">
-          <button className="btn soft" onClick={() => app.keepGroup(i.secret, name)}>
-            {t('invited.keep')}
-          </button>
-          <button className="btn main" onClick={() => void app.join(i.secret, name, 'room')}>
+          {!i.ch && (
+            <button className="btn soft" onClick={() => app.keepGroup(i.secret, name)}>
+              {t('invited.keep')}
+            </button>
+          )}
+          <button className="btn main" onClick={() => app.acceptInvite(i)}>
             {t('join')}
           </button>
         </div>
