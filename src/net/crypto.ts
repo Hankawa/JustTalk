@@ -44,10 +44,8 @@ export function newRecovery(): { code: string; pk: string } {
 }
 /** The secret key of a code as somebody typed it (spaces, dashes and case do not matter), or undefined. */
 export function recoverySk(code: string): Uint8Array | undefined {
-  const s = code
-    .toLowerCase()
-    .replace(/^jtr/, '')
-    .replace(/[^a-z2-7]/g, '');
+  const all = code.toLowerCase().replace(/[^a-z0-9]/g, ''),
+    s = (all.length === 35 && all.startsWith('jtr') ? all.slice(3) : all).replace(/[^a-z2-7]/g, '');
   if (s.length !== 32) return undefined;
   const out: number[] = [];
   let bits = 0,
