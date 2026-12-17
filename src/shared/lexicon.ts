@@ -19,7 +19,8 @@ export interface Slang {
   /** English explanation */ g: string;
   /** short Chinese explanation, which the translator reads best (server/lexicon/curate.ts) */ z?: string;
   /** how other languages say it naturally */ e?: Partial<Record<Lang, string>>;
-  /** also an everyday word (mute, drama, 砂糖): used only where the place names it */ amb?: 1;
+  /** also an everyday word (crudo, padre, mute, 砂糖): it counts only in the phrases of `c`, or where the place names it */ amb?: 1;
+  /** phrases that show the slang sense of an everyday word: "estoy crudo", "bien padre" */ c?: string[];
 }
 export interface Shard {
   v: 1;
@@ -105,8 +106,9 @@ export class Lexicon {
         }
       if (s.lang && want.has(s.lang))
         for (const w of s.slang ?? [])
-          for (const form of [w.w, w.s]) {
-            if (!form || (w.amb && !named(form))) continue;
+          // an everyday word is told about only in the phrases that show its slang sense ("ando crudo", not "la carne está cruda")
+          for (const form of w.amb ? [...(w.c ?? []), ...[w.w, w.s].filter(f => f && named(f))] : [w.w, w.s]) {
+            if (!form) continue;
             const k = key(form);
             if (k.length < 2) continue;
             this.put(k, { slang: { ...w, lang: s.lang, region: s.region } });

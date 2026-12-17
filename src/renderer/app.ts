@@ -1557,17 +1557,27 @@ export class App {
     // the topic may move: look again in a minute
     this.knownTimer = setTimeout(() => void this.pushKnown(), 60e3);
     const members = [...t.members.values()],
-      focus = this.focus(),
-      ids = wanted({
-        texts: [...focus, ...c.lines.slice(-40).map(l => l.text)],
-        speakers: members.flatMap(m => (m.hears[0] ? [{ lang: m.hears[0], from: m.from }] : [])),
-      }),
-      langs = [...new Set(members.flatMap(m => m.hears))];
-    const shards = narrow(await this.knowledge.get(ids), langs),
-      key = `${shards.map(s => s.id + s.made).join()}|${langs.join()}|${focus.join('|')}`;
-    if (key === this.knownKey || this.state.call?.secret !== c.secret) return;
+      focus = this.focus();
+    await this.provideKnown({
+      texts: [...focus, ...c.lines.slice(-40).map(l => l.text)],
+      speakers: members.flatMap(m => (m.hears[0] ? [{ lang: m.hears[0], from: m.from }] : [])),
+      langs: [...new Set(members.flatMap(m => m.hears))],
+      focus,
+    });
+  }
+  /** Chooses, fetches and hands to my engine what a conversation needs: my own call, or one my computer translates for (lend.ts). */
+  private async provideKnown(o: {
+    texts: string[];
+    speakers: { lang: Lang; from?: string }[];
+    langs: Lang[];
+    focus: string[];
+  }) {
+    if (!this.mayAskHome) return;
+    const shards = narrow(await this.knowledge.get(wanted(o)), o.langs),
+      key = `${shards.map(s => s.id + s.made).join()}|${o.langs.join()}|${o.focus.join('|')}`;
+    if (key === this.knownKey) return;
     this.knownKey = key;
-    await this.ai.call('lexicon', { shards, focus }).catch(() => {});
+    await this.ai.call('lexicon', { shards, focus: o.focus }).catch(() => {});
   }
   /** Before any call: what the groups I am in are about is downloaded now, so a call never waits for it. */
   private async prefetchKnown() {
@@ -2533,6 +2543,7 @@ export class App {
       card: () => this.meCard(),
       caps: () => this.caps,
       changed: show,
+      known: o => void this.provideKnown(o),
       done: () => {
         this.lend = undefined;
         show();

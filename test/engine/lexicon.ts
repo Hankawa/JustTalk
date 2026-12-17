@@ -32,7 +32,7 @@ const pick = games
   .sort((a, b) => (b.y ?? 2030) - (a.y ?? 2030) || b.p - a.p)
   .slice(0, 40);
 const score = { zhen: [0, 0], enzh: [0, 0] };
-for (const known of [false, true]) {
+for (const known of process.argv.includes('--no-titles') ? [] : [false, true]) {
   e.setKnown(known ? [games] : [], []);
   for (const t of pick) {
     const zh = t.n.zh![0],
@@ -49,6 +49,7 @@ console.log(`| 中→英，用了官方英文名（${pick.length} 个游戏） |
 console.log(`| 英→中，用了官方中文名 | ${score.enzh[0]} | ${score.enzh[1]} |`);
 
 // 2. Mexican slang: the kinds of sentences research 15 saw in a real call (invented here), and common slang
+const fresh = ['fresh-es-MX', 'fresh-es'].filter(id => fs.existsSync(path.join(dir, id + '.json.gz'))).map(load);
 const SLANG: [string, RegExp, RegExp?][] = [
   ['un gusto a tu amigo de mi parte', /高兴|幸会|荣幸|认识|你好|问好|问候/, /赞/],
   ['El viernes salimos y vamos a tomar juntos, ¿va?', /喝/],
@@ -84,7 +85,7 @@ const way: Record<string, number> = { none: 0, region: 0, both: 0 };
 for (const [name, shards, from] of [
   ['none', [], undefined],
   ['region', [], 'MX'],
-  ['both', [mx, ...es], 'MX'],
+  ['both', [mx, ...es, ...fresh], 'MX'],
 ] as const) {
   e.setKnown([...shards] as Shard[], []);
   for (const [t, re, not] of SLANG) {
@@ -95,5 +96,36 @@ for (const [name, shards, from] of [
 }
 console.log(`\n| | 墨西哥说法（${SLANG.length} 句）译对 |\n|---|---|`);
 console.log(`| 不说明 | ${way.none} |\n| 说明来自墨西哥 | ${way.region} |\n| 再加上服务器的俚语资料 | ${way.both} |`);
+
+// 3. the same words in their everyday sense must keep it: knowledge helps where it is meant, and stays quiet elsewhere
+const PLAIN: [string, RegExp, RegExp?][] = [
+  ['Mi padre trabaja en un banco.', /父亲|爸爸|老爸|爸/, /酷|不错/],
+  ['Mi madre cocina muy bien.', /母亲|妈妈|妈/],
+  ['La carne todavía está cruda.', /生/, /宿醉/],
+  ['Este suéter es de lana.', /羊毛|毛/, /钱/],
+  ['Compré fresas en el mercado.', /草莓/, /装|做作/],
+  ['Visitamos el Gran Cañón el verano pasado.', /峡谷/, /难|厉害/],
+  ['Fuimos a la feria del libro.', /书展|博览会|集市|展|会/, /钱/],
+  ['Siento mucha pena por él.', /难过|同情|遗憾|心疼|可怜/, /丢脸|尴尬/],
+  ['El agua del río está muy fría.', /水/, /小心/],
+  ['Escuchamos música en la radio.', /音乐/],
+  ['Ese chavo es muy alto.', /孩子|男孩|小伙|年轻人|家伙|男生|小孩/],
+  ['Necesito una camioneta para la mudanza.', /车|卡车|皮卡|货车/],
+];
+const plain: Record<string, number> = { none: 0, both: 0 };
+for (const [name, shards, from] of [
+  ['none', [], undefined],
+  ['both', [mx, ...es, ...fresh], 'MX'],
+] as const) {
+  e.setKnown([...shards] as Shard[], []);
+  for (const [t, re, not] of PLAIN) {
+    const out = await tr(t, 'zh', 'es', from);
+    if (ok(out, re, not)) plain[name]++;
+    else console.log(`  ✗ ${name}: ${t} → ${out}`);
+  }
+}
+console.log(
+  `\n| 普通用法（${PLAIN.length} 句）没被带偏 | |\n|---|---|\n| 不用资料 | ${plain.none} |\n| 墨西哥 + 俚语资料 | ${plain.both} |`,
+);
 await e.stop();
 process.exit(0);

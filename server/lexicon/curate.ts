@@ -85,6 +85,12 @@ const TARGETS: Target[] = [
     ask: 'argot internet et expressions de jeunes à la mode en France ces derniers mois',
   },
   {
+    id: 'fresh-it',
+    lang: 'it',
+    hint: 'significato slang',
+    ask: 'slang giovanile e di internet in italiano più usato negli ultimi mesi, anche tra i gamer',
+  },
+  {
     id: 'fresh-de',
     lang: 'de',
     hint: 'Bedeutung Jugendwort',
@@ -119,7 +125,7 @@ interface Fresh extends Slang {
 }
 const SYSTEM = `你在为一个实时语音翻译应用整理语言知识。翻译模型较小，不认识新词、地方说法和圈内黑话。
 只收录你通过搜索确认、现在确实有人在用的说法；不确定的不要写。不要收录人名、品牌、新闻事件本身。
-只输出 JSON：{"items":[{"term":"原文写法","variants":["其他写法"],"meaning_zh":"简短中文解释，30字以内","meaning_en":"short English meaning","equivalents":{"zh":"中文里对应的自然说法","en":"…","ja":"…","ko":"…","es":"…"},"example":"一个原文例句","everyday":true 或 false（这个写法本身也是常用普通词时为 true，例如 mute、drama、砂糖）}]}`;
+只输出 JSON：{"items":[{"term":"原文写法","variants":["其他写法"],"meaning_zh":"简短中文解释，30字以内","meaning_en":"short English meaning","equivalents":{"zh":"中文里对应的自然说法","en":"…","ja":"…","ko":"…","es":"…","fr":"…","de":"…","it":"…","pt":"…","ru":"…","id":"…","th":"…","vi":"…"},"example":"一个原文例句","everyday":true 或 false（这个写法本身也是常用普通词时为 true，例如 mute、drama、砂糖）,"cues":["everyday 为 true 时，列出 2-5 个只在这个特殊意思下才会出现的短语，例如 crudo 的 \"estoy crudo\"、\"ando crudo\""]}]}`;
 
 async function discover(ds: DeepSeek, dir: string, made: string, index: LexiconIndex) {
   const f = path.join(dir, 'fresh-state.json'),
@@ -173,7 +179,7 @@ async function discover(ds: DeepSeek, dir: string, made: string, index: LexiconI
         g: String(x.meaning_en ?? '').slice(0, 120),
         z: String(x.meaning_zh ?? '').slice(0, 60),
         ...(Object.keys(eq).length ? { e: eq } : {}),
-        ...(x.everyday === true ? { amb: 1 as const } : {}),
+        ...(x.everyday === true ? { amb: 1 as const, c: cues(x.cues) } : {}),
         first: today,
         last: today,
       };
@@ -208,46 +214,79 @@ async function discover(ds: DeepSeek, dir: string, made: string, index: LexiconI
   fs.writeFileSync(f, JSON.stringify(st));
 }
 
-/** Chinese explanations for the slang files, fifty words a call, each word once. */
+/** Phrases that show a slang sense: a few, short, real text. */
+function cues(x: unknown): string[] {
+  return Array.isArray(x)
+    ? x
+        .filter((c): c is string => typeof c === 'string')
+        .map(c => c.trim())
+        .filter(c => c.length >= 3 && c.length <= 40)
+        .slice(0, 5)
+    : [];
+}
+/** Chinese explanations for the slang files, fifty words a call, each word once. A word that is also an everyday word ("crudo": raw, and hungover)
+ *  gets the phrases that show its slang sense: only those call up the explanation (docs/research/16-lexicon.md, "肉还宿醉着呢"). */
 async function explain(ds: DeepSeek, dir: string, index: LexiconIndex) {
   const f = path.join(dir, 'explain-cache.json'),
-    cache: Record<string, string> = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {},
-    key = (s: Shard, w: Slang) => `${s.lang}|${s.region ?? ''}|${w.w}|${w.g}`;
+    cache: Record<string, { z: string; amb?: 1; c?: string[] }> = fs.existsSync(f)
+      ? JSON.parse(fs.readFileSync(f, 'utf8'))
+      : {},
+    key = (s: Shard, w: Slang) => `v3|${s.lang}|${s.region ?? ''}|${w.w}|${w.g}|${w.amb ?? 0}`;
   for (const id of Object.keys(index.shards).filter(k => k.startsWith('slang-'))) {
     const file = path.join(dir, id + '.json.gz'),
       s: Shard = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString()),
-      todo = (s.slang ?? []).filter(w => !cache[key(s, w)]);
-    for (let i = 0; i < todo.length && ds.room(0.01); i += 50) {
-      const batch = todo.slice(i, i + 50);
+      todo = (s.slang ?? []).filter(w => typeof cache[key(s, w)] !== 'object');
+    for (let i = 0; i < todo.length && ds.room(0.01); i += 40) {
+      const batch = todo.slice(i, i + 40);
       const out = await ds.chat(
         'explain ' + id,
         [
           {
             role: 'system',
             content:
-              '你在为翻译模型写俚语说明。每个词给出它在这个地方的口语里最常用的意思，用简短自然的中文（20 字以内），不要列举多个无关义项。只输出 JSON：{"词":"中文解释"}。',
+              '你在为一个小型翻译模型写俚语说明。对每个词：z 给出它在这个地方口语里最常用的意思，简短自然的中文（20 字以内），不要列举无关义项；' +
+              'everyday：这个写法在标准语言里也是常用普通词时为 true（如 crudo=生的、padre=父亲、fresa=草莓）；' +
+              'cues：everyday 为 true 时，给 2-5 个只在俚语意思下才会出现的原文短语（如 crudo 的 "estoy crudo"、"ando bien crudo"），否则为空。' +
+              '只输出 JSON：{"词":{"z":"…","everyday":false,"cues":[]}}。',
           },
           {
             role: 'user',
-            content: `语言：${s.lang}${s.region ? '，地区：' + s.region : ''}。词和英文词典释义：\n${batch.map(w => `${w.w}\t${w.g}`).join('\n')}`,
+            content: `语言：${s.lang}${s.region ? '，地区：' + s.region : ''}。词和英文词典释义（标“普通词”的在标准语言里另有常用意思，一定要给 cues）：\n${batch.map(w => `${w.w}\t${w.g}${w.amb ? '\t普通词' : ''}`).join('\n')}`,
           },
         ],
-        { json: true, max: 3000 },
+        { json: true, max: 6000 },
       );
-      const got: Record<string, unknown> = json(out) ?? {}; // nothing: the next run tries again
+      const got: Record<string, any> = json(out) ?? {}; // nothing: the next run tries again
       for (const w of batch) {
-        const z = got[w.w];
-        if (typeof z === 'string' && z.trim()) cache[key(s, w)] = z.trim().slice(0, 60);
+        const g = got[w.w],
+          z = typeof g === 'string' ? g : g?.z;
+        if (typeof z !== 'string' || !z.trim()) continue;
+        cache[key(s, w)] = {
+          z: z.trim().slice(0, 60),
+          // the dictionary's own senses decide whether it is an everyday word; the model may add some
+          ...(w.amb || g?.everyday === true ? { amb: 1 as const, c: cues(g?.cues) } : {}),
+        };
       }
       fs.writeFileSync(f, JSON.stringify(cache));
     }
-    const slang = (s.slang ?? []).map(w => (cache[key(s, w)] ? { ...w, z: cache[key(s, w)] } : w));
+    const slang = (s.slang ?? []).map(w => {
+      const c = cache[key(s, w)];
+      return c && typeof c === 'object' ? { ...w, ...c } : w;
+    });
     write(dir, { ...s, slang }, slang.length, index);
-    say(id, 'explained', slang.filter(w => w.z).length, 'of', slang.length);
+    say(
+      id,
+      'explained',
+      slang.filter(w => w.z).length,
+      'of',
+      slang.length,
+      '; everyday words',
+      slang.filter(w => w.amb).length,
+    );
   }
 }
 
-export async function curate(dir: string) {
+export async function curate(dir: string, parts = ['discover', 'explain']) {
   const ds = new DeepSeek(dir);
   if (!ds.ready) return say('no DEEPSEEK_API_KEY: only the programmatic sources');
   const fi = path.join(dir, 'index.json'),
@@ -258,9 +297,9 @@ export async function curate(dir: string) {
       fs.renameSync(fi + '.tmp', fi);
     };
   const before = ds.spent();
-  await discover(ds, dir, made, index);
+  if (parts.includes('discover')) await discover(ds, dir, made, index);
   save();
-  await explain(ds, dir, index);
+  if (parts.includes('explain')) await explain(ds, dir, index);
   save();
   const after = ds.spent();
   say(

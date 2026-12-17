@@ -73,6 +73,20 @@ test('a Chinese explanation is what the translator reads; an everyday word with 
   assert.equal(lex.find('please mute your mic').length, 0);
   assert.equal(new Lexicon([fresh], ['en', 'zh'], ['VRChat 里的 mute 也欢迎']).find('he is a mute').length, 1);
 });
+test('an everyday word with a slang sense is called up only by the phrases of that sense', () => {
+  const mx2: Shard = {
+    v: 1,
+    id: 'slang-es-MX',
+    made: '',
+    source: '',
+    lang: 'es',
+    region: 'MX',
+    slang: [{ w: 'crudo', g: 'hungover', z: '宿醉的', amb: 1, c: ['estoy crudo', 'ando bien crudo'] }],
+  };
+  const lex = new Lexicon([mx2], ['es', 'zh']);
+  assert.equal(lex.find('La carne todavía está cruda y el pescado crudo.').length, 0);
+  assert.equal(lex.find('Ando bien crudo, ayer tomamos mucho.')[0]?.slang?.z, '宿醉的');
+});
 test('explanations in a chat are recognised, other sentences are not', () => {
   assert.deepEqual(explained('chela = cerveza'), { w: 'chela', aka: ['cerveza'] });
   assert.deepEqual(explained('pinche means damn'), { w: 'pinche', aka: ['damn'] });

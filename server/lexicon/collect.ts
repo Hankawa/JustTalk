@@ -303,15 +303,22 @@ async function slang(c: (typeof SLANG)[number]): Promise<Slang[]> {
     for (const p of r?.query?.pages ?? []) {
       const text: string = p.revisions?.[0]?.slots?.main?.content ?? '',
         sec = section(text, c.language);
-      const mine = senses(sec).filter(s => s.labels.some(l => c.mark.test(l)));
+      const all = senses(sec),
+        mine = all.filter(s => s.labels.some(l => c.mark.test(l)));
       if (!mine.length) continue;
+      // senses without a mark of place or register: an everyday word ("crudo" is raw before it is hungover). Only phrases that show the
+      // slang sense may call it up then (curate.ts writes them); the word alone stays an everyday word.
+      const everyday =
+        all.some(s => !s.labels.some(l => c.mark.test(l)) && !/archaic|obsolete|rare/i.test(s.labels.join())) ||
+        // also a form of an everyday word: "cruda" is hangover in Mexico, and the feminine of "crudo", raw
+        /\{\{\s*(?:[\w -]*form of|inflection of|feminine of|plural of|adj form of|verb form of)\s*\|/i.test(sec);
       const g = mine
         .slice(0, 2)
         .map(s => s.gloss)
         .join('; ')
         .slice(0, 160);
       const s = c.lang === 'zh' ? simplified(sec) : undefined;
-      out.push({ w: p.title, ...(s && s !== p.title ? { s } : {}), g });
+      out.push({ w: p.title, ...(s && s !== p.title ? { s } : {}), g, ...(everyday ? { amb: 1 as const } : {}) });
     }
     await sleep(700);
   }
@@ -361,9 +368,11 @@ export async function collect(dir: string, only?: string[]) {
 export const LEXICON_LANGS = LANGS;
 if (process.argv[1]?.endsWith('lexicon.mjs') || process.argv[1]?.endsWith('collect.ts')) {
   const dir = path.resolve(process.argv[2] ?? 'lexicon'),
-    only = process.argv.slice(3);
-  // `curate` alone: only the language model's part
-  if (!only.length || only.some(o => o !== 'curate'))
-    await collect(dir, only.filter(o => o !== 'curate').length ? only.filter(o => o !== 'curate') : undefined);
-  if (!only.length || only.includes('curate')) await curate(dir);
+    args = process.argv.slice(3),
+    mine = ['curate', 'discover', 'explain'],
+    sources = args.filter(a => !mine.includes(a));
+  // no arguments: everything. `discover` / `explain` / `curate`: only the language model's part
+  if (!args.length || sources.length) await collect(dir, sources.length ? sources : undefined);
+  if (!args.length || args.some(a => mine.includes(a)))
+    await curate(dir, args.includes('discover') || args.includes('explain') ? args : undefined);
 }

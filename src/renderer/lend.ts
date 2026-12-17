@@ -7,7 +7,7 @@ import { Mesh } from '../net/mesh.ts';
 import { duties } from '../net/plan.ts';
 import type { Signal } from '../net/signal.ts';
 import { akas, background, caps, langs, num, ownWords, readPiece, region, str, writePiece } from '../net/wire.ts';
-import { isLang } from '../shared/langs.ts';
+import { isLang, type Lang } from '../shared/langs.ts';
 import type { Caps, LoreInput, Piece } from '../shared/types.ts';
 
 /** streams of the engine that belong to a call I am only helping with */
@@ -33,6 +33,8 @@ export interface LendIo {
   caps(): Caps;
   changed(): void;
   done(): void;
+  /** public language knowledge for what I translate here (app.ts `provideKnown`) */
+  known?(o: { texts: string[]; speakers: { lang: Lang; from?: string }[]; langs: Lang[]; focus: string[] }): void;
 }
 export class Lend {
   readonly secret: string;
@@ -233,6 +235,14 @@ export class Lend {
     void this.ai
       .call('lore', { people, words, about: this.about, langs: [...new Set(people.map(p => p.lang))] })
       .catch(() => {});
+    // the same public knowledge the people in the call get on their own computers
+    const ms = [...this.talk.members.values()].filter(m => m.id !== this.io.me);
+    this.io.known?.({
+      texts: [this.about],
+      speakers: ms.flatMap(m => (m.hears[0] ? [{ lang: m.hears[0], from: m.from }] : [])),
+      langs: [...new Set(ms.flatMap(m => m.hears))],
+      focus: this.about ? [this.about] : [],
+    });
   }
 
   // ---- what the engine found in the streams above ------------------------------------------------------------------------------

@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.5 – 2026-12-18
+
+### Changed
+- Knowledge no longer bends everyday speech: a word that is also an everyday word (decided from the dictionary's own senses, and inflected forms: "cruda" is also raw) is explained only in phrases that show its slang sense ("ando bien crudo"), written by the curator (`Slang.c`). "La carne está cruda" stays raw meat (docs/research/16-lexicon.md §6)
+- A computer lent to a friend's call gets the same knowledge as the people in it (`LendIo.known`, `provideKnown`)
+- New expressions are looked for in Italian too, and come with equivalents in all thirteen languages
+
 ## 0.4.4 – 2026-12-18
 
 ### Added
