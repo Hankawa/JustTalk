@@ -170,7 +170,7 @@ const Bar = () =>
   jt.web ? null : (
     <header className="titlebar">
       <img src="./logo.svg" alt="" width={18} height={18} />
-      <span>JustTalk</span>
+      <span>JustChat</span>
       <div>
         <button aria-label="Minimize" onClick={() => jt.win('min')}>
           <I n="min" s={14} />

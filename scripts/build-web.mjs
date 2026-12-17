@@ -44,8 +44,8 @@ fs.copyFileSync('resources/silero_vad.onnx', path.join(out, 'vad.onnx'));
 fs.writeFileSync(
   path.join(out, 'manifest.webmanifest'),
   JSON.stringify({
-    name: 'JustTalk',
-    short_name: 'JustTalk',
+    name: 'JustChat',
+    short_name: 'JustChat',
     start_url: './',
     scope: './',
     display: 'standalone',

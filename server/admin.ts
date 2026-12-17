@@ -4,9 +4,9 @@ import type http from 'node:http';
 import type { Gateway } from './cloud/gateway.ts';
 import { limiter, log } from './util.ts';
 
-const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>JustTalk service</title>
+const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>JustChat service</title>
 <style>:root{color-scheme:light dark;font:15px/1.5 system-ui}body{max-width:960px;margin:auto;padding:20px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid #8883}section{margin:26px 0}input{font:inherit;padding:5px 8px;width:9em}button{font:inherit;padding:5px 12px}.big{font-size:26px;font-weight:650}.row{display:flex;gap:26px;flex-wrap:wrap;align-items:end}.scroll{overflow-x:auto}small{opacity:.7}</style>
-<body><h1>JustTalk service</h1><div id="app"><form id="in"><label>Token <input type="password" id="token" autocomplete="current-password"></label> <button>Open</button> <span id="err"></span></form></div><script type="module" src="./admin.js"></script></html>`;
+<body><h1>JustChat service</h1><div id="app"><form id="in"><label>Token <input type="password" id="token" autocomplete="current-password"></label> <button>Open</button> <span id="err"></span></form></div><script type="module" src="./admin.js"></script></html>`;
 const SCRIPT = `const $=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e},at=document.getElementById('app');
 let token=sessionStorage.adminToken??'';
 const call=async(path,body)=>{const r=await fetch('./admin/'+path,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body??{})});if(!r.ok)throw Error(r.status===401?'Wrong token':'Error '+r.status);return r.json()};

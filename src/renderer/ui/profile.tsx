@@ -230,7 +230,7 @@ export function ProfileEditor() {
           value={s.me.name}
           onChange={e => app.setProfile({ name: e.target.value })}
           onBlur={() => {
-            if (!s.me.name.trim()) app.setProfile({ name: 'JustTalk' });
+            if (!s.me.name.trim()) app.setProfile({ name: 'JustChat' });
           }}
         />
       </label>

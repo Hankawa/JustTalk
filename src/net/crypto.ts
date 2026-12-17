@@ -63,13 +63,15 @@ export function parseFriendCode(s: string): string | undefined {
     c = sha256(k);
   return b.length === 35 && c[0] === b[32] && c[1] === b[33] && c[2] === b[34] ? bytesToHex(k) : undefined;
 }
-// Room invite: "justtalk://join/<secret>#<name>". The secret is the only thing needed to find and decrypt the room.
-// For people without the program: "https://…/#join/<secret>/<name>". Browsers never send what follows the # to the server.
-export const roomInvite = (secret: string, name: string, web?: string) =>
-  web ? `${web}#join/${secret}/${encodeURIComponent(name)}` : `justtalk://join/${secret}#${encodeURIComponent(name)}`;
+// Room invite: "https://justchat.party/#join/<secret>/<name>", which works for everybody, with or without the program. Browsers never send what follows
+// the # to the server. "justchat://join/<secret>#<name>" (and justtalk:// from before) opens the program directly. The secret is all it takes.
+export const WEB_HOME = 'https://justchat.party/';
+export const roomInvite = (secret: string, name: string, web = WEB_HOME) =>
+  `${web}#join/${secret}/${encodeURIComponent(name)}`;
+export const appInvite = (secret: string, name: string) => `justchat://join/${secret}#${encodeURIComponent(name)}`;
 export function parseInvite(s: string): { secret: string; name: string } | undefined {
   const m =
-    s.trim().match(/^(?:justtalk:\/\/join\/)?([a-hj-km-np-z2-9]{20})(?:#(.*))?$/i) ??
+    s.trim().match(/^(?:just(?:talk|chat):\/\/join\/)?([a-hj-km-np-z2-9]{20})(?:#(.*))?$/i) ??
     s.trim().match(/^https?:\/\/[^\s#]+#join\/([a-hj-km-np-z2-9]{20})(?:\/([^\s/]*))?$/i);
   if (!m) return undefined;
   let name = '';

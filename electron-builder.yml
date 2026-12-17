@@ -1,6 +1,6 @@
 appId: app.justtalk.desktop
-productName: JustTalk
-copyright: JustTalk contributors
+productName: JustChat
+copyright: JustChat contributors
 directories: { output: release, buildResources: resources }
 files: [dist/**/*, '!dist/**/*.map', package.json, '!**/*.{md,d.ts,ts}']
 asarUnpack: ['node_modules/sherpa-onnx-*/**']
@@ -10,7 +10,7 @@ extraResources:
   - { from: resources/icon.png, to: icon.png }
   - { from: THIRD-PARTY-NOTICES.md, to: THIRD-PARTY-NOTICES.md }
 electronLanguages: [zh-CN, en-US, ja, ko, ru, id, th, vi]
-protocols: [{ name: JustTalk, schemes: [justtalk] }]
+protocols: [{ name: JustChat, schemes: [justchat, justtalk] }]
 win: { target: [{ target: nsis, arch: [x64] }], icon: resources/icon.png }
 nsis:
   {
@@ -20,7 +20,7 @@ nsis:
     installerLanguages: [zh_CN, en_US, ja_JP, ko_KR, ru_RU, id_ID, th_TH, vi_VN],
     displayLanguageSelector: false,
     deleteAppDataOnUninstall: false,
-    artifactName: 'JustTalk-Setup-${version}.${ext}',
+    artifactName: 'JustChat-Setup-${version}.${ext}',
   }
 npmRebuild: false
 publish: { provider: github, owner: Hankawa, repo: JustTalk, releaseType: draft }

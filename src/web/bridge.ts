@@ -185,7 +185,7 @@ const bridge: Bridge = {
         if ((await openIdentityCard(out, pw)).db.sk !== db.sk) throw new CardError('damaged');
         await data.set('cardAt', Date.now());
       }
-      const name = `JustTalk ${o.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'card'}${o.kind === 'identity' ? ' ID' : ''}.png`;
+      const name = `JustChat ${o.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'card'}${o.kind === 'identity' ? ' ID' : ''}.png`;
       give(name, out);
       return { path: name };
     }),

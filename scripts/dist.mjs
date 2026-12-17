@@ -1,6 +1,6 @@
 // Builds the Windows installer and the files the updater needs, into release/.
 //   node scripts/dist.mjs                          the real one
-//   node scripts/dist.mjs --lab [--as 0.2.2]       a separate "JustTalk Lab" for trying installation and updates next to a normal JustTalk
+//   node scripts/dist.mjs --lab [--as 0.2.2]       a separate "JustChat Lab" for trying installation and updates next to a normal JustChat
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 const lab = process.argv.includes('--lab'),
@@ -23,12 +23,12 @@ run(
   ...(lab
     ? [
         '-c.appId=app.justtalk.lab',
-        '-c.productName=JustTalk Lab',
+        '-c.productName=JustChat Lab',
         `-c.extraMetadata.version=${version}`,
         '-c.extraMetadata.name=justtalk-lab',
-        '-c.extraMetadata.productName=JustTalk Lab',
+        '-c.extraMetadata.productName=JustChat Lab',
         `-c.directories.output=.lab/lab-release/${version}`,
-        '-c.nsis.artifactName=JustTalk-Lab-${version}.${ext}',
+        '-c.nsis.artifactName=JustChat-Lab-${version}.${ext}',
       ]
     : []),
 );

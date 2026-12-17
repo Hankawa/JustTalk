@@ -492,7 +492,7 @@ function About() {
       <div className="about">
         <img src="./logo.svg" alt="" width={64} height={64} />
         <span className="txt">
-          <b>JustTalk {s.info?.version}</b>
+          <b>JustChat {s.info?.version}</b>
           <small>
             {u.state === 'current' && t('up.current')}
             {u.state === 'checking' && t('up.checking')}
