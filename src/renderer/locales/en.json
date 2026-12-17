@@ -400,7 +400,7 @@
   "web.tab.here": "Use it here",
   "web.old": "This browser can't make voice calls. Update it, or use a current version of Chrome, Edge, Safari or Firefox.",
   "help.lost": "No computer here can translate.",
-  "help.none": "No computer here can translate. Translation starts as soon as a friend with the desktop app joins.",
+  "help.none": "No computer here can translate right now; talking and writing work as usual. Translation starts as soon as somebody with the desktop app joins.",
   "help.ask": "Ask {a}'s computer",
   "help.asked": "Asked {a}, waiting for an answer",
   "help.no": "Their computer can't help right now",
@@ -667,5 +667,7 @@
   "push.failed": "Push can't be switched on right now. Please try again later.",
   "invited.voice": "{a} invites you to a voice chat",
   "invited.text": "{a} invites you to chat",
-  "ch.invite": "Copy invite link"
+  "ch.invite": "Copy invite link",
+  "via": "Translated by {a}'s computer",
+  "via.d": "This device has no translation models; another computer in the call recognises, translates and speaks for you."
 }

@@ -185,6 +185,11 @@ function MySeat({ c, size }: { c: Call; size: number }) {
       </span>
       <b>{t('you')}</b>
       <small lang={s.me.hears[0]}>{LANG[s.me.hears[0]].native}</small>
+      {!!c.via?.length && (
+        <small className="via" title={t('via.d')}>
+          {t('via', { a: c.via.map(id => app.nameOf(id)).join(', ') })}
+        </small>
+      )}
       {!!c.serving && (
         <button
           className="btn text serving"

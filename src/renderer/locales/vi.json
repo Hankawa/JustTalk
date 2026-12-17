@@ -400,7 +400,7 @@
   "web.tab.here": "Dùng ở đây",
   "web.old": "Trình duyệt này không gọi thoại được. Hãy cập nhật, hoặc dùng bản mới của Chrome, Edge, Safari hay Firefox.",
   "help.lost": "Ở đây không có máy tính nào dịch được.",
-  "help.none": "Ở đây không có máy tính nào dịch được. Khi có bạn dùng bản PC tham gia, việc dịch sẽ tự bắt đầu.",
+  "help.none": "Hiện chưa có máy nào dịch được, nhưng bạn vẫn nói và nhắn như bình thường. Khi có người dùng bản máy tính tham gia, việc dịch sẽ tự bắt đầu.",
   "help.ask": "Nhờ máy tính của {a}",
   "help.asked": "Đã nhờ {a}, đang chờ trả lời",
   "help.no": "Máy tính của bạn ấy hiện chưa giúp được",
@@ -667,5 +667,7 @@
   "push.failed": "Hiện chưa bật được thông báo đẩy. Vui lòng thử lại sau.",
   "invited.voice": "{a} mời bạn trò chuyện bằng giọng nói",
   "invited.text": "{a} mời bạn trò chuyện",
-  "ch.invite": "Sao chép liên kết mời"
+  "ch.invite": "Sao chép liên kết mời",
+  "via": "Máy của {a} đang dịch",
+  "via.d": "Thiết bị này không có mô hình dịch; một máy khác trong cuộc gọi nhận dạng, dịch và lồng tiếng giúp bạn."
 }

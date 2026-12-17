@@ -400,7 +400,7 @@
   "web.tab.here": "Gunakan di sini",
   "web.old": "Browser ini tidak mendukung panggilan suara. Perbarui, atau gunakan Chrome, Edge, Safari, atau Firefox versi terbaru.",
   "help.lost": "Tidak ada komputer yang bisa menerjemahkan di sini.",
-  "help.none": "Tidak ada komputer yang bisa menerjemahkan di sini. Terjemahan mulai otomatis saat teman dengan versi PC bergabung.",
+  "help.none": "Saat ini belum ada komputer yang bisa menerjemahkan, tapi berbicara dan menulis tetap bisa seperti biasa. Terjemahan mulai otomatis saat orang dengan versi PC bergabung.",
   "help.ask": "Minta bantuan komputer {a}",
   "help.asked": "Sudah meminta {a}, menunggu jawaban",
   "help.no": "Komputernya belum bisa membantu sekarang",
@@ -667,5 +667,7 @@
   "push.failed": "Push belum bisa diaktifkan sekarang. Coba lagi nanti.",
   "invited.voice": "{a} mengundang Anda ke obrolan suara",
   "invited.text": "{a} mengundang Anda mengobrol",
-  "ch.invite": "Salin tautan undangan"
+  "ch.invite": "Salin tautan undangan",
+  "via": "Diterjemahkan oleh komputer {a}",
+  "via.d": "Perangkat ini tidak punya model terjemahan; komputer lain dalam panggilan mengenali, menerjemahkan, dan menyuarakan untuk Anda."
 }

@@ -229,6 +229,7 @@ export interface ChatMsg {
 export interface Call {
   /** the friend this call belongs to */ with?: string;
   /** other people this computer translates for */ serving?: number;
+  /** whose computers translate for me, when it is not mine */ via?: string[];
   secret: string;
   name: string;
   kind: 'friend' | 'group' | 'room';
@@ -2300,6 +2301,15 @@ export class App {
     // how many other people this computer translates for, so that its owner knows and can hold back
     const serving = new Set(all.flatMap(s => duties(me.id, s, all).flatMap(d => d.to)).filter(id => id !== me.id)).size;
     if (serving !== (c.serving ?? 0)) this.patchCall({ serving });
+    // and the other way round: whose computers translate for me
+    const via = [
+      ...new Set(
+        all
+          .flatMap(s => (s !== me && apart(s, me) ? [assignee(s, me, all)?.id] : []))
+          .filter((id): id is string => !!id && id !== me.id),
+      ),
+    ];
+    if (via.join() !== (c.via ?? []).join()) this.patchCall({ via });
     if (lost !== !!c.lost || (!lost && c.asked)) this.patchCall({ lost, ...(lost ? {} : { asked: undefined }) });
     if (!lost || this.state.call?.asked || c.people.some(p => p.helper)) return;
     // The first of those who are stuck asks, so that one friend is not asked by everybody. The first may know nobody who can help,
