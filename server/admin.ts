@@ -34,6 +34,11 @@ $('section',{},$('h2',{textContent:'Server'}),$('div',{className:'row'},big(num(
 $('section',{},$('h2',{textContent:'Language knowledge'}),u.lexicon?table(['file','entries','size','made'],u.lexicon.files.map(f=>[f.id,num(f.n),(f.size/1024).toFixed(0)+' KB',(f.made||'').slice(0,16).replace('T',' ')])):$('p',{textContent:'Not collected yet (justtalk-lexicon.timer).'}),
  $('p',{},$('small',{textContent:'Downloads today: lists '+num(d[0]?.['lexicon-index'])+', files '+num(d[0]?.lexicon)})))) }
 else parts.push($('p',{textContent:'Counting is off (USAGE=off or no DATA_DIR).'}));
+const k=s.curator;if(k){const f=v=>'$'+(+v).toFixed(3),inp=(v)=>$('input',{type:'number',min:0,step:'0.05',value:v}),dy=inp(k.limits.day),mo=inp(k.limits.month),ds=Object.entries(k.days).sort().reverse().slice(0,30);
+parts.push($('section',{},$('h2',{textContent:'Knowledge curator (DeepSeek)'}),$('div',{className:'row'},big(f(k.spent.day),'today'),big(f(k.spent.month),'this month')),
+ $('div',{className:'row'},$('label',{},'limit per day $ ',dy),$('label',{},'per month $ ',mo),act('Save',()=>call('curator',{day:+dy.value,month:+mo.value}))),
+ table(['day','dollars','calls','searches','tokens'],ds.map(([d,x])=>[d,f(x.usd),x.calls,x.searches,num(x.tokens)])),
+ $('p',{},$('small',{textContent:'Only public words and pages go to DeepSeek. Calls stop for the day or month when a limit is reached; 0 stops them.'}))))}
 if(c){const lim=k=>{const i=$('input',{type:'number',min:0,step:'0.01',value:c.limits[k]});i.onchange=()=>call('limit',{k,v:+i.value}).then(show);return i};
 const label=$('input',{placeholder:'for whom'}),amount=$('input',{type:'number',value:1,min:0,step:'0.1'}),uses=$('input',{type:'number',value:1,min:1});
 parts.push($('h2',{textContent:'Paid service'}),
@@ -47,7 +52,15 @@ at.replaceChildren(...parts)}
 document.getElementById('in').onsubmit=async e=>{e.preventDefault();token=document.getElementById('token').value;try{await show();sessionStorage.adminToken=token}catch(x){document.getElementById('err').textContent=x.message}};
 if(token)show().catch(()=>{sessionStorage.removeItem('adminToken')});`;
 
-export function admin(token: string, o: { gateway?: Gateway; usage: () => unknown }) {
+export function admin(
+  token: string,
+  o: {
+    gateway?: Gateway;
+    usage: () => unknown;
+    /** the knowledge collector's language model (lexicon/deepseek.ts): what it spent, and its limits */
+    curator?: { report: () => unknown; limit: (l: { day: number; month: number }) => void };
+  },
+) {
   const g = o.gateway;
   const hash = (s: string) => createHash('sha256').update(s).digest(),
     want = hash(token),
@@ -56,6 +69,7 @@ export function admin(token: string, o: { gateway?: Gateway; usage: () => unknow
   const api: Record<string, (b: any) => unknown> = {
     stats: () => ({
       usage: o.usage(),
+      ...(o.curator ? { curator: o.curator.report() } : {}),
       ...(g ? { cloud: { ...g.purse.report(), open: g.open, errors: g.stats.errors } } : {}),
     }),
     on: b => need(g).purse.set('on', b.on ? '1' : '0'),
@@ -70,6 +84,10 @@ export function admin(token: string, o: { gateway?: Gateway; usage: () => unknow
       return { code: need(g).purse.makeCode(String(b.label ?? '').slice(0, 60), usd, uses) };
     },
     block: b => need(g).purse.block(String(b.pk), !!b.yes),
+    curator: b => {
+      if (!o.curator || !(Number(b.day) >= 0) || !(Number(b.month) >= 0)) throw new Error('curator');
+      o.curator.limit({ day: Number(b.day), month: Number(b.month) });
+    },
   };
   return async (q: http.IncomingMessage, r: http.ServerResponse, p: string, address: string): Promise<boolean> => {
     const head = {

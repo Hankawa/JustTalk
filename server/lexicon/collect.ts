@@ -5,11 +5,11 @@
 //   node lexicon.mjs <dir>
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
-import { createHash } from 'node:crypto';
 import type { Lang } from '../../src/shared/langs.ts';
-import type { LexiconIndex, Shard, Slang, Title } from '../../src/shared/lexicon.ts';
+import type { LexiconIndex, Slang, Title } from '../../src/shared/lexicon.ts';
 import { section, senses, simplified } from './wikitext.ts';
+import { write } from './write.ts';
+import { curate } from './curate.ts';
 
 const UA = 'JustChatLexicon/1.0 (https://justchat.party)';
 const LANGS: Lang[] = ['zh', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'id', 'th', 'vi'];
@@ -320,24 +320,6 @@ async function slang(c: (typeof SLANG)[number]): Promise<Slang[]> {
 }
 
 // ---- files ---------------------------------------------------------------------------------------------------------------------
-function write(dir: string, s: Shard, n: number, index: LexiconIndex) {
-  const f = path.join(dir, s.id + '.json.gz'),
-    old = index.shards[s.id];
-  // a source that suddenly gives much less is broken today, not smaller
-  if (old && n < old.n * 0.6) {
-    say(s.id, 'kept yesterday:', n, 'instead of', old.n);
-    return;
-  }
-  const body = zlib.gzipSync(JSON.stringify(s), { level: 9 });
-  fs.writeFileSync(f + '.tmp', body);
-  fs.renameSync(f + '.tmp', f);
-  index.shards[s.id] = {
-    hash: createHash('sha256').update(body).digest('hex').slice(0, 16),
-    size: body.length,
-    n,
-    made: s.made,
-  };
-}
 export async function collect(dir: string, only?: string[]) {
   fs.mkdirSync(dir, { recursive: true });
   const fi = path.join(dir, 'index.json'),
@@ -377,8 +359,11 @@ export async function collect(dir: string, only?: string[]) {
   say('done', Object.keys(index.shards).length, 'files');
 }
 export const LEXICON_LANGS = LANGS;
-if (process.argv[1]?.endsWith('lexicon.mjs') || process.argv[1]?.endsWith('collect.ts'))
-  await collect(
-    path.resolve(process.argv[2] ?? 'lexicon'),
-    process.argv.slice(3).length ? process.argv.slice(3) : undefined,
-  );
+if (process.argv[1]?.endsWith('lexicon.mjs') || process.argv[1]?.endsWith('collect.ts')) {
+  const dir = path.resolve(process.argv[2] ?? 'lexicon'),
+    only = process.argv.slice(3);
+  // `curate` alone: only the language model's part
+  if (!only.length || only.some(o => o !== 'curate'))
+    await collect(dir, only.filter(o => o !== 'curate').length ? only.filter(o => o !== 'curate') : undefined);
+  if (!only.length || only.includes('curate')) await curate(dir);
+}

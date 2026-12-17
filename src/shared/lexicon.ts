@@ -16,7 +16,10 @@ export interface Title {
 export interface Slang {
   w: string;
   /** another spelling (simplified Chinese) */ s?: string;
-  g: string;
+  /** English explanation */ g: string;
+  /** short Chinese explanation, which the translator reads best (server/lexicon/curate.ts) */ z?: string;
+  /** how other languages say it naturally */ e?: Partial<Record<Lang, string>>;
+  /** also an everyday word (mute, drama, 砂糖): used only where the place names it */ amb?: 1;
 }
 export interface Shard {
   v: 1;
@@ -55,7 +58,11 @@ export function wanted(o: { texts: string[]; speakers: { lang: Lang; from?: stri
   for (const [k, re] of Object.entries(TOPICS)) if (re.test(all)) out.add(k);
   for (const s of o.speakers) {
     out.add(`slang-${s.lang}`);
-    if (s.from) out.add(`slang-${s.lang}-${s.from}`);
+    out.add(`fresh-${s.lang}`);
+    if (s.from) {
+      out.add(`slang-${s.lang}-${s.from}`);
+      out.add(`fresh-${s.lang}-${s.from}`);
+    }
   }
   return [...out].sort();
 }
@@ -99,7 +106,7 @@ export class Lexicon {
       if (s.lang && want.has(s.lang))
         for (const w of s.slang ?? [])
           for (const form of [w.w, w.s]) {
-            if (!form) continue;
+            if (!form || (w.amb && !named(form))) continue;
             const k = key(form);
             if (k.length < 2) continue;
             this.put(k, { slang: { ...w, lang: s.lang, region: s.region } });
@@ -170,7 +177,12 @@ export function advice(
   if (h.slang && h.slang.lang !== to) {
     const where = h.slang.region && regionName ? regionName(h.slang.region) : '',
       l = LANG[h.slang.lang].zh;
-    return { note: `“${h.said}”是${where}${l}口语，${GLOSS}${h.slang.g}。` };
+    const e = h.slang.e?.[to];
+    return {
+      note: h.slang.z
+        ? `“${h.said}”是${where}${l}口语，意思是${h.slang.z.replace(/[。.]$/, '')}${e ? `，${LANG[to].zh}里可以说“${e}”` : ''}。`
+        : `“${h.said}”是${where}${l}口语，${GLOSS}${h.slang.g}。`,
+    };
   }
   return {};
 }

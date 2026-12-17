@@ -18,6 +18,7 @@ import { Push } from './push.ts';
 import { Usage } from './usage.ts';
 import { limiter, log } from './util.ts';
 import { lexicon } from './lexicon/serve.ts';
+import { setLimits, spending } from './lexicon/deepseek.ts';
 
 export interface Options {
   port: number;
@@ -56,6 +57,14 @@ export async function start(o: Options) {
     manage = o.adminToken
       ? admin(o.adminToken, {
           gateway: o.cloud,
+          ...(o.lexicon
+            ? {
+                curator: {
+                  report: () => spending(o.lexicon!),
+                  limit: (l: { day: number; month: number }) => setLimits(o.lexicon!, l),
+                },
+              }
+            : {}),
           usage: () => {
             const u = usage?.report({
               connections: relay.clients.size,

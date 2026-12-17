@@ -138,6 +138,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# DEEPSEEK_API_KEY for the second layer (server/lexicon/curate.ts); only this job reads it, the web server does not
+EnvironmentFile=-%h/${DIR}/lexicon.env
 ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning %h/${DIR}/current/lexicon.mjs %h/${DIR}/data/lexicon
 TimeoutStartSec=4h
 Nice=15
@@ -181,7 +183,7 @@ NoNewPrivileges=true
 WantedBy=default.target
 `;
 console.log('uploading', Math.round(fs.statSync(tar).size / 1024), 'KB');
-ssh(`mkdir -p ${DIR}/releases ${DIR}/data ${DIR}/download .config/systemd/user; chmod 700 ${DIR}; touch ${DIR}/env; chmod 600 ${DIR}/env
+ssh(`mkdir -p ${DIR}/releases ${DIR}/data ${DIR}/download .config/systemd/user; chmod 700 ${DIR}; touch ${DIR}/env ${DIR}/lexicon.env; chmod 600 ${DIR}/env ${DIR}/lexicon.env
 if ss -tlnH | awk '{print $4}' | grep -q ':${PORT}$' && ! systemctl --user is-active -q justtalk-web; then echo "port ${PORT} is taken" >&2; exit 1; fi`);
 execFileSync('scp', ['-q', '-o', 'BatchMode=yes', tar.replaceAll('\\', '/'), `${host}:${DIR}/release.tgz`], {
   stdio: 'inherit',

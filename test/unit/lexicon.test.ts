@@ -35,9 +35,9 @@ const zh: Shard = {
 test('a conversation asks for the knowledge it needs, and nothing more', () => {
   assert.deepEqual(
     wanted({ texts: ['周五一起打 VRChat 和 Steam 游戏'], speakers: [{ lang: 'zh' }, { lang: 'es', from: 'MX' }] }),
-    ['games', 'slang-es', 'slang-es-MX', 'slang-zh'],
+    ['fresh-es', 'fresh-es-MX', 'fresh-zh', 'games', 'slang-es', 'slang-es-MX', 'slang-zh'],
   );
-  assert.deepEqual(wanted({ texts: ['周末读书会'], speakers: [{ lang: 'zh' }] }), ['slang-zh']);
+  assert.deepEqual(wanted({ texts: ['周末读书会'], speakers: [{ lang: 'zh' }] }), ['fresh-zh', 'slang-zh']);
 });
 test('titles are found in any language and translated by their official names; everyday words only when the place names them', () => {
   const lex = new Lexicon([games, mx, zh], ['zh', 'en', 'es']);
@@ -52,6 +52,26 @@ test('titles are found in any language and translated by their official names; e
   );
   assert.equal(lex.find('今天又摆烂了')[0].slang?.g, 'to give up', 'simplified spelling of a traditional headword');
   assert.deepEqual(advice(lex.find('VRChat tonight?')[0], 'zh'), {}, 'same name: nothing to say');
+});
+test('a Chinese explanation is what the translator reads; an everyday word with a slang sense stays quiet unless the place names it', () => {
+  const fresh: Shard = {
+    v: 1,
+    id: 'fresh-en',
+    made: '',
+    source: '',
+    lang: 'en',
+    slang: [
+      { w: 'rizz', g: 'charm', z: '撩人的魅力', e: { zh: '魅力值' } },
+      { w: 'mute', g: 'a player who does not talk', z: 'VRChat 里不开麦的人', amb: 1 },
+    ],
+  };
+  const lex = new Lexicon([fresh], ['en', 'zh']);
+  assert.equal(
+    advice(lex.find('he has so much rizz')[0], 'zh').note,
+    '“rizz”是英语口语，意思是撩人的魅力，中文里可以说“魅力值”。',
+  );
+  assert.equal(lex.find('please mute your mic').length, 0);
+  assert.equal(new Lexicon([fresh], ['en', 'zh'], ['VRChat 里的 mute 也欢迎']).find('he is a mute').length, 1);
 });
 test('explanations in a chat are recognised, other sentences are not', () => {
   assert.deepEqual(explained('chela = cerveza'), { w: 'chela', aka: ['cerveza'] });

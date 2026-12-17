@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.4 – 2026-12-18
+
+### Added
+- A second layer for the language knowledge (`server/lexicon/curate.ts`, `deepseek.ts`): DeepSeek with web search finds expressions in fashion now per language, place and topic (`fresh-<lang>[-<region>]`), each checked on two or more sites by the search service, and explains Wiktionary's slang in short Chinese (`Slang.z`), with equivalents in other languages (`Slang.e`). Only public words go out. A ledger prices every call; day and month limits, editable on `/admin`, stop it
+- Words that are also everyday words (`amb`) are used only where the place names them
+- `/admin` shows what the curator spent and sets its limits
+
 ## 0.4.3 – 2026-12-17
 
 ### Changed

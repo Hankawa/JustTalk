@@ -57,7 +57,7 @@ The desktop program and the browser version are one product. They share identity
 - Several descriptions at once translate worse than the nearest one alone (docs/research/11-context.md).
 - Chromium asks Windows for permission before every captured picture, which limits it to 10 to 15 a second on some computers. `native/capture` (built with `native/build-capture.ps1`) asks once; Chromium is only the way out when that doesn't start.
 - Flags for fake media in tests also fake the shared screen. Use `real: true` in `test/e2e/lib.mjs`, and never keep pictures that show other windows of the person at the computer.
-- Nothing may call a paid provider outside `server/cloud/gateway.ts`, and nothing there before the purse has agreed. Never put keys into the repository, a test or a log.
+- Nothing may call a paid provider outside `server/cloud/gateway.ts` and `server/lexicon/deepseek.ts`, and neither before its purse has agreed (the gateway's purse; the curator's day and month limits, set on `/admin`). The curator sends only public words and public pages, never anything people said or wrote. Never put keys into the repository, a test or a log; the curator's key lives in `~/justtalk-web/lexicon.env` on the server (mode 600), read only by `justtalk-lexicon.service`.
 - `test/mock/vendors.ts` proves that our messages follow the documentation, not that a provider is good, fast or behaves as documented.
 - Peers on 0.2.0 drop languages they don't know from `hears`, and then do nothing for that person.
 
