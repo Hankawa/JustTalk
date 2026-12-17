@@ -4,6 +4,8 @@
 //   than the place where they look at it.
 // * Pictures travel on connections of their own, directly from person to person. The connections for the voices know nothing of them, so a lost or crowded
 //   picture never takes a conversation with it, and versions without this feature just ignore the messages.
+// * Since 0.4.7 that connection is made as soon as somebody shows something, with the picture switched off: a click on "watch" then only switches it on,
+//   instead of waiting for a new connection across the network (docs/research/17-shared-real.md). Versions before ignore the early request.
 import { token } from './crypto.ts';
 
 export type ScreenKind = 'screen' | 'window' | 'tab';
@@ -51,9 +53,11 @@ interface Scalable {
 interface Out {
   pc: RTCPeerConnection;
   video: RTCRtpSender;
+  audio?: RTCRtpSender;
   w: number;
   h: number;
   on: boolean;
+  /** made ahead and never watched yet: not even the sound goes */ pre: boolean;
 }
 interface In {
   id: string;
@@ -62,6 +66,7 @@ interface In {
   w: number;
   h: number;
   on: boolean;
+  /** connected ahead, before anybody clicked: no pictures until they do */ pre?: boolean;
   tries: number;
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -160,7 +165,7 @@ export class Screens {
     this.tune();
     this.io.changed();
   }
-  private async serve(id: string, w: number, h: number) {
+  private async serve(id: string, w: number, h: number, on = true) {
     const m = this.mine;
     if (!m) return;
     this.cut(id);
@@ -173,9 +178,9 @@ export class Screens {
       video = pc.addTransceiver(track, {
         direction: 'sendonly',
         streams: [m.stream],
-        sendEncodings: [this.encoding(w, h)],
+        sendEncodings: [{ ...this.encoding(w, h), active: on }],
       }),
-      o: Out = { pc, video: video.sender, w, h, on: true };
+      o: Out = { pc, video: video.sender, w, h, on, pre: !on };
     const caps = RTCRtpSender.getCapabilities?.('video')?.codecs;
     if (caps) {
       const rank = (c: { mimeType: string }) => {
@@ -185,7 +190,12 @@ export class Screens {
       video.setCodecPreferences?.([...caps].sort((a, b) => rank(a) - rank(b)));
     }
     const a = m.stream.getAudioTracks()[0];
-    if (a) pc.addTransceiver(a, { direction: 'sendonly', streams: [m.stream] });
+    if (a)
+      o.audio = pc.addTransceiver(a, {
+        direction: 'sendonly',
+        streams: [m.stream],
+        sendEncodings: [{ active: on }],
+      }).sender;
     this.out.set(id, o);
     this.wire(pc, id, m.id);
     pc.onconnectionstatechange = () => {
@@ -228,28 +238,56 @@ export class Screens {
       Object.assign(p.encodings[0], this.encoding(o.w, o.h), { active: o.on });
       p.degradationPreference = this.mine?.mode === 'detail' ? 'maintain-resolution' : 'maintain-framerate';
       void o.video.setParameters(p).catch(() => {});
+      const q = o.audio?.getParameters();
+      if (q?.encodings?.length && q.encodings[0].active !== !o.pre) {
+        q.encodings[0].active = !o.pre;
+        void o.audio!.setParameters(q).catch(() => {});
+      }
     }
   }
 
   // ---- watching --------------------------------------------------------------------------------------------------------------------
   watching(id: string) {
-    return this.in.has(id);
+    const x = this.in.get(id);
+    return !!x && !x.pre;
   }
   streamOf(id: string) {
-    return this.in.get(id)?.stream;
+    const x = this.in.get(id);
+    return x?.pre ? undefined : x?.stream;
   }
   /** `w`, `h`: pixels of the place where it will be seen */
   watch(id: string, w = 1280, h = 720) {
     const s = this.shown.get(id);
     if (!s) return;
-    if (!this.in.has(id)) this.in.set(id, { id: s.id, w, h, on: true, tries: 0 });
+    const x = this.in.get(id);
+    if (!x) this.in.set(id, { id: s.id, w, h, on: true, tries: 0 });
+    else if (x.pre) {
+      Object.assign(x, { pre: false, on: true, w, h });
+      if (x.stream) this.io.stream(id, x.stream);
+    }
     this.ask(id);
     this.io.changed();
+  }
+  /** Connects to what somebody just started to show, without pictures, so that watching it starts at once. */
+  private ready(id: string) {
+    const s = this.shown.get(id),
+      x = this.in.get(id);
+    if (!s || (x && !x.pre)) return;
+    if (x) this.end(x);
+    this.in.set(id, { id: s.id, w: 1280, h: 720, on: false, pre: true, tries: 0 });
+    this.ask(id);
   }
   private ask(id: string) {
     const x = this.in.get(id);
     if (!x) return;
-    this.io.send(id, { t: 'swant', id: x.id, w: Math.round(x.w), h: Math.round(x.h), on: x.on ? 1 : 0 });
+    this.io.send(id, {
+      t: 'swant',
+      id: x.id,
+      w: Math.round(x.w),
+      h: Math.round(x.h),
+      on: x.on ? 1 : 0,
+      ...(x.pre ? { pre: 1 } : {}),
+    });
     clearTimeout(x.timer);
     if (!x.stream && x.tries < 6)
       x.timer = setTimeout(() => {
@@ -272,6 +310,7 @@ export class Screens {
     this.io.send(id, { t: 'swant', id: x.id, off: 1 });
     this.end(x);
     this.io.stream(id, undefined);
+    this.ready(id); // so that watching again is as quick as the first time
     this.io.changed();
   }
   private end(x: In) {
@@ -325,6 +364,7 @@ export class Screens {
         // they switched to something else: stay with them
         const x = this.in.get(from);
         if (x && had?.id !== m.id) x.id = m.id.slice(0, 12);
+        if (had?.id !== m.id) this.ready(from);
       }
       this.io.changed();
       return true;
@@ -343,10 +383,10 @@ export class Screens {
         on = !!m.on;
       if (o && ['new', 'connecting', 'connected'].includes(o.pc.connectionState)) {
         const was = o.on;
-        Object.assign(o, { w, h, on });
+        Object.assign(o, { w, h, on, pre: o.pre && !on });
         this.tune();
         if (was !== on) this.io.changed();
-      } else if (on) void this.serve(from, w, h).catch(() => this.cut(from));
+      } else if (on || m.pre) void this.serve(from, w, h, on).catch(() => this.cut(from));
       return true;
     }
     if (m.t === 'ssdp') {
@@ -389,13 +429,14 @@ export class Screens {
       x.stream = e.streams[0] ?? new MediaStream([e.track]);
       x.tries = 0;
       clearTimeout(x.timer);
+      if (x.pre) return;
       this.io.stream(from, x.stream);
       this.io.changed();
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState !== 'failed' || x.pc !== pc) return;
       this.end(x);
-      this.io.stream(from, undefined);
+      if (!x.pre) this.io.stream(from, undefined);
       this.ask(from);
       this.io.changed();
     };

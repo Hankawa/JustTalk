@@ -128,3 +128,44 @@ test('Wiktionary entries give the senses of a place, in plain words', () => {
   assert.equal(plain("to {{l|en|strive}} for ''shoddiness'' {{gl|knowingly}}"), 'to strive for shoddiness (knowingly)');
   assert.equal(simplified('{{zh-forms|s=摆烂|lit=to let rot}}'), '摆烂');
 });
+
+test('everyday phrases of a real call are no titles; short names must look like names, films need a sentence about films', () => {
+  const s: Shard = {
+    ...games,
+    titles: [
+      { n: { en: ['Hang-On', 'Hang On'], zh: ['超級摩托車'] }, k: 'g', p: 51 },
+      { n: { en: ['The Elder Scrolls Online', 'ESO'], zh: ['上古卷轴OL'] }, k: 'g', p: 60 },
+      { n: { en: ['Kinds of Kindness', 'And'], es: ['And'], zh: ['怜悯的种类'] }, k: 'f', p: 61 },
+      { n: { en: ['The Call', 'Call'], zh: ['危情来电'] }, k: 'f', p: 62 },
+      { n: { en: ['Star Trek: Voyager', 'VOY'], zh: ['星际旅行：航海家号'] }, k: 't', p: 69 },
+      { n: { en: ['Amélie'], ja: ['アメリ'], zh: ['天使爱美丽'] }, k: 'f', p: 70 },
+      { n: { en: ['Elden Ring'], zh: ['艾尔登法环'] }, k: 'g', p: 80 },
+      { n: { en: ['Crimson Desert'], zh: ['红色沙漠'] }, k: 'g', p: 50 },
+    ],
+  };
+  const lex = new Lexicon([s], ['zh', 'en', 'es', 'ja']);
+  for (const [l, t] of [
+    ['en', 'Hang on. Just can we just slow down?'],
+    ['en', 'The hang on.'],
+    ['en', "Yeah, I'm gonna call Hankawa."],
+    ['en', 'But it doesn’t stick to one voice, and that’s fine.'],
+    ['es', 'voy a comer y eso es todo'],
+    ['ja', 'アメリカに行きたい'],
+    ['en', 'I watched The Call yesterday? No, I called him'],
+  ] as const)
+    assert.deepEqual(
+      lex.find(t, 4, undefined, l).map(h => h.said),
+      l === 'en' && t.startsWith('I watched') ? ['The Call'] : [],
+      t,
+    );
+  assert.equal(lex.find('Have you played ESO?', 4, undefined, 'en')[0]?.said, 'ESO');
+  assert.equal(lex.find('It is like Elden Ring of Diablos.', 4, undefined, 'en')[0]?.said, 'Elden Ring');
+  assert.equal(
+    lex.find('Crimson desert.', 4, undefined, 'en')[0]?.said,
+    'Crimson Desert',
+    'long names may start a sentence',
+  );
+  assert.equal(lex.find('Did you see the movie And?', 4, undefined, 'en')[0]?.said, 'And');
+  assert.equal(lex.find('昨天看了电影《天使爱美丽》', 4, undefined, 'zh')[0]?.said, '天使爱美丽');
+  assert.equal(lex.find('天使爱美丽', 4, undefined, 'zh').length, 0, 'a film without a sentence about films');
+});

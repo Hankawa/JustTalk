@@ -41,12 +41,15 @@ export interface Source {
 }
 export interface Bridge {
   /** desktop only: browsers show a list of their own */
-  screens?(): Promise<Source[]>;
+  /** `quick`: without pictures, at once */ screens?(quick?: boolean): Promise<Source[]>;
   /** pictures of it arrive on a port of their own, see feed.ts */ screenPictures?(id: string): Promise<boolean>;
   chooseScreen?(c: { id: string; sound: 'app' | 'all' | 'none' }): Promise<void>;
   web?: WebInfo;
   load(): Promise<any>;
   save(k: string, v: unknown): Promise<void>;
+  /** a line for logs/call.log on this computer (not in browsers): decisions, never what people said */ log?(
+    line: string,
+  ): Promise<void>;
   info(): Promise<{
     version: string;
     cpu: string;

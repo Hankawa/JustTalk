@@ -322,7 +322,7 @@ export class Lore {
     const lex = this.known?.lex,
       out: Hints = { terms: [], notes: [] };
     if (!lex) return out;
-    for (const h of lex.find(text, 4, t => Date.now() - (this.lately.get(t) ?? 0) < 15 * 60e3)) {
+    for (const h of lex.find(text, 4, t => Date.now() - (this.lately.get(t) ?? 0) < 15 * 60e3, from)) {
       if (h.slang && h.slang.lang !== from) continue; // "between" is slang in Chinese chat, not in English
       const a = advice(h, to, r => regionName(r, 'zh-Hans'));
       if (a.term) out.terms.push(a.term);

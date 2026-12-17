@@ -14,15 +14,17 @@ export interface Source {
 export type Sound = 'app' | 'all' | 'none';
 let next: { id: string; sound: Sound } | undefined;
 
-/** `own`: our window, which nobody wants to show */
-export async function sources(own?: string): Promise<Source[]> {
+/** `own`: our window, which nobody wants to show. `quick`: names and icons only. Pictures of 14 windows took 3.1–3.5 s, the list without them
+ *  0.3 s (docs/research/17-shared-real.md); the list shows at once and the pictures follow. Without pictures, windows that cannot be captured are
+ *  still in it, until the pictures tell. */
+export async function sources(own?: string, quick = false): Promise<Source[]> {
   const all = await desktopCapturer.getSources({
     types: ['screen', 'window'],
-    thumbnailSize: { width: 320, height: 200 },
+    thumbnailSize: quick ? { width: 0, height: 0 } : { width: 320, height: 200 },
     fetchWindowIcons: true,
   });
   return all
-    .filter(s => s.id !== own && (s.id.startsWith('screen') || (s.name && !s.thumbnail.isEmpty())))
+    .filter(s => s.id !== own && (s.id.startsWith('screen') || (s.name && (quick || !s.thumbnail.isEmpty()))))
     .map(s => ({
       id: s.id,
       kind: s.id.startsWith('screen') ? 'screen' : 'window',

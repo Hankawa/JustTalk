@@ -80,10 +80,17 @@ function ShowDialog({ close }: { close: () => void }) {
     [err, setErr] = useState('');
   useEffect(() => {
     if (!jt.screens) return;
-    let on = true;
-    const look = () => void app.sources().then(l => on && setAll(l));
+    let on = true,
+      full = false;
+    // names at once, pictures when they are ready (3 s and more for many windows)
+    void app.sources(true).then(l => on && !full && setAll(l));
+    const look = () =>
+      void app.sources().then(l => {
+        full = true;
+        if (on) setAll(l);
+      });
     look();
-    const i = setInterval(look, 4000);
+    const i = setInterval(look, 5000);
     return () => {
       on = false;
       clearInterval(i);

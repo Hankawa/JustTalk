@@ -52,7 +52,8 @@ const valid = (h: unknown): h is string => typeof h === 'string' && /^[0-9a-f]{3
 export const pictures = {
   all: () => all('pictures') as Promise<Record<string, string>>,
   async save(h: string, b64: string) {
-    if (valid(h) && typeof b64 === 'string' && b64.length <= 40_000)
+    if (valid(h) && typeof b64 === 'string' && b64.length <= 280_000)
+      // a chat picture is up to 200 KB (net/pictures.ts)
       await run('pictures', 'readwrite', o => o.put(b64, h));
   },
   async keep(hashes: string[]) {

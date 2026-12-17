@@ -159,7 +159,7 @@
   "pic.remove": "Xóa ảnh",
   "pic.shuffle": "Đổi khuôn mặt",
   "pic.color": "Màu",
-  "pic.bad": "Không mở được ảnh này. Hãy chọn ảnh khác.",
+  "pic.bad": "Không mở được ảnh này.",
   "bg": "Thông tin nền",
   "bg.d": "Giúp nhận dạng và dịch đúng chủ đề, tên và từ ngữ của các bạn.",
   "bg.about": "Nội dung trò chuyện",
@@ -673,5 +673,16 @@
   "invited.text": "{a} mời bạn trò chuyện",
   "ch.invite": "Sao chép liên kết mời",
   "via": "Máy của {a} đang dịch",
-  "via.d": "Thiết bị này không có mô hình dịch; một máy khác trong cuộc gọi nhận dạng, dịch và lồng tiếng giúp bạn."
+  "via.d": "Một máy khác trong cuộc gọi nhận dạng, dịch và lồng tiếng giúp bạn.",
+  "via.get": "Máy này còn thiếu mô hình dịch hoặc giọng nói.",
+  "via.starting": "Các mô hình trên máy này đang khởi động.",
+  "via.broken": "Bộ dịch trên máy này không khởi động được.",
+  "via.world": "Máy này chưa có mô hình giọng cho ngôn ngữ này.",
+  "via.slow": "Card đồ họa đang bận nên tạm thời máy khác lồng tiếng.",
+  "via.cpu": "Máy này không dùng card đồ họa nên máy khác lồng tiếng.",
+  "via.fix": "Cài đặt",
+  "pic.send": "Gửi ảnh",
+  "pic.wait": "Đang nhận ảnh",
+  "pic.open": "Xem ảnh",
+  "pic.cant": "Trình duyệt này không gửi được ảnh. Hãy dùng Chrome, Edge hoặc bản cho máy tính."
 }

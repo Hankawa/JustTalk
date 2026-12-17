@@ -83,7 +83,7 @@ Unless noted, messages exist since 0.2.0.
 | `hello` `bye` | in the main voice room, or any other room on its own key | |
 | `ghi` | here; `have`: messages I know; `p`: digest of the records, `f`: founder (0.3.0) | 0.2.1 |
 | `gsync` | what somebody was missing; `p`: records (0.3.0) | 0.2.1 |
-| `gm` | message, signed (kind 25051); `c`: channel, part of the signature (0.3.0) | 0.2.1 |
+| `gm` | message, signed (kind 25051); `c`: channel, part of the signature (0.3.0); `p`: a picture by its hash, part of the signature, the text may then be empty (0.4.7). Earlier versions cannot check such a message and leave it out; the picture itself is asked for with `pic?` (up to 200 KB) from whoever handed the message over or wrote it | 0.2.1 |
 | `gmeta` | name and picture; ignored in groups with a founder unless sent by somebody who may | 0.2.1 |
 | `gp` | signed records (kind 25053): `ch:<id>`, `meta`, `crew`; `hush`: who may neither speak nor write for now (0.3.1). `meta` also names and describes the two channels every group has (`text`, `voice`, 0.3.1) | 0.3.0 |
 | `gin` | I am in this voice channel; `s`: and show a screen; `m`: with the microphone off, `a`: and said something in the last minute (0.3.1). Also for the voice room every group has since 0.3.1 | 0.3.0 |
@@ -107,7 +107,7 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 | `fix` `huh` | corrected; not understood | |
 | `mute` `chat` `lore` | | |
 | `shr` | I show something, or no longer | 0.3.0 |
-| `swant` | I want to see it at this size, or not at the moment, or no longer | 0.3.0 |
+| `swant` | I want to see it at this size, or not at the moment, or no longer; `pre`: connect now without pictures or sound, so that watching starts at once (0.4.7, ignored before) | 0.3.0 |
 | `ssdp` `sice` | connection for it | 0.3.0 |
 
 **Who does the work** (`src/net/plan.ts`) is decided by every program alone, from the same `caps` of everybody present; there is no negotiation, so all of them must use the same rule. Since 0.4.0 `caps.spread` says that a program shares the work between several helpers by speaker, and `caps.busy` that its owner wants other computers to go first. The new rule applies only while every member announces `spread`; as long as one 0.3.x program is present, everybody uses the old one (the strongest helper does everything), and `busy` is ignored.

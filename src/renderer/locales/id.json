@@ -159,7 +159,7 @@
   "pic.remove": "Hapus gambar",
   "pic.shuffle": "Coba yang lain",
   "pic.color": "Warna",
-  "pic.bad": "Gambar ini tidak bisa dibuka. Coba yang lain.",
+  "pic.bad": "Gambar ini tidak bisa dibuka.",
   "bg": "Latar belakang",
   "bg.d": "Membantu pengenalan dan terjemahan memahami topik, nama, dan istilah kalian.",
   "bg.about": "Yang kalian bicarakan",
@@ -673,5 +673,16 @@
   "invited.text": "{a} mengundang Anda mengobrol",
   "ch.invite": "Salin tautan undangan",
   "via": "Diterjemahkan oleh komputer {a}",
-  "via.d": "Perangkat ini tidak punya model terjemahan; komputer lain dalam panggilan mengenali, menerjemahkan, dan menyuarakan untuk Anda."
+  "via.d": "Komputer lain dalam panggilan mengenali, menerjemahkan, dan menyuarakan untuk Anda.",
+  "via.get": "Komputer ini belum punya model terjemahan atau suara.",
+  "via.starting": "Model di komputer ini sedang dimulai.",
+  "via.broken": "Mesin terjemahan di komputer ini gagal dimulai.",
+  "via.world": "Komputer ini belum punya model suara untuk bahasa ini.",
+  "via.slow": "Kartu grafis sedang sibuk, jadi untuk sementara orang lain yang menyuarakan.",
+  "via.cpu": "Komputer ini tidak memakai kartu grafis, jadi orang lain yang menyuarakan.",
+  "via.fix": "Pengaturan",
+  "pic.send": "Kirim gambar",
+  "pic.wait": "Gambar sedang dikirim",
+  "pic.open": "Lihat gambar",
+  "pic.cant": "Browser ini tidak bisa mengirim gambar. Gunakan Chrome, Edge, atau aplikasi desktop."
 }

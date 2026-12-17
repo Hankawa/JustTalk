@@ -232,6 +232,8 @@ export interface Call {
   /** the friend this call belongs to */ with?: string;
   /** other people this computer translates for */ serving?: number;
   /** whose computers translate for me, when it is not mine */ via?: string[];
+  /** why not mine, a text key (via.*); and the settings tab that changes it */ viaWhy?: string;
+  viaFix?: string;
   secret: string;
   name: string;
   kind: 'friend' | 'group' | 'room';
@@ -624,7 +626,13 @@ export class App {
         !!this.state.call?.people.some(p => p.id === id) ||
         this.state.groups.some(g => g.members.some(m => m.pk === id)),
       member: p => typeof p === 'string' && this.state.groups.some(g => groupProof(g.secret) === p),
-      offers: (_id, h) => h === this.state.me.av || this.state.groups.some(g => g.av === h),
+      offers: (id, h) =>
+        h === this.state.me.av ||
+        this.state.groups.some(g => g.av === h) ||
+        // a picture somebody sent to a group: anybody there who has it hands it on, so it arrives while its author is away
+        this.state.groups.some(
+          g => g.members.some(m => m.pk === id) && this.state.gmsgs[g.secret]?.some(m => m.p === h),
+        ),
     });
     this.bindShare();
     this.signal = new Signal(this.sk, this.relayUrls());
@@ -1121,7 +1129,10 @@ export class App {
   }
   private picturesInUse() {
     const s = this.state;
-    return [s.me, ...s.friends, ...s.groups, ...s.groups.flatMap(g => g.members)].flatMap(x => (x.av ? [x.av] : []));
+    return [
+      ...[s.me, ...s.friends, ...s.groups, ...s.groups.flatMap(g => g.members)].flatMap(x => (x.av ? [x.av] : [])),
+      ...Object.values(s.gmsgs).flatMap(l => l.flatMap(m => (m.p ? [m.p] : []))),
+    ];
   }
   setPicture(b: Uint8Array | undefined) {
     const av = b && pictureHash(b);
@@ -2047,7 +2058,7 @@ export class App {
       case 'gsync': {
         const g = this.state.groups.find(x => groupProof(x.secret) === d.g);
         if (!g) break;
-        if (Array.isArray(d.m)) this.addGroup(g.secret, d.m.slice(0, 80));
+        if (Array.isArray(d.m)) this.addGroup(g.secret, d.m.slice(0, 80), false, from);
         this.takeRecs(g.secret, d.p, d.f, from);
         this.takeMeta(from, g, d.meta);
         const b = background(d.lore);
@@ -2179,7 +2190,7 @@ export class App {
       // somebody new here: say who I am, and ask for what I may have missed
       if (!was || now - was.seen > 2 * GROUP_BEAT)
         setTimeout(() => this.beat(Array.isArray(d.have), secret), 500 + Math.random() * 1500);
-    } else if (d.t === 'gm') this.addGroup(secret, [d.m], true);
+    } else if (d.t === 'gm') this.addGroup(secret, [d.m], true, from);
     else if (d.t === 'gmeta') this.takeMeta(from, g, d);
     else if (d.t === 'glore') {
       const b = background(d);
@@ -2265,16 +2276,19 @@ export class App {
     const now = this.group(secret)!;
     this.signal.broadcast(secret, { t: 'gmeta', ...this.metaOf(now) }); // for versions before 0.3.0
   }
-  sendGroup(secret: string, text: string, ch?: string) {
+  sendGroup(secret: string, text: string, ch?: string, picture?: Uint8Array) {
     const t = text.trim();
-    if (!t) return;
-    const m = signMessage(secret, this.sk, t, Date.now(), ch || undefined);
+    if (!t && !picture) return;
+    const p = picture && pictureHash(picture);
+    if (picture && p) this.keepPicture(p, picture);
+    const m = signMessage(secret, this.sk, t, Date.now(), ch || undefined, p);
     this.learnWord(t, { kind: 'group', id: secret });
     this.addGroup(secret, [m]);
     this.signal.broadcast(secret, { t: 'gm', m: wire(m) });
     return m;
   }
-  private addGroup(secret: string, raw: unknown[], live = false) {
+  /** `from`: who handed the messages over; a picture in one is asked of them, or of its author. */
+  private addGroup(secret: string, raw: unknown[], live = false, from?: string) {
     const g = this.state.groups.find(x => x.secret === secret);
     if (!g) return;
     const me = this.state.me.pk,
@@ -2289,6 +2303,7 @@ export class App {
     this.up({ gmsgs: { ...this.state.gmsgs, [secret]: all } });
     void jt.save('gmsgs', this.state.gmsgs);
     for (const m of fresh) {
+      if (m.p) this.pictures.want(from ?? m.who, m.p, groupProof(secret), true);
       if (this.state.call?.group === secret && (this.state.call.ch ?? '') === (m.c ?? ''))
         this.putChat({ id: m.id.slice(0, 16), who: m.who, text: clean(m.text), at: m.at, mine: m.who === me });
       if (m.who === me) continue;
@@ -2299,13 +2314,24 @@ export class App {
     if (last && live && !g.mute)
       this.notify(
         [g.name, this.channel(g, last.c)?.name].filter(Boolean).join(' · '),
-        `${this.nameOf(last.who)}: ${clean(last.text)}`,
+        `${this.nameOf(last.who)}: ${clean(last.text) || '🖼'}`,
         { k: 'group', secret, ch: last.c },
         g.av,
       );
   }
+  private picTry = 0;
+  /** A picture in a group message that has not arrived: its author first, then, every time it is still missing, somebody else from there. */
+  fetchPicture(secret: string, m: { who: string; p?: string }) {
+    const g = this.group(secret);
+    if (!m.p || this.state.pics[m.p] || !g) return;
+    const me = this.state.me.pk,
+      from = [
+        ...new Set([m.who, ...(this.state.call?.people.map(p => p.id) ?? []), ...g.members.map(x => x.pk)]),
+      ].filter(pk => pk !== me);
+    if (from.length) this.pictures.want(from[this.picTry++ % from.length], m.p, groupProof(secret), true);
+  }
   private async translateGroup(secret: string, m: GroupMsg) {
-    if (!this.foreign(m.text)) return;
+    if (!m.text || !this.foreign(m.text)) return;
     if (!this.state.call) await this.pushLore({ kind: 'group', id: secret });
     const g = this.group(secret),
       out = await this.translateText(m.text, g && this.aroundGroup(g, m));
@@ -2418,7 +2444,10 @@ export class App {
           .filter((id): id is string => !!id && id !== me.id),
       ),
     ];
-    if (via.join() !== (c.via ?? []).join()) this.patchCall({ via });
+    const why = via.length ? this.viaWhy() : undefined;
+    if (via.join() !== (c.via ?? []).join() || why?.k !== c.viaWhy)
+      this.patchCall({ via, viaWhy: why?.k, viaFix: why?.fix });
+    this.logPlan(all, me);
     if (lost !== !!c.lost || (!lost && c.asked)) this.patchCall({ lost, ...(lost ? {} : { asked: undefined }) });
     if (!lost || this.state.call?.asked || c.people.some(p => p.helper)) return;
     // The first of those who are stuck asks, so that one friend is not asked by everybody. The first may know nobody who can help,
@@ -2437,6 +2466,51 @@ export class App {
     }, rank * 6000);
   }
   private askLater?: any;
+  /** Why another computer translates for me. In a real call (2026-12-18) two people on the desktop program saw only "translated by Hankawa's
+   *  computer" and could not tell what to change (docs/research/17-shared-real.md). */
+  private viaWhy(): { k: string; fix?: string } {
+    if (jt.web) return { k: 'via.web' };
+    const e = this.state.engine,
+      c = this.caps,
+      stage = (s: 'hear' | 'translate' | 'speak') => e?.[s];
+    if (!c.hear || !c.translate) {
+      if ((['hear', 'translate'] as const).some(s => stage(s) === 'failed')) return { k: 'via.broken', fix: 'ai' };
+      if ((['hear', 'translate'] as const).some(s => stage(s) === 'starting')) return { k: 'via.starting' };
+      return { k: 'via.get', fix: 'ai' };
+    }
+    if (c.says && !c.says.includes(this.state.me.hears[0])) return { k: 'via.world', fix: 'ai' };
+    if (!c.speak) {
+      if (stage('speak') === 'starting') return { k: 'via.starting' };
+      if (stage('speak') !== 'ready') return { k: 'via.get', fix: 'ai' };
+      if (e?.slow) return { k: 'via.slow' };
+      if (!e?.onGpu) return { k: 'via.cpu', fix: 'ai' };
+    }
+    return { k: 'via.other' };
+  }
+  private planLog = '';
+  /** Who does what for whom, written down on this computer whenever it changes, so that a real call can be explained afterwards. */
+  private logPlan(all: Member[], me: Member) {
+    if (!jt.log) return;
+    const who = (id?: string) => (id ? (this.nameOf(id) || id.slice(0, 6)).slice(0, 24) : '-'),
+      can = (m: Member) =>
+        `${m.caps.hear ? 'H' : '-'}${m.caps.translate ? 'T' : '-'}${m.caps.speak ? 'S' : '-'}${m.caps.busy ? 'b' : ''}${m.caps.paid ? '$' : ''} p${m.caps.power}`,
+      people = all.map(m => `${who(m.id)}[${m.hears.join('/')} ${can(m)}${m.connected ? '' : ' off'}]`).join(' '),
+      plan = all
+        .flatMap(s =>
+          all
+            .filter(l => l !== s && apart(s, l))
+            .map(l => {
+              const a = assignee(s, l, all);
+              return `${who(s.id)}>${who(l.id)}:${a ? who(a.id) + (a.audio ? '' : '(text)') : 'nobody'}`;
+            }),
+        )
+        .join(' '),
+      e = this.state.engine,
+      line = `plan me=${who(me.id)} gpu=${e?.onGpu ? 1 : 0} slow=${e?.slow ? 1 : 0} | ${people} | ${plan}`;
+    if (line === this.planLog) return;
+    this.planLog = line;
+    void jt.log(line).catch(() => {});
+  }
   // ---- the paid service, for browsers when nobody else can do it ------------------------------------------------------------------
   private cloudTimer?: any;
   /** Would I be without a translated voice, or not understood, if it depended on computers alone? Other people's paid service does not count: everybody pays
@@ -3240,17 +3314,18 @@ export class App {
     this.mesh?.send(l.who, { t: 'huh', u: l.uid, q: l.seq });
     this.talk?.again(l.key); // with the words around it, often the half of a sentence it was cut from
   }
-  sendChat(text: string) {
+  sendChat(text: string, picture?: Uint8Array) {
     const t = text.trim().slice(0, 4000),
       c = this.state.call;
-    if (!t || !c) return;
+    if ((!t && !picture) || !c) return;
     this.learnWord(t, this.scope());
     // in a group's room, or with a friend, what is typed belongs to that conversation and stays there
     if (this.group(c.group)) {
-      const m = this.sendGroup(c.group!, t, chatOf(c.ch ?? ''))!;
+      const m = this.sendGroup(c.group!, t, chatOf(c.ch ?? ''), picture)!;
       this.mesh?.sendAll({ t: 'chat', id: m.id.slice(0, 16), text: t, m: wire(m) });
       return;
     }
+    if (!t) return; // pictures go to groups and their channels only (docs/WEB.md)
     const id = token(10);
     this.putChat({ id, who: this.state.me.pk, text: t, at: Date.now(), mine: true });
     this.mesh?.sendAll({ t: 'chat', id, text: t });
@@ -3546,7 +3621,7 @@ export class App {
         const text = str(m.text, 4000),
           mid = str(m.id, 16) || token(10);
         if (m.m && this.group(c.group)) {
-          this.addGroup(c.group!, [m.m]);
+          this.addGroup(c.group!, [m.m], false, id);
           break;
         }
         if (!text || !this.putChat({ id: mid, who: id, text, at: Date.now(), mine: false })) break;
@@ -3721,9 +3796,9 @@ export class App {
     });
     this.sayWhere(true);
   }
-  /** windows and screens that can be shown, with small pictures */
-  sources(): Promise<Source[]> {
-    return jt.screens?.() ?? Promise.resolve([]);
+  /** windows and screens that can be shown, with small pictures; `quick`: names and icons only, in a tenth of the time */
+  sources(quick = false): Promise<Source[]> {
+    return jt.screens?.(quick) ?? Promise.resolve([]);
   }
   /** Returns why it did not work. `src`: chosen from our own list; browsers have one of theirs. */
   async startShow(src?: Source): Promise<string | undefined> {

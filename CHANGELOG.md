@@ -2,6 +2,16 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.7 – 2026-12-18
+
+### Added
+- Pictures in groups and their channels, text and voice alike, on both clients: chosen, pasted or dropped, redrawn as WebP up to 1600 px and 200 KB. The message carries the picture's hash in its signature (`p`); the picture travels by the existing picture exchange, from its author or anybody in the group who has it. Earlier versions leave such messages out (docs/research/17-shared-real.md §3)
+- "Translated by X's computer" says why this computer does not do it itself (models missing or starting, engine failed, no voice model for the language, graphics card busy or not used) and leads to the setting. Desktop: `logs/call.log` records who translates for whom and what each computer can do whenever it changes, never what was said
+
+### Changed
+- Knowledge: every spelling of a title is judged by itself, not only its main name. Short names must look like names in the sentence (a capital not only at its start, or in 《》), names from another language than the speaker's count only as everyday words do, films and series only in sentences about them, Japanese and Korean names only as whole words. "Hang on" was Sega's Hang-On (超級摩托車), "and" a film, "voy" Star Trek: Voyager; on 4,638 read sentences with the speaker's language plus Chinese and English loaded, titles matched 1,184 times before and once now, game names of a real call stay 15 of 24 (docs/research/16-lexicon.md §11)
+- Screen sharing: the list of windows shows at once, its pictures follow (3.8 s → 0.5 s); viewers connect as soon as somebody shows something, without pictures or sound, so watching starts without a new connection (`swant.pre`, ignored by earlier versions)
+
 ## 0.4.6 – 2026-12-18
 
 ### Changed

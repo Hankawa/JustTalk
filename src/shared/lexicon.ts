@@ -106,6 +106,8 @@ const key = (s: string) =>
  *  the translator spell Diablo out (迪亚波罗) in the next sentence. "Beside another title" was tried and dropped: plain words are titles too. */
 const CUE = {
   g: /游戏|遊戲|玩(?!笑)|开黑|ゲーム|プレイ|遊ん|遊ぶ|게임|플레이|\b(?:games?|gaming|gamers?|play(?:s|ed|ing)?|steam|xbox|playstation|ps5|nintendo|switch)\b|jueg|jug[aóu]|jeu|jou[eé]|spiel|gioc|jog[aoue]|игр|เกม|เล่น|chơi|bermain/iu,
+  /** films, series and anime: their names are plain words and phrases far more often than games' (Ring, House, Kingdom, 世界大战, Die Nacht) */
+  f: /电影|電影|影片|片子|剧|劇|动画|動畫|动漫|番|看过|看了|導演|导演|映画|アニメ|ドラマ|観た|見た|영화|드라마|애니|\b(?:movies?|films?|series|shows?|episodes?|seasons?|anime|netflix|cinema|watch(?:es|ed|ing)?|seen|saw|director)\b|pel[ií]cula|peli|serie|cin[eé]|filme?|kino|staffel|фильм|сериал|аниме|кино|หนัง|ซีรีส์|phim|nonton|tonton/iu,
 };
 const cjk = (s: string) =>
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u.test(s);
@@ -114,8 +116,16 @@ export interface Hit {
   title?: Title;
   slang?: Slang & { lang: Lang; region?: string };
 }
-/** `name`: as the knowledge writes it, which the translator is shown instead of what the lookup made of it (Destiny 2, not destiny 2). */
-type Entry = { title?: Title; slang?: Hit['slang']; unsure?: boolean; name: string };
+/** `name`: as the knowledge writes it, which the translator is shown instead of what the lookup made of it (Destiny 2, not destiny 2).
+ *  `langs`: the languages that call it so; `sure`: the place names it. */
+type Entry = { title?: Title; slang?: Hit['slang']; name: string; langs: Lang[]; sure?: boolean };
+const LATIN_LANGS = new Set<Lang>(['en', 'es', 'fr', 'de', 'it', 'pt', 'id', 'vi']);
+/** A short name: one Latin word under 9 letters, a few short words (Hang On, The Call, La isla), two characters. Aliases like these (And, Give,
+ *  VOY, No-No, 如果…) are everyday words more often than titles, and the server's everyday test only sees a title's main name. */
+const short = (k: string) =>
+  cjk(k)
+    ? [...k.replace(/ /g, '')].length <= 2
+    : !/\d/.test(k) && k.replace(/ /g, '').length < (k.includes(' ') ? 10 : 9);
 /** Everything known, indexed for the languages in this conversation. */
 export class Lexicon {
   private byKey = new Map<string, Entry[]>();
@@ -134,7 +144,7 @@ export class Lexicon {
           for (const name of names) {
             const k = key(name);
             if (cjk(name) ? [...k].length < 2 : k.length < 3) continue;
-            this.put(k, t.amb && !named(name) ? { title: t, unsure: true, name } : { title: t, name });
+            this.put(k, { title: t, name, langs: [l], ...(named(name) ? { sure: true } : {}) });
             n++;
           }
         }
@@ -145,29 +155,40 @@ export class Lexicon {
             if (!form) continue;
             const k = key(form);
             if (k.length < 2) continue;
-            this.put(k, { slang: { ...w, lang: s.lang, region: s.region }, name: form });
+            this.put(k, { slang: { ...w, lang: s.lang, region: s.region }, name: form, langs: [s.lang] });
             n++;
           }
     }
     this.size = n;
   }
   private put(k: string, v: Entry) {
-    const l = this.byKey.get(k);
-    if (l) {
+    const l = this.byKey.get(k),
+      same = v.title && l?.find(x => x.title === v.title);
+    if (same) {
+      same.langs.push(...v.langs.filter(x => !same.langs.includes(x)));
+      same.sure ||= v.sure;
+    } else if (l) {
       if (l.length < 4) l.push(v);
     } else this.byKey.set(k, [v]);
     this.longest = Math.max(this.longest, cjk(k) ? [...k.replace(/ /g, '')].length : k.split(' ').length);
   }
   /** Known names and words in a sentence, longest first, at most `max`, none inside another. `lately`: titles used a moment ago, which count
-   *  even when they are also everyday words. */
-  find(text: string, max = 4, lately?: (t: Title) => boolean): Hit[] {
+   *  even when they are also everyday words. `from`: the language it was said in; a name from another language written the same way (ESO in
+   *  "y eso", VOY in "voy a comer") counts only as an everyday word would. */
+  find(text: string, max = 4, lately?: (t: Title) => boolean, from?: Lang): Hit[] {
     const k = key(text),
-      hits: { at: number; len: number; hit: Hit; unsure?: boolean }[] = [];
-    const take = (at: number, len: number, said: string, lookup: string) => {
+      hits: { at: number; len: number; e: Entry; k: string }[] = [];
+    const take = (at: number, len: number, lookup: string) => {
       const v = this.byKey.get(lookup);
       if (!v) return false;
-      const { unsure, name, ...best } = v.find(x => x.title && !x.unsure) ?? v.find(x => x.title) ?? v[0];
-      hits.push({ at, len, hit: { said: key(name) === said ? name : said, ...best }, unsure });
+      const own = (x: Entry) => !from || x.langs.includes(from),
+        e =
+          v.find(x => x.title && x.sure) ??
+          v.find(x => x.title && !x.title.amb && own(x)) ??
+          v.find(x => x.title && own(x)) ??
+          v.find(x => x.title) ??
+          v[0];
+      hits.push({ at, len, e, k: lookup });
       return true;
     };
     // words: Latin, Cyrillic and the like
@@ -176,7 +197,7 @@ export class Lexicon {
       for (let n = Math.min(this.longest, words.length - i); n >= 1; n--) {
         const w = words.slice(i, i + n).join(' ');
         if (cjk(w)) continue;
-        if (take(i * 1000, n * 1000, w, w)) break;
+        if (take(i * 1000, n * 1000, w)) break;
       }
     // characters: scripts without spaces
     const chars = [...k.replace(/ /g, '')];
@@ -184,33 +205,82 @@ export class Lexicon {
       if (!cjk(chars[i])) continue;
       for (let n = Math.min(this.longest, chars.length - i); n >= 2; n--) {
         const w = chars.slice(i, i + n).join('');
-        if (take(1e7 + i, n, w, w)) break;
+        // a whole word: アメリ is no film inside アメリカ, nor 대부 inside 대부분
+        if (
+          /^[\p{Script=Katakana}ー]+$/u.test(w) &&
+          /[\p{Script=Katakana}ー]/u.test((chars[i - 1] ?? '') + (chars[i + n] ?? ''))
+        )
+          continue;
+        if (
+          /\p{Script=Hangul}/u.test(w) &&
+          !new RegExp(`(?<!\\p{Script=Hangul})${w}(?!\\p{Script=Hangul})`, 'u').test(k)
+        )
+          continue;
+        if (take(1e7 + i, n, w)) break;
       }
     }
-    // films and series named after plain words (Air, War, Nope as Không) stay quiet without the place naming them; so do short game names
-    // (กัน is Gun and also one of the commonest Thai words). Measured on 4,638 read sentences in 13 languages: docs/research/16-lexicon.md §10.
-    // In the sentence itself it must look like a name: capitalised (Diablo, not "un diablo"), or in 《》 when it is two characters (命运 alone is fate).
-    const lower = text.toLowerCase(),
-      looksNamed = (said: string) => {
-        if (cjk(said)) return [...said].length > 2 || new RegExp(`[《「『]${said}`).test(text);
-        for (let i = lower.indexOf(said.toLowerCase()); i >= 0; i = lower.indexOf(said.toLowerCase(), i + 1))
-          if (/\p{Lu}/u.test(text[i])) return true;
+    // Where it was said, the name must look like one. Latin: capitalised ("artificial" is no film); a short name by a capital that is not only the
+    // start of a sentence (Diablo in "played Diablo", not "un diablo", "Hang on." or "the voice"), or capitals inside a word (VRChat, ESO).
+    // Two characters: in 《》 (命运 alone is fate), or a game in a sentence about games (玩原神).
+    const pattern = (said: string) =>
+        new RegExp(
+          said
+            .split(' ')
+            .map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+            .join('[\\s\\p{P}]+'),
+          'giu',
+        ),
+      // the sentence with numbers as the lookup has them (Destiny Two is Destiny 2), and its own capitals and punctuation
+      spelt = text.replace(
+        /\b(one|two|three|four|five|six|seven|eight|nine|ten|ii|iii|iv|vi|vii|viii|ix)\b/gi,
+        w => WORD_NUM[w.toLowerCase()],
+      ),
+      start = (i: number) =>
+        /^[\s"“'‘(（«¿¡]*$/u.test(spelt.slice(0, i)) || /[.!?。！？…][\s"”'’)）»]*$/u.test(spelt.slice(0, i)),
+      capital = (said: string, initial = false) => {
+        const re = pattern(said);
+        for (let m; (m = re.exec(spelt));) {
+          const ws = [...m[0].matchAll(/[\p{L}\p{N}]+/gu)];
+          if (
+            ws.some(
+              w =>
+                /\p{Lu}/u.test(w[0].slice(1)) ||
+                (/^\p{Lu}/u.test(w[0]) && (initial || w.index! > 0 || !start(m!.index))),
+            )
+          )
+            return true;
+        }
         return false;
-      };
+      },
+      quoted = (said: string) =>
+        new RegExp(`[《「『“"]${said.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'iu').test(text),
+      looksNamed = (said: string) => (cjk(said) ? [...said].length > 2 || quoted(said) : capital(said)),
+      game = (t: Title) => t.k === 'g' && CUE.g.test(text);
+    // An everyday word, or a name from another language: only in a sentence about games, or when it was used lately. Films and series named
+    // after plain words (Air, War, Nope as Không) stay quiet without the place naming them; so do Thai and very short names. Measured on 4,638 read
+    // sentences in 13 languages and three real calls: docs/research/16-lexicon.md §10–11.
     const cue = (t: Title, said: string) =>
-      t.k === 'g' &&
-      [...said].length >= (cjk(said) ? 2 : 4) &&
-      !/\p{Script=Thai}/u.test(said) &&
-      CUE.g.test(text) &&
-      looksNamed(said);
+      game(t) && [...said].length >= (cjk(said) ? 2 : 4) && !/\p{Script=Thai}/u.test(said) && looksNamed(said);
+    const counts = ({ e, k: said }: (typeof hits)[number]) => {
+      const t = e.title;
+      if (!t || e.sure) return true;
+      const recent = !!lately?.(t),
+        foreign = !!from && !e.langs.includes(from) && cjk(said) !== LATIN_LANGS.has(from);
+      if (cjk(said) ? short(said) && !(quoted(said) || game(t) || recent) : !capital(said, !short(said) || recent))
+        return false;
+      if ((t.amb || foreign) && !(cue(t, said) || recent)) return false;
+      if (t.k !== 'g' && !(recent || quoted(said) || CUE.f.test(text))) return false;
+      return true;
+    };
     hits.sort((a, b) => b.len - a.len);
     const used: [number, number][] = [],
       out: Hit[] = [];
     for (const h of hits) {
-      if (h.unsure && !(cue(h.hit.title!, h.hit.said) || lately?.(h.hit.title!))) continue;
+      if (!counts(h)) continue;
       if (used.some(([a, b]) => h.at < b && a < h.at + h.len)) continue;
       used.push([h.at, h.at + h.len]);
-      out.push(h.hit);
+      const { e } = h;
+      out.push({ said: e.name, ...(e.title ? { title: e.title } : {}), ...(e.slang ? { slang: e.slang } : {}) });
       if (out.length >= max) break;
     }
     return out;

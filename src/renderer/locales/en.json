@@ -159,7 +159,7 @@
   "pic.remove": "Remove picture",
   "pic.shuffle": "Try another",
   "pic.color": "Colour",
-  "pic.bad": "This picture can't be opened. Try another one.",
+  "pic.bad": "This picture cannot be opened.",
   "bg": "Background",
   "bg.d": "Helps recognition and translation with your topics, names and terms.",
   "bg.about": "What you talk about",
@@ -673,5 +673,16 @@
   "invited.text": "{a} invites you to chat",
   "ch.invite": "Copy invite link",
   "via": "Translated by {a}'s computer",
-  "via.d": "This device has no translation models; another computer in the call recognises, translates and speaks for you."
+  "via.d": "Another computer in the call recognises, translates and speaks for you.",
+  "via.get": "This computer is missing a translation or voice model.",
+  "via.starting": "The models on this computer are starting.",
+  "via.broken": "The translation engine on this computer did not start.",
+  "via.world": "This computer has no voice model for this language yet.",
+  "via.slow": "The graphics card here is busy, so someone else speaks for now.",
+  "via.cpu": "This computer is not using its graphics card, so someone else speaks.",
+  "via.fix": "Settings",
+  "pic.send": "Send a picture",
+  "pic.wait": "Picture on its way",
+  "pic.open": "View picture",
+  "pic.cant": "This browser cannot send pictures. Use Chrome, Edge or the desktop app."
 }

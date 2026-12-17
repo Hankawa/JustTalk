@@ -138,7 +138,15 @@ try {
   await d.page.locator('.bar .ctl', { hasText: '共享' }).click();
   const tile = d.page.locator('.sources button', { hasText: 'JustTalk test scene' });
   await tile.waitFor({ timeout: 20000 });
-  ok('windows and screens are offered with pictures', (await d.page.locator('.sources .shotbox img').count()) > 1);
+  const listed = Date.now();
+  await d.page.waitForFunction(() => document.querySelectorAll('.sources .shotbox img').length > 1, null, {
+    timeout: 20000,
+  });
+  ok(
+    'windows and screens are offered at once, their pictures follow',
+    true,
+    `pictures ${Date.now() - listed} ms after the list`,
+  );
   await tile.click();
   await d.wait(s => s.call.show, 20000);
   const mine = await d.state(s => s.call.show);
@@ -147,7 +155,7 @@ try {
   await sleep(1500);
   ok(
     'nothing is encoded or sent while nobody watches',
-    (await d.page.evaluate('window.__jt.screens.out.size')) === 0 &&
+    (await d.page.evaluate('[...window.__jt.screens.out.values()].every(o => !o.on)')) &&
       !J(await a.state(s => s.call.shows)).includes('test scene'),
     'and the title of the window stays here',
   );

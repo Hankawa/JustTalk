@@ -62,6 +62,16 @@ let quitting = false;
 // ---- stored data ----------------------------------------------------------------------------------------------------------
 ipcMain.handle('store:all', () => store.all());
 ipcMain.handle('store:set', (_e, k, v) => store.set(k, v));
+/** What the window wants kept for finding causes later: who translates for whom, what each computer could do. Never what was said. */
+ipcMain.handle('app:log', (_e, line: unknown) => {
+  const f = path.join(app.getPath('userData'), 'logs', 'call.log');
+  try {
+    if ((fs.statSync(f, { throwIfNoEntry: false })?.size ?? 0) > 2e6) fs.renameSync(f, f + '.1');
+    fs.appendFileSync(f, `${new Date().toISOString()} ${String(line).slice(0, 2000)}\n`);
+  } catch {
+    /* a log must never take anything down */
+  }
+});
 ipcMain.handle('pic:all', () => store.pictures());
 ipcMain.handle('pic:save', (_e, h, b) => store.savePicture(h, b));
 ipcMain.handle('pic:keep', (_e, h) => store.keepPictures(h));
@@ -212,7 +222,7 @@ ipcMain.handle('app:showFolder', (_e, w: string) => {
   };
   void shell.openPath(dirs[w] ?? modelsDir());
 });
-ipcMain.handle('screens:list', () => sources(win?.getMediaSourceId()));
+ipcMain.handle('screens:list', (_e, quick) => sources(win?.getMediaSourceId(), quick === true));
 ipcMain.handle('screens:pictures', (e, id: string) => typeof id === 'string' && pictures(id, e.sender));
 ipcMain.handle('screens:choose', (_e, c: { id: string; sound: 'app' | 'all' | 'none' }) => {
   if (typeof c?.id === 'string') choose({ id: c.id, sound: c.sound === 'app' || c.sound === 'all' ? c.sound : 'none' });

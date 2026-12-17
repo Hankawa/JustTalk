@@ -4,6 +4,7 @@ import { app, type Friend, type Group } from '../app.ts';
 import { roomOf } from '../../net/place.ts';
 import { jt } from '../engine-client.ts';
 import { LANG } from '../../shared/langs.ts';
+import { CHAT_BYTES, CHAT_SIDE } from '../../net/pictures.ts';
 import { Back, EAGER, Empty, I, IconBtn, Pop, useApp, useStick, useT } from './common.tsx';
 import { Face, Faces, GroupPic } from './face.tsx';
 import { dotOf, statusOf, type Ask } from './sidebar.tsx';
@@ -22,6 +23,64 @@ export interface Msg {
   at: number;
   /** not yet with them: still going out, or waiting in a mailbox */ sending?: boolean | 'stored';
   system?: string;
+  /** a picture, by its hash */ p?: string;
+}
+/** A picture chosen, pasted or dropped, made ready to send: at most CHAT_SIDE pixels and CHAT_BYTES, WebP. Drawing it anew also drops what the
+ *  file says about itself, such as where a photo was taken. Undefined when this browser cannot write WebP (Safari, docs/WEB.md). */
+export async function chatPicture(f: Blob): Promise<Uint8Array | undefined> {
+  const img = await createImageBitmap(f);
+  for (let side = CHAT_SIDE; side >= 400; side = Math.round(side * 0.75)) {
+    const k = Math.min(1, side / Math.max(img.width, img.height)),
+      c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * k));
+    c.height = Math.max(1, Math.round(img.height * k));
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    for (const q of [0.85, 0.7, 0.55]) {
+      const b = await new Promise<Blob | null>(r => c.toBlob(r, 'image/webp', q));
+      if (!b || b.type !== 'image/webp') return undefined;
+      if (b.size <= CHAT_BYTES) return new Uint8Array(await b.arrayBuffer());
+    }
+  }
+  return undefined;
+}
+/** A picture in a message: small in the line, whole on a click. Asks for it again while it has not arrived. */
+function Picture({ h, g, who }: { h: string; g?: Group; who: string }) {
+  const s = useApp(),
+    t = useT(),
+    [big, setBig] = useState(false),
+    src = s.pics[h];
+  useEffect(() => {
+    if (src || !g) return;
+    app.fetchPicture(g.secret, { who, p: h });
+    const k = setInterval(() => app.fetchPicture(g.secret, { who, p: h }), 46e3);
+    return () => clearInterval(k);
+  }, [src, g, who, h]);
+  useEffect(() => {
+    if (!big) return;
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setBig(false);
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [big]);
+  if (!src)
+    return (
+      <span className="pic wait" role="img" aria-label={t('pic.wait')}>
+        <I n="image" s={22} />
+        <small>{t('pic.wait')}</small>
+      </span>
+    );
+  return (
+    <>
+      <button className="pic" onClick={() => setBig(true)} aria-label={t('pic.open')}>
+        <img src={src} alt="" draggable={false} />
+      </button>
+      {big && (
+        <div className="picview" role="dialog" aria-label={t('pic.open')} onClick={() => setBig(false)}>
+          <img src={src} alt="" />
+          <IconBtn n="x" label={t('close')} onClick={() => setBig(false)} />
+        </div>
+      )}
+    </>
+  );
 }
 const DAY = 864e5,
   BREAK = 5 * 60e3;
@@ -111,10 +170,13 @@ export function MsgRow({
               {app.nameOf(m.who)}
             </button>
           )}
-          <div className={'bub' + (bare(m.text) ? ' bare' : '')}>
-            <p>
-              <Text s={shown} />
-            </p>
+          <div className={'bub' + (bare(m.text) || (m.p && !m.text) ? ' bare' : '')}>
+            {m.p && <Picture h={m.p} g={g} who={m.who} />}
+            {!!m.text && (
+              <p>
+                <Text s={shown} />
+              </p>
+            )}
             {under && <small>{under}</small>}
           </div>
         </div>
@@ -181,11 +243,36 @@ export function Messages({ list, empty, names, g }: { list: Msg[]; empty: ReactN
 const EMOJI = [...'😀😂🤣😊😍🥰😘😎🤔😅😭😢😡🥺😴🤯🙄😱🤗🤭👍👎👏🙏💪👌👋🤝🎉🔥✨💯🧡💔🌸☕🍜🍻🎮🎵🐱🐶🌙🚀'].filter(
   x => x.trim(),
 );
-export function Composer({ label, send, auto }: { label: string; send: (s: string) => void; auto?: boolean }) {
+export function Composer({
+  label,
+  send,
+  auto,
+  picture,
+}: {
+  label: string;
+  send: (s: string) => void;
+  auto?: boolean;
+  /** where pictures can go: groups and their channels */ picture?: (b: Uint8Array) => void;
+}) {
   const t = useT(),
     [v, set] = useState(''),
     [open, setOpen] = useState(false),
-    r = useRef<HTMLTextAreaElement>(null);
+    [busy, setBusy] = useState(false),
+    r = useRef<HTMLTextAreaElement>(null),
+    file = useRef<HTMLInputElement>(null);
+  const put = async (f: File | undefined | null) => {
+    if (!picture || !f || !f.type.startsWith('image/') || busy) return;
+    setBusy(true);
+    try {
+      const b = await chatPicture(f);
+      if (b) picture(b);
+      else app.toast('pic.cant');
+    } catch {
+      app.toast('pic.bad');
+    } finally {
+      setBusy(false);
+    }
+  };
   useEffect(() => {
     const e = r.current;
     if (!e) return;
@@ -204,6 +291,13 @@ export function Composer({ label, send, auto }: { label: string; send: (s: strin
       onSubmit={e => {
         e.preventDefault();
         go();
+      }}
+      onDragOver={e => picture && [...e.dataTransfer.types].includes('Files') && e.preventDefault()}
+      onDrop={e => {
+        const f = [...e.dataTransfer.files].find(x => x.type.startsWith('image/'));
+        if (!picture || !f) return;
+        e.preventDefault();
+        void put(f);
       }}
     >
       <div className="anchor">
@@ -226,10 +320,31 @@ export function Composer({ label, send, auto }: { label: string; send: (s: strin
           ))}
         </Pop>
       </div>
+      {picture && (
+        <>
+          <IconBtn n="image" label={t('pic.send')} on={busy} onClick={() => file.current?.click()} />
+          <input
+            ref={file}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={e => {
+              void put(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+        </>
+      )}
       <textarea
         ref={r}
         rows={1}
         autoFocus={auto && EAGER}
+        onPaste={e => {
+          const f = [...e.clipboardData.files].find(x => x.type.startsWith('image/'));
+          if (!picture || !f) return;
+          e.preventDefault();
+          void put(f);
+        }}
         maxLength={4000}
         value={v}
         placeholder={label}
@@ -460,6 +575,7 @@ export function GroupView({ g, ch = '', ask }: { g: Group; ch?: string; ask: Ask
             key={'c' + ch}
             label={t('dm.ph', { a: c.name })}
             send={x => void app.sendGroup(g.secret, x, c.id)}
+            picture={b => void app.sendGroup(g.secret, '', c.id, b)}
             auto
           />
         )}

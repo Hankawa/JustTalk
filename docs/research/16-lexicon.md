@@ -155,10 +155,36 @@
 
 还没解决（不靠知识能修的）：识别写错的名字（Factoria、Teken eight、wall frame、代森球计划）对不上资料，需要按读音比对，见第 9 节；"Steam" 被译成“蒸汽”（Steam 不在游戏资料里）；带知识时模型常省掉书名号；繁体名（鐵拳8）原样用在简体句子里。
 
+## 11. 第二次通话：“Hang on” 成了《超級摩托車》
+
+同样几个人的第二次通话（0.4.5，见[研究 17](17-shared-real.md)）里，英语说话人说 "Hang on." 两次被译成“超級摩托車”：世嘉 1985 年的游戏 Hang-On 的中文名。名字有两个词，服务器的普通词规则（9 个字母以内的单个词）看不出来。
+
+把三次真实通话（505 句，英中西）全部过一遍资料，误配的不止这一个：and → 电影 Kinds of Kindness（它的别名 "And"），call → The Call，give → The Giver，girl → Girl, Interrupted，the voice → The Voice，no no → Ulysses 31（西语别名 No-No），voy → Star Trek: Voyager（别名 VOY），eso → 上古卷轴OL（ESO），如果 → 电影 If....，大师 → The Master。原因有三：
+
+1. 服务器只看作品的**主名**判断是不是普通词，别名（And、VOY、Give、No-No）不看。
+2. 名字可以来自**别的语言**：西语句子里的 eso 对上了英语的 ESO，英语句子里的 and 对上了西语、葡语的别名。
+3. 第 10 节量“普通的话带偏没有”时，**只数了普通词作品的误配**，而且每种语言只装那种语言的名字。按通话的实际情况（本人的语言加上中文和英文）重量：4,638 句朗读句子里配上作品名 **1,184 处**，几乎都是错的（and、call、นก、ser……）。0.4.4 起就是这样，之前的数字低估了问题。
+
+改法（客户端，不等服务器重新收集）：
+
+- **每个写法单独判断**，不只看主名。短名字（一个拉丁词少于 9 个字母，几个短词合起来少于 10 个字母，两个汉字）在句子里要像名字：拉丁字母要有不在句首的大写（"played Diablo" 算，"Hang on."、"the voice" 不算），或者词中有大写（VRChat、ESO）；两个汉字要带书名号，或者是说游戏的句子里的游戏名（玩原神）。长名字至少要有一个大写字母（"artificial" 不算电影）。
+- **只认说话人自己语言的名字**；别的语言里同样写法的名字（西语句子里的 ESO）当作普通词处理，要说游戏的句子才算。拉丁字母的名字出现在中文句子里不受这条限制（“我在玩 Elden Ring”）。
+- **影视作品**要句子在说影视（电影、剧、看了、movie、watched、película、映画……）、带书名号或刚用过才算。Ring、House、Kingdom、世界大战、Die Nacht 这些名字太常见。
+- 片假名和韩文要整词对上：アメリ（天使爱美丽）不在 アメリカ 里，대부 不在 대부분 里。
+
+| | 改前 | 改后 |
+|---|---|---|
+| FLEURS 13 种语言 4,638 句（装本人语言 + 中 + 英） | 1,184 处 | 1（"All Blacks" 里的 Black） |
+| 三次真实通话的 505 句（原话和应用当时的译文） | 38 句误配 | 0，游戏名一个不少 |
+| 43 句说游戏的陷阱 | 0 | 0 |
+| 第 10 节的 24 句游戏名（真实模型） | 15 | 15 |
+
+剩下的 146 → 1 之间删掉的，大多是国家和地名（Australia → 澳大利亚，碰巧也是片名），删了无害。代价：句首的短名字（"Diablo is great"）和没有说影视的句子里的片名不再给提示，15 分钟内用过的还算。
+
 ## 复现
 
 ```powershell
 node --experimental-strip-types server/lexicon/collect.ts .lab/lexicon          # 收集，全部约一小时
 node --experimental-strip-types test/engine/lexicon.ts .lab/lexicon              # 第 4 节
-node --experimental-strip-types test/engine/realgames.ts .lab/lexicon/games.json.gz   # 第 10 节，需要 .lab/realtalk/en-gb-1.json
+node --experimental-strip-types test/engine/realgames.ts .lab/lexicon/games.json.gz   # 第 10、11 节，需要开发者电脑上的逐句记录（不进仓库）
 ```

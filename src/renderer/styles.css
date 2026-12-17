@@ -3045,3 +3045,66 @@ input.code {
   max-width: 180px;
   text-align: center;
 }
+.seat > .via.why {
+  max-width: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.seat > .via.why .btn.text {
+  font-size: 12px;
+  padding: 0 6px;
+  min-height: 0;
+}
+
+/* a picture in a message: whole picture, rounded like the bubble, at most a comfortable size */
+.bub .pic {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  border-radius: 14px;
+  overflow: hidden;
+  font-size: 14px;
+}
+.bub .pic img {
+  display: block;
+  max-width: min(100%, 360px);
+  max-height: 320px;
+  object-fit: contain;
+}
+.bub p + .pic,
+.bub .pic + p {
+  margin-top: 6px;
+}
+.bub .pic.wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 22px;
+  background: var(--press);
+  color: var(--dim);
+  cursor: default;
+}
+.picview {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.82);
+  cursor: zoom-out;
+}
+.picview img {
+  max-width: 94vw;
+  max-height: 90vh;
+  object-fit: contain;
+}
+.picview > .icon {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  color: #fff;
+}

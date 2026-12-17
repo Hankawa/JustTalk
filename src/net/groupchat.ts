@@ -3,6 +3,7 @@
 // Messages go to everybody who is online over the group's encrypted channel. Whoever was away asks when they come back, and any member who was there
 // hands over what they missed. Each message is signed by its author, so a member passing on somebody else's words cannot change them.
 import { finalizeEvent, isPk, tagHash, verifyEvent } from './crypto.ts';
+import { isPicture } from './pictures.ts';
 
 const KIND = 25051;
 export const KEEP = 300; // messages remembered per group
@@ -17,34 +18,51 @@ export interface GroupMsg {
   text: string;
   sig: string;
   /** channel; absent in the group's main conversation, the only one versions before 0.3.0 know */ c?: string;
+  /** a picture, by the hash of its bytes (net/pictures.ts); since 0.4.7. Earlier versions cannot check such a message and leave it out */ p?: string;
   /** translation for me, never sent */ out?: string;
 }
 /** What travels: the message without anything local. */
 export type WireMsg = Omit<GroupMsg, 'out'>;
-export const wire = ({ id, who, at, text, sig, c }: GroupMsg): WireMsg => ({
+export const wire = ({ id, who, at, text, sig, c, p }: GroupMsg): WireMsg => ({
   id,
   who,
   at,
   text,
   sig,
   ...(c ? { c } : {}),
+  ...(p ? { p } : {}),
 });
 /** Proves membership in messages that go to one person instead of the whole group. */
 export const groupProof = (secret: string) => tagHash('group:' + secret).slice(0, 24);
 
-const body = (secret: string, at: number, text: string, c?: string) => ({
+const body = (secret: string, at: number, text: string, c?: string, p?: string) => ({
   kind: KIND,
   created_at: Math.floor(at / 1000),
-  tags: [['g', groupProof(secret)], ['ms', String(at % 1000)], ...(c ? [['c', c]] : [])],
+  tags: [['g', groupProof(secret)], ['ms', String(at % 1000)], ...(c ? [['c', c]] : []), ...(p ? [['p', p]] : [])],
   content: text,
 });
-export function signMessage(secret: string, sk: Uint8Array, text: string, at = Date.now(), c?: string): GroupMsg {
-  const e = finalizeEvent(body(secret, at, text.slice(0, MAX_TEXT), c), sk);
-  return { id: e.id, who: e.pubkey, at, text: e.content, sig: e.sig, ...(c ? { c } : {}) };
+export function signMessage(
+  secret: string,
+  sk: Uint8Array,
+  text: string,
+  at = Date.now(),
+  c?: string,
+  p?: string,
+): GroupMsg {
+  const e = finalizeEvent(body(secret, at, text.slice(0, MAX_TEXT), c, p), sk);
+  return { id: e.id, who: e.pubkey, at, text: e.content, sig: e.sig, ...(c ? { c } : {}), ...(p ? { p } : {}) };
 }
 /** A message is accepted only if its author really wrote exactly this, for exactly this group. */
 export function checkMessage(secret: string, m: any, now = Date.now()): WireMsg | undefined {
-  if (!m || typeof m !== 'object' || !isPk(m.who) || typeof m.text !== 'string' || !m.text || m.text.length > MAX_TEXT)
+  if (
+    !m ||
+    typeof m !== 'object' ||
+    !isPk(m.who) ||
+    typeof m.text !== 'string' ||
+    m.text.length > MAX_TEXT ||
+    (m.p !== undefined && !isPicture(m.p)) ||
+    !(m.text || m.p)
+  )
     return undefined;
   if (
     !Number.isInteger(m.at) ||
@@ -56,7 +74,8 @@ export function checkMessage(secret: string, m: any, now = Date.now()): WireMsg 
   )
     return undefined;
   try {
-    if (!verifyEvent({ ...body(secret, m.at, m.text, m.c), id: m.id, pubkey: m.who, sig: m.sig })) return undefined;
+    if (!verifyEvent({ ...body(secret, m.at, m.text, m.c, m.p), id: m.id, pubkey: m.who, sig: m.sig }))
+      return undefined;
   } catch {
     return undefined;
   }
@@ -92,7 +111,7 @@ export function missing(have: GroupMsg[], ids: unknown, old = false): WireMsg[] 
   let size = 0;
   for (const m of [...window(have)].reverse()) {
     if (known.has(m.id.slice(0, 12)) || (old && m.c)) continue;
-    size += m.text.length + 260;
+    size += m.text.length + (m.p ? 300 : 260);
     if (size > SYNC_CHARS) break;
     out.unshift(wire(m));
   }

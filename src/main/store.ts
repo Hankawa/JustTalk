@@ -113,7 +113,7 @@ export class Store {
     return out;
   }
   savePicture(h: unknown, b64: unknown) {
-    if (!Store.valid(h) || typeof b64 !== 'string' || b64.length > 40_000) return;
+    if (!Store.valid(h) || typeof b64 !== 'string' || b64.length > 280_000) return; // a chat picture is up to 200 KB (net/pictures.ts)
     fs.mkdirSync(this.pictureDir, { recursive: true });
     fs.writeFileSync(path.join(this.pictureDir, h + '.webp'), Buffer.from(b64, 'base64'));
   }

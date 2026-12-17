@@ -169,3 +169,26 @@ test('a member of the same group gets the picture before we have met, others do 
   await p.settle();
   assert.ok(p.disk.b.has(h));
 });
+test('a picture in a group message: signed with the message, up to 200 KB, only when asked for as one', async () => {
+  const s = token(32),
+    sk = generateSecretKey(),
+    pic = webp(150_000, 3),
+    h = pictureHash(pic);
+  const m = signMessage(s, sk, '', 1_700_000_000_000, 'voice', h);
+  assert.equal(checkMessage(s, JSON.parse(JSON.stringify(m)))?.p, h, 'a picture alone is a message');
+  assert.equal(checkMessage(s, { ...m, p: pictureHash(webp(150_000, 4)) }), undefined, 'nobody can swap the picture');
+  assert.equal(checkMessage(s, { ...signMessage(s, sk, 'hi'), p: 'nope' }), undefined);
+  assert.equal(checkMessage(s, signMessage(s, sk, 'plain'))?.p, undefined, 'messages without one are as before');
+  assert.equal(checkMessage(s, { ...m, text: '', p: undefined }), undefined, 'empty without a picture');
+  const p = pair();
+  p.disk.a.set(h, pic);
+  p.b.want('a', h);
+  await p.settle();
+  assert.equal(p.disk.b.has(h), false, 'a profile picture is never this large');
+  p.wait(60_000);
+  p.b.want('a', h, 'proof', true);
+  await p.settle();
+  assert.deepEqual(p.disk.b.get(h), pic);
+  assert.equal(acceptable(webp(210_000), 200 * 1024), false);
+  assert.equal(toB64(pic).length > 150_000, true, 'long pictures encode without overflowing');
+});

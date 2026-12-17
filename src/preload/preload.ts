@@ -17,6 +17,7 @@ const on = (c: string) => (f: (d: any) => void) => {
 contextBridge.exposeInMainWorld('jt', {
   load: call('store:all'),
   save: call('store:set'),
+  log: call('app:log'),
   pictures: call('pic:all'),
   savePicture: call('pic:save'),
   keepPictures: call('pic:keep'),

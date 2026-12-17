@@ -169,7 +169,7 @@ function Seat({ p, size, g }: { p: Person; size: number; g?: Group }) {
     </div>
   );
 }
-function MySeat({ c, size }: { c: Call; size: number }) {
+function MySeat({ c, size, ask }: { c: Call; size: number; ask: Ask }) {
   const s = useApp(),
     t = useT(),
     level = useLevel(() => (c.muted ? 0 : app.mixer.micLevel()));
@@ -188,6 +188,16 @@ function MySeat({ c, size }: { c: Call; size: number }) {
       {!!c.via?.length && (
         <small className="via" title={t('via.d')}>
           {t('via', { a: c.via.map(id => app.nameOf(id)).join(', ') })}
+        </small>
+      )}
+      {!!c.via?.length && c.viaWhy && !['via.other', 'via.web'].includes(c.viaWhy) && (
+        <small className="via why">
+          {t(c.viaWhy)}
+          {c.viaFix && (
+            <button className="btn text" onClick={() => ask('settings:' + c.viaFix)}>
+              {t('via.fix')}
+            </button>
+          )}
         </small>
       )}
       {!!c.serving && (
@@ -439,7 +449,7 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
               <small>{t('call.ringing')}</small>
             </div>
           )}
-          <MySeat c={c} size={size} />
+          <MySeat c={c} size={size} ask={ask} />
         </div>
         {!people.length && !c.ringing && (
           <div className="alone">
@@ -452,7 +462,13 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
           </div>
         )}
         <Timeline c={c} g={g} />
-        {!held && <Composer label={t('chat.ph')} send={x => app.sendChat(x)} />}
+        {!held && (
+          <Composer
+            label={t('chat.ph')}
+            send={x => app.sendChat(x)}
+            picture={app.group(c.group) ? b => app.sendChat('', b) : undefined}
+          />
+        )}
         <footer className="bar">
           <button
             className={'ctl' + (c.muted ? ' off' : '')}
