@@ -3,12 +3,12 @@ productName: JustChat
 copyright: JustChat contributors
 directories: { output: release, buildResources: resources }
 files: [dist/**/*, '!dist/**/*.map', package.json, '!**/*.{md,d.ts,ts}']
-asarUnpack: ['node_modules/sherpa-onnx-*/**']
 extraResources:
   - { from: resources/native, to: native }
   - { from: resources/silero_vad.onnx, to: silero_vad.onnx }
   - { from: resources/icon.png, to: icon.png }
   - { from: THIRD-PARTY-NOTICES.md, to: THIRD-PARTY-NOTICES.md }
+  - { from: resources/licenses, to: licenses }
 electronLanguages: [zh-CN, en-US, ja, ko, ru, id, th, vi]
 protocols: [{ name: JustChat, schemes: [justchat, justtalk] }]
 win: { target: [{ target: nsis, arch: [x64] }], icon: resources/icon.png }

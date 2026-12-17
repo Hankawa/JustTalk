@@ -1,6 +1,5 @@
 // The local AI engine: owns the native servers and exposes hear / translate / speak. Runs in its own process; no Electron imports.
 import { EventEmitter } from 'node:events';
-import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -11,11 +10,11 @@ import { Translator, type Tone, type Turn } from './mt.ts';
 import { Speaker, blend, validProfile, type VoiceProfile, WorldSpeaker } from './tts.ts';
 import { ModelStore } from './models.ts';
 import { Lore, askName } from './lore.ts';
+import { detector, SileroNet } from '../shared/vad.ts';
 import { RATE, down24to16, prosody, rmsDb } from './audio.ts';
 import { LANG, LANGS, speechUnits, type Lang } from '../shared/langs.ts';
 import type { Stage } from '../shared/catalog.ts';
 import type { Caps, EngineStatus, LoreInput, Piece, ProbeResult, SpeakRequest } from '../shared/types.ts';
-const require = createRequire(import.meta.url);
 export interface EngineOpts {
   nativeDir: string;
   modelsDir: string;
@@ -23,7 +22,6 @@ export interface EngineOpts {
   vadModel: string;
   store?: ConstructorParameters<typeof ModelStore>[2];
   device?: 'auto' | 'cpu' | number;
-  /** resolves sherpa-onnx-node; overridden in packaged builds */ sherpa?: any;
   attach?: Record<'ear' | 'mind' | 'mouth', { port: number; token: string }>;
 }
 /** Validates and normalises an enrolment recording (trim by relative level, gentle gain to -22 dBFS). Throws a user-facing reason code. */
@@ -422,31 +420,12 @@ export class Engine extends EventEmitter {
   }
 
   // ---- hearing -------------------------------------------------------------------------------------------------------
+  /** Silero's speech detector in plain TypeScript, the same as in browsers. It replaced sherpa-onnx in 0.4.0 and decided identically on 136 minutes of
+   *  real conversation (bench/vadswap.ts). One stream costs about 0.4 ms per 32 ms. */
+  private vadFile?: Uint8Array;
   private makeVad() {
-    const sherpa = this.o.sherpa ?? require('sherpa-onnx-node');
-    const v = new sherpa.Vad(
-      {
-        sileroVad: {
-          model: this.o.vadModel,
-          threshold: 0.5,
-          minSpeechDuration: 0.12,
-          minSilenceDuration: 0.1,
-          windowSize: 512,
-          maxSpeechDuration: 60,
-        },
-        sampleRate: 16000,
-        numThreads: 1,
-        provider: 'cpu',
-        debug: false,
-      },
-      30,
-    );
-    return (f: Float32Array) => {
-      v.acceptWaveform(f);
-      const d: boolean = v.isDetected();
-      while (!v.isEmpty()) v.pop();
-      return d;
-    };
+    this.vadFile ??= fs.readFileSync(this.o.vadModel);
+    return detector(new SileroNet(this.vadFile));
   }
   /** Languages spoken into this computer right now; names are hinted in their spelling. */
   private get heard(): Lang[] {

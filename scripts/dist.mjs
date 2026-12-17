@@ -11,6 +11,7 @@ const lab = process.argv.includes('--lab'),
   run = (...a) => execFileSync(process.execPath, a, { stdio: 'inherit' });
 if (!lab && !fs.existsSync(notes)) throw new Error(`write ${notes} first: it is shown to everybody who updates`);
 if (!fs.existsSync('resources/native/audio/audiocpp_server.exe')) throw new Error('run "npm run native" first');
+run('scripts/licenses.mjs');
 run('scripts/build.mjs', '--prod');
 run(
   'node_modules/electron-builder/cli.js',

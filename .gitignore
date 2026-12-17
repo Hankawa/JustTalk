@@ -14,3 +14,4 @@ native/vcrt/
 *.onnx.part
 .vscode/
 .idea/
+resources/licenses/

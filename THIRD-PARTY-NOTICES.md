@@ -9,7 +9,6 @@
 | audio.cpp / ggml (server for the extra voices, Vulkan) | v0.9.8 | see `resources/native/audio/LICENSE` in the installation | github.com/0xShug0/audio.cpp |
 | electron-updater | 6 | MIT | github.com/electron-userland/electron-builder |
 | Pronunciation table for Chinese characters, generated with pypinyin | – | MIT | github.com/mozillazg/python-pinyin |
-| sherpa-onnx (voice activity detection runtime, includes ONNX Runtime, MIT) | 2.0.4 | Apache-2.0 | github.com/k2-fsa/sherpa-onnx |
 | Silero VAD model | v4/v5 ONNX | MIT | github.com/snakers4/silero-vad |
 | Electron, Chromium | 45 | MIT, BSD and others (`LICENSES.chromium.html`) | electronjs.org |
 | Mean speaker description, 1024 numbers computed from 89 recordings of FLEURS (Google) | – | CC BY 4.0 | huggingface.co/datasets/google/fleurs |
@@ -36,8 +35,4 @@ They come from the sites below, or, with consent on both sides, from a friend's 
 
 ## Used only for evaluation during development, never shipped
 
-FLEURS (CC-BY-4.0, Google); MagicData-RAMC (CC BY-NC-ND 4.0, Magic Data); MagicData multi-stream Chinese and Japanese spontaneous conversation (Apache-2.0); ASCEND (CC BY-SA 4.0, HKUST); WenetSpeech test set (CC BY 4.0); RAVDESS (CC BY-NC-SA 4.0, Livingstone & Russo); WeSpeaker ResNet293 speaker model (via sherpa-onnx).
-
-## Open question
-
-The prebuilt sherpa-onnx library contains more than the voice activity detection used here. Whether it includes GPL-licensed parts (espeak-ng, for its own speech synthesis) has to be settled before a public release; see `docs/STATUS.md`.
+FLEURS (CC-BY-4.0, Google); MagicData-RAMC (CC BY-NC-ND 4.0, Magic Data); MagicData multi-stream Chinese and Japanese spontaneous conversation (Apache-2.0); ASCEND (CC BY-SA 4.0, HKUST); WenetSpeech test set (CC BY 4.0); RAVDESS (CC BY-NC-SA 4.0, Livingstone & Russo); WeSpeaker ResNet293 speaker model; sherpa-onnx (Apache-2.0), only to check before 0.4.0 that our own speech detector decides the same.
