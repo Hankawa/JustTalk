@@ -8,8 +8,8 @@ test('channel invitations travel as web and program links, and older links still
     undefined,
     { kind: 'voice' as const, id: 'voice' },
     { kind: 'text' as const, id: '' },
-    { kind: 'voice' as const, id: 'ch:abcdefgh' },
-    { kind: 'text' as const, id: 'ch:k2m3n4p5' },
+    { kind: 'voice' as const, id: 'abcdefgh' },
+    { kind: 'text' as const, id: 'k2m3n4p5' },
   ]) {
     const web = roomInvite(S, '周末小队 & co', 'https://justchat.party/', ch),
       app = appInvite(S, '周末小队 & co', ch);

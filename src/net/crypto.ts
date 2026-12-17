@@ -103,7 +103,7 @@ export function parseFriendCode(s: string): string | undefined {
 // Room invite: "https://justchat.party/#join/<secret>/<name>", which works for everybody, with or without the program. Browsers never send what follows
 // the # to the server. "justchat://join/<secret>#<name>" (and justtalk:// from before) opens the program directly. The secret is all it takes.
 export const WEB_HOME = 'https://justchat.party/';
-// Since 0.4.2 a link may name a channel of the group: "…/<name>/v" its voice room, "/t" its conversation, "/v.ch:abcdefgh" another voice channel.
+// Since 0.4.2 a link may name a channel of the group: "…/<name>/v" its voice room, "/t" its conversation, "/v.abcdefgh" another voice channel.
 // The kind travels in the link, because somebody new cannot know it before the group's records reach them.
 export type InviteChannel = { kind: 'voice' | 'text'; id: string };
 const chPart = (c?: InviteChannel) =>
@@ -115,12 +115,12 @@ export const appInvite = (secret: string, name: string, ch?: InviteChannel) =>
 export function parseInvite(s: string): { secret: string; name: string; ch?: InviteChannel } | undefined {
   const t = s.trim(),
     app = t.match(
-      /^(?:just(?:talk|chat):\/\/join\/)?([a-hj-km-np-z2-9]{20})(?:\/([vt])(?:\.(ch:[a-hj-km-np-z2-9]{8}))?)?(?:#(.*))?$/i,
+      /^(?:just(?:talk|chat):\/\/join\/)?([a-hj-km-np-z2-9]{20})(?:\/([vt])(?:\.([a-hj-km-np-z2-9]{8}))?)?(?:#(.*))?$/i,
     ),
     web = app
       ? undefined
       : t.match(
-          /^https?:\/\/[^\s#]+#join\/([a-hj-km-np-z2-9]{20})(?:\/([^\s/]*)(?:\/([vt])(?:\.(ch:[a-hj-km-np-z2-9]{8}))?)?)?$/i,
+          /^https?:\/\/[^\s#]+#join\/([a-hj-km-np-z2-9]{20})(?:\/([^\s/]*)(?:\/([vt])(?:\.([a-hj-km-np-z2-9]{8}))?)?)?$/i,
         );
   const m = app ? [app[1], app[4], app[2], app[3]] : web ? [web[1], web[2], web[3], web[4]] : undefined;
   if (!m) return undefined;
