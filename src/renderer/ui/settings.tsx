@@ -372,6 +372,16 @@ function Engine() {
         ]}
       />
       <p className="sub">{t('lend.d')}</p>
+      <Seg
+        label={t('serve.set')}
+        v={x.holdBack ? 'back' : 'on'}
+        set={v => app.setSetting({ holdBack: v === 'back' })}
+        o={[
+          ['on', t('serve.on')],
+          ['back', t('serve.off')],
+        ]}
+      />
+      <p className="sub">{t('serve.set.d')}</p>
       <label className="field">
         <span>{t('ai.device')}</span>
         <select value={x.device} disabled={!!s.call} onChange={v => app.setSetting({ device: v.target.value })}>

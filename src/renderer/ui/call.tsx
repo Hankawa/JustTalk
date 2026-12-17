@@ -179,6 +179,16 @@ function MySeat({ c, size }: { c: Call; size: number }) {
       </span>
       <b>{t('you')}</b>
       <small lang={s.me.hears[0]}>{LANG[s.me.hears[0]].native}</small>
+      {!!c.serving && (
+        <button
+          className="btn text serving"
+          title={t(s.set.holdBack ? 'serve.back.d' : 'serve.d')}
+          aria-pressed={s.set.holdBack}
+          onClick={() => app.setSetting({ holdBack: !s.set.holdBack })}
+        >
+          {t(s.set.holdBack ? 'serve.back' : 'serve', { n: c.serving })}
+        </button>
+      )}
     </div>
   );
 }

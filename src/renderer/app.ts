@@ -103,6 +103,8 @@ export interface Settings {
   giveModels: 'ask' | 'yes' | 'no';
   /** this computer may translate calls of friends that it is not part of */
   lend: 'ask' | 'yes' | 'no';
+  /** other computers translate for other people first; this one still does it when nobody else can */
+  holdBack: boolean;
   /** volume of translated voices */
   dub: number;
   /** what others show becomes quieter while a translation is spoken */
@@ -215,6 +217,7 @@ export interface ChatMsg {
 }
 export interface Call {
   /** the friend this call belongs to */ with?: string;
+  /** other people this computer translates for */ serving?: number;
   secret: string;
   name: string;
   kind: 'friend' | 'group' | 'room';
@@ -327,6 +330,7 @@ const DEF: Settings = {
   autoUpdate: true,
   giveModels: 'ask',
   lend: 'ask',
+  holdBack: false,
   cloud: false,
   dub: 1,
   duck: true,
@@ -639,7 +643,8 @@ export class App {
     await this.refreshCaps();
   }
   private async refreshCaps() {
-    const c = await this.ai.caps().catch(() => NO);
+    const raw = await this.ai.caps().catch(() => NO),
+      c: Caps = { ...raw, spread: true, ...(this.state.set.holdBack && raw.translate ? { busy: true } : {}) };
     if (JSON.stringify(c) === JSON.stringify(this.caps)) return;
     const had = this.caps.hear;
     this.caps = c;
@@ -717,6 +722,7 @@ export class App {
         this.refreshForeign(x.id);
       }
     if (p.relays || p.publicRelays !== undefined) this.signal.setRelays(this.relayUrls());
+    if (p.holdBack !== undefined) void this.refreshCaps();
     if (p.voiceShare !== undefined || p.callVoice !== undefined || p.voiceAsked !== undefined) {
       this.syncSelf();
       this.mesh?.sendAll(this.card());
@@ -1893,6 +1899,9 @@ export class App {
       p => p !== me && ((apart(p, me) && !assignee(p, me, all)) || (apart(me, p) && !assignee(me, p, all))),
     );
     this.useCloud(this.needCloud(all, me));
+    // how many other people this computer translates for, so that its owner knows and can hold back
+    const serving = new Set(all.flatMap(s => duties(me.id, s, all).flatMap(d => d.to)).filter(id => id !== me.id)).size;
+    if (serving !== (c.serving ?? 0)) this.patchCall({ serving });
     if (lost !== !!c.lost || (!lost && c.asked)) this.patchCall({ lost, ...(lost ? {} : { asked: undefined }) });
     if (!lost || this.state.call?.asked || c.people.some(p => p.helper)) return;
     // the first of those who are stuck asks, so that one friend is not asked by everybody
@@ -1905,7 +1914,7 @@ export class App {
   /** Would I be without a translated voice, or not understood, if it depended on computers alone? Other people's paid service does not count: everybody pays
    *  for themselves, and two of them must not switch each other off. */
   private needCloud(all: Member[], me: Member): boolean {
-    const free = all.map(m => (m === me || m.caps.paid ? { ...m, caps: NO } : m)),
+    const free = all.map(m => (m === me || m.caps.paid ? { ...m, caps: { ...NO, spread: m.caps.spread } } : m)),
       i = free.find(m => m.id === me.id)!;
     return free.some(
       p => p !== i && ((apart(p, i) && !assignee(p, i, free)?.audio) || (apart(i, p) && !assignee(i, p, free)?.audio)),
