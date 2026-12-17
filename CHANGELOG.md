@@ -2,6 +2,24 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.3 – 2026-12-17
+
+### Changed
+- A pause that sounds unfinished is waited out longer before the piece is translated (`unsure`, `judgeMs`, longer `hangMs` and `brokenMs` in `segmenter.ts`), and the word list of unfinished endings knows Spanish, French, Italian, Portuguese and German articles and prepositions. Halves of one sentence translated apart lost their meaning in a real call (docs/research/15-real-talk.md)
+- "Didn't get that" translates the line again together with what the same person said right before and after it, speaks it again and makes one line of them (`Interpreter.again`); a listener without models asks its helper with `redo`, which earlier versions already answer
+- A newcomer who follows a voice channel link sees the call at once
+- One voice per person through a call (`steady`, `listenVoice` in `interpreter.ts`): without a profile, a stand-in learned from what they said; lines without their own description no longer fall to the model's unconditioned voice, and descriptions far from the person (game sound, laughs) are ignored. A repeated line keeps its description
+- Whom I recognise is checked again when somebody leaves and when my own abilities change (hold back, busy, stages); the new helper hears the sentence still being spoken from its start (`speechTail`); a browser speaker whom nobody answers reminds the call with its card, which every version since 0.3.0 answers
+- "Replay" plays the sound of that line, not of the whole utterance (`markPiece`, `Line.parts`)
+- The end-of-sentence word list ignores the full stop the recogniser writes wherever sound stops
+
+### Added
+- "Where you speak it" in Settings › Language (`me.from`, `from` in `info`, `whereFrom` in `lore.ts`): for Spanish, English, Portuguese, French, German and Italian, the translator is told where the speaker's slang comes from. Not given to the paid service
+- Public language knowledge (`server/lexicon`, `src/shared/lexicon.ts`, `src/renderer/knowledge.ts`): the server collects names of games, films, series and anime in our languages from Wikidata and the Steam store, and regional and internet slang from Wiktionary, once a day (`justtalk-lexicon.timer`), and serves it under `/k/`. Calls pick the files the conversation needs (topic words, languages, `from`), fetched ahead of time and kept in IndexedDB; the engine uses them only where a sentence touches them: official names as fixed terms, slang as notes, named titles as recognition hints
+- Explanations typed in a chat ("chela = beer", "pinche means damn", "摆烂的意思是…") become words of the place (`explained`, `learnFrom`); "didn't get that" tells the speaker how
+- A word of the place given in the listener's script is used as its fixed translation ("星布谷地 = Starsand Valley")
+- `test/engine/realtalk.ts` (a real call, replayed as text) and `test/engine/pauses.ts` (split sentences with pauses, synthetic speech)
+
 ## 0.4.2 – 2026-12-17
 
 ### Added

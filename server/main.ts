@@ -4,6 +4,7 @@
 //
 // Everything is set with environment variables, see server/example.env. One file, no database: node server.mjs
 import http from 'node:http';
+import fs from 'node:fs';
 import path from 'node:path';
 import { createHmac } from 'node:crypto';
 // @ts-expect-error plain JS module
@@ -16,6 +17,7 @@ import { Downloads } from './downloads.ts';
 import { Push } from './push.ts';
 import { Usage } from './usage.ts';
 import { limiter, log } from './util.ts';
+import { lexicon } from './lexicon/serve.ts';
 
 export interface Options {
   port: number;
@@ -30,6 +32,7 @@ export interface Options {
   /** where mail for people who are offline is kept (relay/mailbox.mjs); none: the relay keeps nothing */ mailbox?: string;
   /** web push (push.ts): its keys and subscriptions live here */ pushDir?: string;
   /** counts for the operator (usage.ts); none: nothing is counted */ usageDir?: string;
+  /** public language knowledge made by lexicon/collect.ts, handed out under /k/ */ lexicon?: string;
 }
 export async function start(o: Options) {
   const files = new Files(o.root),
@@ -53,16 +56,36 @@ export async function start(o: Options) {
     manage = o.adminToken
       ? admin(o.adminToken, {
           gateway: o.cloud,
-          usage: () =>
-            usage?.report({
+          usage: () => {
+            const u = usage?.report({
               connections: relay.clients.size,
               mail: relay.box?.size ?? 0,
               push: push?.subscriptions ?? 0,
               dataDir: o.usageDir ?? '.',
-            }),
+            });
+            // what the knowledge collector made last (lexicon/collect.ts)
+            let lexicon: unknown;
+            try {
+              const ix = JSON.parse(fs.readFileSync(path.join(o.lexicon ?? '', 'index.json'), 'utf8'));
+              lexicon = {
+                made: ix.made,
+                files: Object.entries(ix.shards ?? {}).map(([id, s]: [string, any]) => ({
+                  id,
+                  n: s.n,
+                  size: s.size,
+                  made: s.made,
+                })),
+              };
+            } catch {
+              lexicon = undefined;
+            }
+            return u && { ...u, lexicon };
+          },
         })
       : undefined,
-    began = Date.now();
+    began = Date.now(),
+    // without a place for it, the list of what is known is empty: the page asks anyway
+    known = lexicon(o.lexicon ?? path.join(o.root, '..', 'no-lexicon'), count);
   if (push) push.count = count;
   const address = (q: http.IncomingMessage) =>
     (o.ipHeader &&
@@ -103,6 +126,30 @@ export async function start(o: Options) {
         return json(r, 400, { ok: false });
       }
     }
+    if (p === '/api/stat' && q.method === 'POST') {
+      // a call ended: how long, how many, which languages, how much was translated by another computer. No identity, no names, no words.
+      r.setHeader('access-control-allow-origin', '*');
+      if (!ask(address(q)) || !usage) return json(r, usage ? 429 : 200, {});
+      let body = '';
+      for await (const c of q) {
+        body += c;
+        if (body.length > 1024) return json(r, 413, {});
+      }
+      try {
+        callStat(JSON.parse(body), count);
+      } catch {
+        /* ignored */
+      }
+      return json(r, 200, {});
+    }
+    if (q.method === 'OPTIONS' && p === '/api/stat') {
+      r.writeHead(204, {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'POST',
+        'access-control-allow-headers': 'content-type',
+      });
+      return r.end();
+    }
     if (q.method !== 'GET' && q.method !== 'HEAD') return json(r, 405, { error: 'method' });
     if (p === '/config.json') {
       count('visits');
@@ -123,6 +170,7 @@ export async function start(o: Options) {
     if (p === '/health')
       return json(r, 200, { ok: true, up: Math.round((Date.now() - began) / 1000), people: relay.clients.size });
     if (downloads?.serve(q, r, p)) return;
+    if (known(q, r, p)) return;
     files.serve(q, r, p);
   });
   server.on('upgrade', (q, socket, head) => {
@@ -152,6 +200,26 @@ export async function start(o: Options) {
       }),
   };
 }
+/** One ended call, as counts of the day. Every number is clamped; languages must be ours. */
+export function callStat(b: any, count: (k: string, n?: number) => void) {
+  const n = (x: unknown, hi: number) =>
+      typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(hi, Math.round(x))) : 0,
+    min = n(b?.min, 600);
+  if (!min) return;
+  count('call');
+  count(b?.web ? 'call.web' : 'call.desktop');
+  count('call.min', min);
+  count('call.helped.min', n(b?.helped, min));
+  count('call.served.min', n(b?.served, min * 20));
+  const people = n(b?.people, 50);
+  count(people >= 3 ? 'call.group' : 'call.two');
+  const langs = Array.isArray(b?.langs)
+    ? [...new Set(b.langs.filter((l: unknown) => typeof l === 'string' && LANG_CODES.has(l)))].slice(0, 8)
+    : [];
+  if (langs.length > 1) count('call.mixed');
+  for (const l of langs) count('lang.' + l);
+}
+const LANG_CODES = new Set(['zh', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'id', 'th', 'vi']);
 /** The usual scheme of coturn: the name is the time it ends, the password its signature. Nobody can use it for long, and nothing has to be stored. */
 export function turn(t: { urls: string[]; secret: string }, now = Date.now()) {
   const username = `${Math.floor(now / 1000) + 6 * 3600}:jt`;
@@ -171,6 +239,7 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
     ...(e.DATA_DIR
       ? {
           mailbox: path.join(path.resolve(e.DATA_DIR), 'mailbox.db'),
+          lexicon: path.join(path.resolve(e.DATA_DIR), 'lexicon'),
           pushDir: path.resolve(e.DATA_DIR),
           ...(e.USAGE === 'off' ? {} : { usageDir: path.resolve(e.DATA_DIR) }),
         }

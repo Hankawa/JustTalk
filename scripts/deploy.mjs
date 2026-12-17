@@ -100,6 +100,7 @@ fs.copyFileSync('dist-server/server.mjs', path.join(pack, id, 'server.mjs'));
 fs.copyFileSync('server/root-setup.sh', path.join(pack, id, 'root-setup.sh'));
 fs.copyFileSync('server/turn-setup.sh', path.join(pack, id, 'turn-setup.sh'));
 fs.copyFileSync('server/backup.sh', path.join(pack, id, 'backup.sh'));
+fs.copyFileSync('dist-server/lexicon.mjs', path.join(pack, id, 'lexicon.mjs'));
 execFileSync('tar', ['-czf', 'release.tgz', id], { cwd: pack });
 
 const unit = `[Unit]
@@ -129,6 +130,30 @@ Description=JustChat: daily copy of what the server keeps
 Type=oneshot
 ExecStart=/bin/bash %h/${DIR}/backup.sh
 Nice=10
+`,
+  // public language knowledge, collected once a day (server/lexicon); a slow, polite job that may take an hour on its first run
+  lexiconUnit = `[Unit]
+Description=JustChat: collect public language knowledge
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning %h/${DIR}/current/lexicon.mjs %h/${DIR}/data/lexicon
+TimeoutStartSec=4h
+Nice=15
+MemoryMax=768M
+NoNewPrivileges=true
+`,
+  lexiconTimer = `[Unit]
+Description=JustChat: collect public language knowledge
+
+[Timer]
+OnCalendar=*-*-* 05:40
+Persistent=true
+RandomizedDelaySec=1200
+
+[Install]
+WantedBy=timers.target
 `,
   backupTimer = `[Unit]
 Description=JustChat: daily copy of what the server keeps
@@ -173,7 +198,13 @@ cat > ~/.config/systemd/user/justtalk-backup.service <<'UNIT'
 ${backupUnit}UNIT
 cat > ~/.config/systemd/user/justtalk-backup.timer <<'UNIT'
 ${backupTimer}UNIT
+cat > ~/.config/systemd/user/justtalk-lexicon.service <<'UNIT'
+${lexiconUnit}UNIT
+cat > ~/.config/systemd/user/justtalk-lexicon.timer <<'UNIT'
+${lexiconTimer}UNIT
 systemctl --user daemon-reload
+systemctl --user enable -q --now justtalk-lexicon.timer
+[ -f data/lexicon/index.json ] || systemctl --user start --no-block justtalk-lexicon.service
 systemctl --user enable -q justtalk-web
 systemctl --user enable -q --now justtalk-backup.timer
 systemctl --user restart justtalk-web

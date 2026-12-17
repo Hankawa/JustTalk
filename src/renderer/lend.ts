@@ -6,7 +6,7 @@ import { Interpreter } from '../net/interpreter.ts';
 import { Mesh } from '../net/mesh.ts';
 import { duties } from '../net/plan.ts';
 import type { Signal } from '../net/signal.ts';
-import { akas, background, caps, langs, num, ownWords, readPiece, str, writePiece } from '../net/wire.ts';
+import { akas, background, caps, langs, num, ownWords, readPiece, region, str, writePiece } from '../net/wire.ts';
 import { isLang } from '../shared/langs.ts';
 import type { Caps, LoreInput, Piece } from '../shared/types.ts';
 
@@ -159,6 +159,7 @@ export class Lend {
           voiceShare: m.share === 'self' || m.share === 'none' ? m.share : 'all',
           voice: t.members.get(id)?.voice,
           connected: true,
+          from: region(m.from),
         });
         if (m.own) this.own.add(id);
         else this.own.delete(id);

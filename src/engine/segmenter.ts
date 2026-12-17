@@ -43,6 +43,8 @@ export interface SegConfig {
   hangMs: number;
   /** the same for a sentence that is clearly finished / clearly broken off, when that is known */ quickMs: number;
   brokenMs: number;
+  /** below this chance of ending, a pause is waited out like one after "because" (0: off) */ unsure: number;
+  /** silence that ends a piece while that chance is still being worked out */ judgeMs: number;
   /** silence that ends the utterance */ endMs: number;
   /** notice silence by loudness as well */ byEar: boolean;
   speculateMs: number;
@@ -54,9 +56,12 @@ export interface SegConfig {
 export const FAST: SegConfig = {
   partialMs: 450,
   pauseMs: 420,
-  hangMs: 640,
+  hangMs: 900,
   quickMs: 240,
-  brokenMs: 800,
+  brokenMs: 1500,
+  // a chance below 0.1 held 9 of 14 real mid-sentence pauses, and 11 of 81 real ends (Mexican Spanish, docs/research/15-real-talk.md)
+  unsure: 0.1,
+  judgeMs: 660,
   endMs: 1000,
   byEar: true,
   speculateMs: 130,
@@ -68,9 +73,11 @@ export const FAST: SegConfig = {
 export const SLOW: SegConfig = {
   partialMs: 1100,
   pauseMs: 520,
-  hangMs: 760,
+  hangMs: 1000,
   quickMs: 400,
-  brokenMs: 800,
+  brokenMs: 1500,
+  unsure: 0.1,
+  judgeMs: 760,
   endMs: 1200,
   byEar: true,
   speculateMs: 220,
@@ -85,8 +92,9 @@ const SENT = /[。！？!?…]["'”’」』）)]*$|[^\d.]\.["'”’)]*$/,
 const bare = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 /** A sentence does not end on these; a pause after them is thinking, not finishing. */
 const HANGING =
-  /(?:然后|但是|可是|不过|而且|因为|所以|如果|就是|就是说|比如|比如说|还有|或者|那个|这个|的话|什么的|我觉得|我感觉|跟|和|把|被|对|在|给|让)[，,、…\s]*$|(?:\b(?:and|but|so|because|if|or|the|a|an|to|of|with|for|like|that|my|your|is|are|was|i|i'm|we|you)|\b(?:und|aber|weil|dass|der|die|das|et|mais|parce que|que|le|la|les|y|pero|porque|e|ma|perché|o|mas))[,…\s]*$|(?:から|けど|けれど|ので|のに|って|とか|たら|で|が|は|を|に|と|も|の|그리고|그런데|근데|그래서|는데|니까|면|고)[、,…\s]*$|(?:^|[\s,…])(?:и|а|но|что|потому что|если|или|в|на|с|к|у|я|мы|ты|он|она|это|как|dan|tapi|karena|kalau|yang|di|ke|dari|untuk|aku|saya|kita|và|nhưng|vì|nếu|thì|là|mà|của|với|cho|để|tôi|mình)[,…\s]*$|(?:และ|แต่|เพราะ|ถ้า|ที่|ว่า|ก็|กับ|ของ|คือ)\s*$/iu;
-export const hanging = (t: string) => HANGING.test(t.trim());
+  /(?:然后|但是|可是|不过|而且|因为|所以|如果|就是|就是说|比如|比如说|还有|或者|那个|这个|的话|什么的|我觉得|我感觉|跟|和|把|被|对|在|给|让)[，,、…\s]*$|(?:\b(?:and|but|so|because|if|or|the|a|an|to|of|with|for|like|that|my|your|is|are|was|i|i'm|we|you)|\b(?:und|aber|weil|dass|der|die|das|et|mais|parce que|que|le|la|les|y|pero|porque|e|ma|perché|o|mas))[,…\s]*$|(?:から|けど|けれど|ので|のに|って|とか|たら|で|が|は|を|に|と|も|の|그리고|그런데|근데|그래서|는데|니까|면|고)[、,…\s]*$|(?:^|[\s,…])(?:и|а|но|что|потому что|если|или|в|на|с|к|у|я|мы|ты|он|она|это|как|dan|tapi|karena|kalau|yang|di|ke|dari|untuk|aku|saya|kita|và|nhưng|vì|nếu|thì|là|mà|của|với|cho|để|tôi|mình)[,…\s]*$|(?:^|[\s,…¿¡])(?:el|los|las|un|una|unos|unas|de|del|al|en|con|por|para|sin|sobre|entre|hasta|desde|su|sus|muy|cuando|donde|ni|como|des|une|au|aux|avec|pour|sans|sur|dans|ce|cette|mon|ma|sa|ses|quand|à|ein|eine|einen|einem|von|zum|zur|für|im|den|dem|wenn|il|lo|gli|della|dello|delle|per|che|quando|os|um|uma|em)[,…\s]*$|(?:และ|แต่|เพราะ|ถ้า|ที่|ว่า|ก็|กับ|ของ|คือ)\s*$/iu;
+/** The recogniser writes a full stop wherever the sound stops, also after "en el": that says nothing. */
+export const hanging = (t: string) => HANGING.test(t.trim().replace(/[。．.…]+$/u, ''));
 
 /** Measured on 320 pauses of real dialogue: docs/research/4-latency.md */
 const FINISHED = 0.2,
@@ -159,6 +167,7 @@ export class Segmenter {
   private cost = 0;
   private caption?: AbortController;
   private sure?: { turn: number; p: number };
+  /** the turn whose end is still being judged */ private judging = -1;
   private spec?: { turn: number; upTo: number; res: Promise<Timed> };
   private chain: Promise<void> = Promise.resolve();
   private closed = false;
@@ -275,20 +284,25 @@ export class Segmenter {
         this.speculate(this.lastVoice + RATE * 0.12);
       const t = this.cur,
         p = this.sure?.turn === this.turn ? this.sure.p : undefined,
-        pause = isFiller(t)
-          ? c.hangMs
-          : p === undefined
-            ? hanging(t)
+        // Half a sentence translated alone loses its meaning ("inteligencia" / "artificial", docs/research/15-real-talk.md), so a pause that sounds
+        // unfinished is waited out longer. While the judgement is still on its way (a busy computer), a pause is not taken for an end straight away.
+        pause =
+          p === undefined
+            ? isFiller(t) || hanging(t)
               ? c.hangMs
-              : c.pauseMs
-            : p >= FINISHED
-              ? c.quickMs
-              : p < BROKEN
-                ? c.brokenMs
-                : c.pauseMs;
+              : this.judging === this.turn
+                ? c.judgeMs
+                : c.pauseMs
+            : p < BROKEN
+              ? c.brokenMs
+              : c.unsure && (p < c.unsure || isFiller(t) || hanging(t))
+                ? c.hangMs
+                : p >= FINISHED
+                  ? c.quickMs
+                  : c.pauseMs;
       if (quiet >= pause) this.commit(Math.min(now, this.lastVoice + Math.round(RATE * 0.15)));
     }
-    if (quiet >= c.endMs) {
+    if (quiet >= c.endMs && !this.open) {
       this.inUtt = false;
       const u = this.uid;
       this.h.speech?.(u, false);
@@ -406,24 +420,27 @@ export class Segmenter {
       seq = this.seq,
       turn = this.turn,
       res = this.timed(Math.min(this.total, Math.round(upTo)));
-    const mine = (this.spec = { turn, upTo, res });
-    res.then(
-      r => {
-        const t = r.text.trim();
-        if (turn !== this.turn || this.closed || !t) return;
-        this.cur = t;
-        if (r.lang) this.lang = r.lang;
-        if (isFiller(t) || !this.lang) return;
-        this.h.tentative?.(uid, seq, t, this.who?.of(t, this.lang) ?? this.lang, this.slice(this.from, upTo));
-        this.h.finished?.(t)?.then(
-          p => {
-            if (p !== undefined && this.spec === mine) this.sure = { turn, p };
-          },
-          () => {},
-        );
-      },
-      () => {},
-    );
+    const mine = (this.spec = { turn, upTo, res }),
+      over = () => {
+        if (this.judging === turn) this.judging = -1;
+      };
+    this.judging = turn;
+    res.then(r => {
+      const t = r.text.trim();
+      if (turn !== this.turn || this.closed || !t) return over();
+      this.cur = t;
+      if (r.lang) this.lang = r.lang;
+      if (isFiller(t) || !this.lang) return over();
+      this.h.tentative?.(uid, seq, t, this.who?.of(t, this.lang) ?? this.lang, this.slice(this.from, upTo));
+      const f = this.h.finished?.(t);
+      if (!f) return over();
+      f.then(
+        p => {
+          if (p !== undefined && this.spec === mine) this.sure = { turn, p };
+        },
+        () => {},
+      ).finally(over);
+    }, over);
   }
   private commit(end: number) {
     const from = this.from,

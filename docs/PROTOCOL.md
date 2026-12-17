@@ -98,7 +98,7 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 
 | `t` | Meaning | Since |
 |---|---|---|
-| `info` | profile, abilities (`caps`), sharing of the voice; `own`: tell me what you understood of me, `words`: what I often say, only sent when somebody else's computer listens for me, `helper`: only translates (0.3.0) | |
+| `info` | profile, abilities (`caps`), sharing of the voice; `own`: tell me what you understood of me, `words`: what I often say, only sent when somebody else's computer listens for me, `helper`: only translates (0.3.0); `from`: the country the person's way of speaking comes from, ISO 3166 (0.4.3) | |
 | `voice` | description of a voice, or its withdrawal | |
 | `cvoice` | permission to use a voice stored with a paid service | 0.3.0 |
 | `talk` `part` `tent` `piece` `void` | speech being recognised | |

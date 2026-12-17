@@ -45,6 +45,8 @@ const e = makeEngine('auto', 'flow') as any;
 const OLD = !!process.env.OLD; // everything as in 0.2.1; run with JT_OLDMEM=1 as well
 if (process.env.SEG) Object.assign(FAST, JSON.parse(process.env.SEG));
 if (OLD) Object.assign(FAST, { speculateMs: 190, quickMs: 420, brokenMs: 640 });
+// the pauses of 0.4.2, before halves of sentences were waited for (docs/research/15-real-talk.md)
+if (process.env.V042) Object.assign(FAST, { hangMs: 640, brokenMs: 800, unsure: 0, judgeMs: 420 });
 await e.start();
 if (OLD) {
   e.mt.finished = () => Promise.resolve(undefined);

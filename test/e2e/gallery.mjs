@@ -135,6 +135,10 @@ const esc = () => p.keyboard.press('Escape');
 await shot('home', () => go({ k: 'home' }));
 await shot('dm', () => go({ k: 'dm', pk: P[0].pk }));
 await shot('group', () => go({ k: 'group', secret: G }));
+await shot('list-hover', async () => {
+  await go({ k: 'home' });
+  await p.locator('.gitem').first().hover();
+});
 await shot('channels', async () => {
   await channels(p, G, ui, { [P[0].pk]: 'chan2', [P[1].pk]: 'chan2' });
   await go({ k: 'group', secret: G, ch: 'chan0' });

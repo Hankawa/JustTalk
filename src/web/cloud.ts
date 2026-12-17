@@ -317,7 +317,8 @@ export class LiveEar {
       seq,
       text,
       lang,
-      startMs: Math.min(u.from, endMs - 300),
+      // the service heard PRE frames from before the first word, like the desktop program's 0.6 s; replay finds the piece by its start
+      startMs: Math.max(0, Math.min(u.done ? u.from : u.from - PRE * 32, endMs - 300)),
       endMs,
       mood: 0,
       asrMs: 0,

@@ -46,7 +46,9 @@ const frameAt = (id, t) => {
 };
 const RATE = 48000,
   decode = f => {
-    const b = execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], { maxBuffer: 1 << 30 });
+    const b = execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], {
+      maxBuffer: 1 << 30,
+    });
     return new Float32Array(b.buffer, b.byteOffset, b.length / 4);
   };
 for (const id in win) win[id].pcm = decode(path.join(win[id].dir, 'sound.webm'));
@@ -180,7 +182,17 @@ const head = (key, x, y, w, title, small, o = 1) => ({
   z: 4,
   html: `<div class="head">${title}${small ? `<small>${small}</small>` : ''}</div>`,
 });
-const phone = (T, x, y, o = 1, ring) => ({ key: 'phone', kind: 'phone', x, y, w: phoneW, h: PH.h, src: frameAt('jiwoo', T), o, ring });
+const phone = (T, x, y, o = 1, ring) => ({
+  key: 'phone',
+  kind: 'phone',
+  x,
+  y,
+  w: phoneW,
+  h: PH.h,
+  src: frameAt('jiwoo', T),
+  o,
+  ring,
+});
 const desk = (key, id, T, x, y, w, o = 1) => ({
   key,
   kind: 'win',
@@ -216,7 +228,12 @@ function duo(t, T, d, big) {
     { ...desk('w-haruto', 'haruto', T, 980, 132, DESK.w), o },
     { key: 'c-lin', x: 60, y: 62, o, html: chip('lin', ' · has JustChat with AI models') },
     { key: 'c-haruto', x: 980, y: 62, o, html: chip('haruto', ' · JustChat, no AI models') },
-    ...talk(t, T, { lin: { x: 60, y: 724, w: DESK.w, hears: true }, haruto: { x: 980, y: 724, w: DESK.w, hears: true } }, big).map(l => ({
+    ...talk(
+      t,
+      T,
+      { lin: { x: 60, y: 724, w: DESK.w, hears: true }, haruto: { x: 980, y: 724, w: DESK.w, hears: true } },
+      big,
+    ).map(l => ({
       ...l,
       o: (l.o ?? 1) * o,
     })),
@@ -236,7 +253,9 @@ function joining(t, T, d, short) {
       260,
       900,
       'A new friend joins<br>from a link.',
-      short ? 'Nothing to install, no account, no models.' : 'Nothing to install, no account, no AI models.<br>지우 opens the link on her phone and types her name.',
+      short
+        ? 'Nothing to install, no account, no models.'
+        : 'Nothing to install, no account, no AI models.<br>지우 opens the link on her phone and types her name.',
       o,
     ),
     ...steps.map(([s, label], i) => {
@@ -289,10 +308,19 @@ function deskPhone(t, T, d, id, extra = [], captions = true) {
     w = 1040;
   return [
     { ...desk('w-' + id, id, T, 70, 120, w), o },
-    { key: 'c-' + id, x: 70, y: 50, o, html: chip(id, id === 'lin' ? ' · translates for everyone' : ' · no AI models') },
+    {
+      key: 'c-' + id,
+      x: 70,
+      y: 50,
+      o,
+      html: chip(id, id === 'lin' ? ' · translates for everyone' : ' · no AI models'),
+    },
     { key: 'c-jiwoo', x: 1220, y: 30, o, html: chip('jiwoo', ' · phone, no app') },
     { ...phone(T, 1220, 100, o, ringOf('jiwoo', T)), h: PH.h - 20 },
-    ...(captions ? talk(t, T, { [id]: { x: 70, y: 800, w: 500, hears: true }, jiwoo: { x: 600, y: 800, w: 510, hears: true } }) : []).map(l => ({
+    ...(captions
+      ? talk(t, T, { [id]: { x: 70, y: 800, w: 500, hears: true }, jiwoo: { x: 600, y: 800, w: 510, hears: true } })
+      : []
+    ).map(l => ({
       ...l,
       o: (l.o ?? 1) * o,
     })),
@@ -306,7 +334,17 @@ function typed(t, T, d) {
     T,
     d,
     'lin',
-    [head('h-typed', 70, 830, 1060, 'Typed messages are translated too.', `“${esc(TYPED.text)}” — ${esc(TYPED.en)}`, fade(T / 1000, typedAt / 1000 + 0.6))],
+    [
+      head(
+        'h-typed',
+        70,
+        830,
+        1060,
+        'Typed messages are translated too.',
+        `“${esc(TYPED.text)}” — ${esc(TYPED.en)}`,
+        fade(T / 1000, typedAt / 1000 + 0.6),
+      ),
+    ],
     false,
   );
 }
@@ -321,7 +359,13 @@ function features(t, T, d) {
       x: 1330,
       y: 300,
       o,
-      html: `<div class="list">${['Friends & direct messages', 'Groups, text & voice channels', 'Screen sharing', 'Windows app & any browser', 'Messages wait for offline friends']
+      html: `<div class="list">${[
+        'Friends & direct messages',
+        'Groups, text & voice channels',
+        'Screen sharing',
+        'Windows app & any browser',
+        'Messages wait for offline friends',
+      ]
         .map((x, i) => `<div style="opacity:${fade(t, 0.2 + i * 0.25)}"><span>●</span>${x}</div>`)
         .join('')}</div>`,
     },
@@ -396,7 +440,12 @@ async function make(name, cuts, sound) {
           const sd = said[i];
           if (!sd || sd.from < c.from || sd.from > c.from + c.d * 1000) continue;
           const clip = decode(path.join(LAB, 'promo', `${l.who}-${i + 1}.wav`));
-          add(clip, 0, Math.round((pos + (sd.from - c.from) / 1000) * RATE), Math.min(clip.length, Math.round((c.from + c.d * 1000 - sd.from) / 1000 * RATE)));
+          add(
+            clip,
+            0,
+            Math.round((pos + (sd.from - c.from) / 1000) * RATE),
+            Math.min(clip.length, Math.round(((c.from + c.d * 1000 - sd.from) / 1000) * RATE)),
+          );
           // the listener shown in this scene whose translation is heard
           for (const lid of c.hear?.[i] ?? []) {
             const d = dub(lid, i);
@@ -404,7 +453,12 @@ async function make(name, cuts, sound) {
             const w = win[lid],
               a = d.on - 120,
               b = Math.min(d.off + 300, c.from + c.d * 1000);
-            add(w.pcm, Math.round(((a - w.sound) / 1000) * RATE), Math.round((pos + (a - c.from) / 1000) * RATE), Math.round(((b - a) / 1000) * RATE));
+            add(
+              w.pcm,
+              Math.round(((a - w.sound) / 1000) * RATE),
+              Math.round((pos + (a - c.from) / 1000) * RATE),
+              Math.round(((b - a) / 1000) * RATE),
+            );
           }
         }
       }
@@ -440,7 +494,10 @@ async function make(name, cuts, sound) {
                 Math.sin(2 * Math.PI * hz * 2 * t + j * 2) * 0.12,
               0,
             ) / c.length,
-          x = f < 0.2 ? voice(chords[(i + 3) % 4]) * (1 - f / 0.2) + voice(chords[i % 4]) * (f / 0.2) : voice(chords[i % 4]),
+          x =
+            f < 0.2
+              ? voice(chords[(i + 3) % 4]) * (1 - f / 0.2) + voice(chords[i % 4]) * (f / 0.2)
+              : voice(chords[i % 4]),
           duck = 1 - 0.8 * Math.min(1, speech[k] / 0.06),
           edge = Math.min(1, t / 1.5, (n / RATE - t) / 2.5);
         mix[k] += x * 0.035 * duck * Math.max(0, edge);
@@ -462,7 +519,8 @@ async function make(name, cuts, sound) {
     wav.writeUInt16LE(16, 34);
     wav.write('data', 36);
     wav.writeUInt32LE(mix.length * 2, 40);
-    for (let k = 0; k < mix.length; k++) wav.writeInt16LE(Math.round(Math.max(-1, Math.min(1, mix[k] * g)) * 32767), 44 + k * 2);
+    for (let k = 0; k < mix.length; k++)
+      wav.writeInt16LE(Math.round(Math.max(-1, Math.min(1, mix[k] * g)) * 32767), 44 + k * 2);
     audio = path.join(LAB, 'promo', `${name}.wav`);
     fs.writeFileSync(audio, wav);
   }

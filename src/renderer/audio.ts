@@ -22,6 +22,25 @@ export class Ring {
     return r;
   }
 }
+/** The run of speech still going on at the end of a ring, from 0.2 s before its last pause of 0.6 s, at most `maxSec`; nothing when the last 0.3 s are quiet. */
+export function speechTail(r: Ring, maxSec = 10): Float32Array | undefined {
+  const F = 480,
+    x = r.get(r.total - 24000 * maxSec, r.total),
+    n = Math.floor(x.length / F),
+    loud = (i: number) => {
+      let e = 0;
+      for (let k = i * F; k < (i + 1) * F; k++) e += x[k] * x[k];
+      return e / F > 1e-5; // about -50 dBFS
+    };
+  let recent = false;
+  for (let i = n - 1; i >= Math.max(0, n - 15); i--) recent ||= loud(i);
+  if (!recent) return undefined;
+  let quiet = 0;
+  for (let i = n - 1; i >= 0; i--)
+    if (loud(i)) quiet = 0;
+    else if (++quiet === 30) return x.subarray((i + 20) * F);
+  return x;
+}
 interface Voice {
   el?: HTMLAudioElement;
   src?: MediaStreamAudioSourceNode;

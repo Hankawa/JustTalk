@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SilenceGate, Stretcher, speedFor, MAX_SPEED } from '../../src/shared/playout.ts';
+import { Ring, speechTail } from '../../src/renderer/audio.ts';
 const sine = (n: number, f = 200, sr = 24000) =>
   Float32Array.from({ length: n }, (_, i) => 0.4 * Math.sin((2 * Math.PI * f * i) / sr));
 const cat = (...x: Float32Array[]) => {
@@ -57,4 +58,18 @@ test('speed rises with backlog and is bounded', () => {
   assert.ok(speedFor(0) < 1.05);
   assert.ok(speedFor(2) > speedFor(1));
   assert.equal(speedFor(60), MAX_SPEED);
+});
+test('a new listener hears the sentence still being said, from its start, and nothing that is over', () => {
+  const r = new Ring(),
+    hush = (s: number) => new Float32Array(24000 * s);
+  r.push(sine(48000));
+  r.push(hush(2));
+  assert.equal(speechTail(r), undefined);
+  r.push(sine(36000));
+  r.push(hush(0.3));
+  r.push(sine(24000));
+  assert.ok(Math.abs(speechTail(r)!.length / 24000 - 3.0) < 0.05); // 1.5 + 0.3 + 1 s, and 0.2 s before
+  const long = new Ring();
+  long.push(sine(24000 * 15));
+  assert.equal(speechTail(long)!.length, 24000 * 10);
 });

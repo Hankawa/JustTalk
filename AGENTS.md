@@ -10,13 +10,25 @@ JustChat (called JustTalk until 0.3) is a social voice app first. Inner names ke
 4. Measure before choosing. Keep failed experiments in `docs/research`.
 5. Say what is not verified. Tests on one computer are not tests between networks.
 
+## How work goes: real use first
+
+Real conversations between people who share no language, and who depend on JustChat to talk, show what no automated test shows: whether a translation is understood, whether talking feels natural, what is too slow. So the cycle is:
+
+**develop → verify what matters → release soon → real people use it → improve from their feedback.**
+
+1. **Verify by risk, not by habit.** Check that the core works (a call between two clients, recognition, translation, voice), that what was built actually runs, and whatever the change could plausibly break. Pick those tests yourself; name what you did not check.
+2. **The full regression (`scripts/verify.mjs`) is not a gate.** Run it when a change touches compatibility between versions, identity, or data that cannot be recovered. Otherwise release, and let the owner's friends find the rest.
+3. **Don't spend more than a problem is worth.** A rare edge case that is cheap to fix later does not hold up a release, and does not deserve hours of tokens or GPU. Problems that are severe or expensive to repair (lost data, broken identities, calls that fail for everybody, privacy) deserve deep verification.
+4. **Research when it pays.** Measure before choosing (principle 4) when the choice is real; keep the measurement as small as the question.
+5. **Feedback from real calls comes first.** When the owner reports what happened in a conversation, start from the transcript and logs they give, find the cause, fix it, and record it in `docs/research`.
+
 ## One product, two clients
 
 The desktop program and the browser version are one product. They share identity, friends, groups, calls and almost all code; only what the device forces apart may differ.
 
 1. **No change is finished while only one of them has it.** New functions, fixes, texts, pictures, documents, tests and the release cover both. Where a browser or a phone cannot do something, it shows the nearest useful thing, and the reason is written down in `docs/WEB.md`.
 2. **Write it once.** Interface, calls, groups and identity live in `src/renderer`, `src/net` and `src/shared`. What differs goes behind `jt` (`src/web/bridge.ts`, `src/main/preload.ts`) or the engine interface, not into a second component.
-3. **Test the newest of both with each other, every round**, and both with the last two minor versions: `node scripts/verify.mjs`. Neither is released without that.
+3. **Both work with each other and with the last two minor versions.** `node scripts/verify.mjs` tests that; run it when a change touches compatibility (see "How work goes"), not by default.
 4. **Both carry the same version** and are released together, in the order given in `docs/PROTOCOL.md`.
 5. **Old versions may lose new functions, never old ones.** When one really cannot go on, it says so and leads to the update; friends, groups, channels, voice, chats, settings and models survive. Rules: `docs/PROTOCOL.md`.
 
@@ -66,7 +78,7 @@ No `Co-Authored-By` lines for AI tools. Every commit message ends with this line
 
 1. Set the version in `package.json`. Patch for anything compatible; minor when peers on the previous version lose a function.
 2. Write `release-notes/<version>.md`, one `##` section per language, and update `CHANGELOG.md`.
-3. `npm run check`, `node scripts/dist.mjs --lab`, then `node scripts/verify.mjs`: the new program, browsers and real earlier versions with each other.
+3. `npm run check`, `node scripts/dist.mjs --lab`, and the tests that matter for this change ("How work goes"); `node scripts/verify.mjs` when compatibility is at stake.
 4. `npm run dist`, then install over the previous version.
 5. Commit, tag `v<version>`, push.
 6. Put the same version of the browser version online: `node scripts/deploy.mjs ld`. If it needs the new desktop program, only after step 7.

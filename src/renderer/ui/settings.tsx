@@ -5,6 +5,7 @@ import { app, type Settings } from '../app.ts';
 import { jt } from '../engine-client.ts';
 import { UI_LANGS, type UiLang } from '../i18n.ts';
 import { LANGS, type Lang } from '../../shared/langs.ts';
+import { REGIONS, regionName, speaksThere } from '../../shared/regions.ts';
 import { notesFor } from '../../shared/update.ts';
 import { filesFor, type Stage } from '../../shared/catalog.ts';
 import { CopyBtn, Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
@@ -31,6 +32,31 @@ export const UiLangSelect = () => {
     </select>
   );
 };
+/** Where my way of speaking comes from, for languages spoken differently in several countries. */
+function RegionPick() {
+  const s = useApp(),
+    t = useT(),
+    first = s.me.hears[0],
+    list = REGIONS[first];
+  if (!list) return null;
+  return (
+    <label className="field">
+      <span>{t('lang.from')}</span>
+      <select
+        value={speaksThere(first, s.me.from) ? s.me.from : ''}
+        onChange={e => app.setProfile({ from: e.target.value || undefined })}
+      >
+        <option value="">{t('lang.from.none')}</option>
+        {list.map(r => (
+          <option key={r} value={r}>
+            {regionName(r, s.set.ui)}
+          </option>
+        ))}
+      </select>
+      <small>{t('lang.from.d')}</small>
+    </label>
+  );
+}
 /** One language to hear everybody in, and those that need no translation. */
 export function LangPick() {
   const s = useApp(),
@@ -109,6 +135,7 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
         <h3>{t('lang.hear')}</h3>
         <p className="sub">{t('lang.hear.d')}</p>
         <LangPick />
+        <RegionPick />
         <hr />
         <Seg
           label={t('tone')}

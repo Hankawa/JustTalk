@@ -1,5 +1,7 @@
 // Application state and behaviour. The UI only reads `state` and calls methods here.
-import { ClipReceiver, ClipSender, Mixer } from './audio.ts';
+import { ClipReceiver, ClipSender, Mixer, speechTail } from './audio.ts';
+import { Knowledge, narrow } from './knowledge.ts';
+import { explained, wanted } from '../shared/lexicon.ts';
 import { EngineClient, jt, type CardInfo, type CloudState, type Source } from './engine-client.ts';
 import { FPS, Screens, type ScreenKind, type ScreenMode } from '../net/screens.ts';
 import { feedOf } from './feed.ts';
@@ -42,7 +44,7 @@ import { isLang, LANG, scriptLang, speechUnits, type Lang } from '../shared/lang
 import { latinLang } from '../shared/latin.ts';
 import { CATALOG, filesFor, type Stage } from '../shared/catalog.ts';
 import { fit, OLDEST } from '../shared/compat.ts';
-import { akas, background, caps, langs, num, ownWords, readPiece, str, writePiece } from '../net/wire.ts';
+import { akas, background, caps, langs, num, ownWords, readPiece, region, str, writePiece } from '../net/wire.ts';
 import { fromEngine, Lend, LENT } from './lend.ts';
 import {
   checkRec,
@@ -263,6 +265,7 @@ export interface State {
     hears: Lang[];
     aka: string[];
     /** what I often say: names, terms */ words: string[];
+    /** the country my way of speaking comes from (ISO 3166), so that its slang is read as such */ from?: string;
     bio: string;
     learning: Lang[];
     dnd: boolean;
@@ -330,11 +333,12 @@ function readProfile(p: any) {
       learning: c.learning,
       aka: akas(p.aka),
       words: ownWords(p.words),
+      from: region(p.from),
     }).filter(([, v]) => v !== undefined),
   );
 }
 /** What makes a profile, as it travels between my own devices. */
-const PROFILE_KEYS = ['name', 'hue', 'face', 'av', 'bio', 'learning', 'hears', 'aka', 'words'] as const;
+const PROFILE_KEYS = ['name', 'hue', 'face', 'av', 'bio', 'learning', 'hears', 'aka', 'words', 'from'] as const;
 const pick = (o: any, ks: readonly string[]) =>
   Object.fromEntries(ks.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 /** what may come out of a mailbox, long after it was written */
@@ -477,7 +481,8 @@ export class App {
   private caps: Caps = NO;
   private clips?: ClipReceiver;
   private senders = new Map<string, ClipSender>();
-  private marks = new Map<string, { a: number; b?: number }>();
+  /** where each sentence lies in the replay buffer; `o` turns the engine's time into the buffer's, `p` holds its pieces */
+  private marks = new Map<string, { a: number; b?: number; o?: number; p?: Record<number, [number, number]> }>();
   private lastLang = new Map<string, Lang>();
   private listening = new Set<string>();
   private callVoiceOk = new Set<string>();
@@ -585,6 +590,7 @@ export class App {
         hears: langs(db.hears).length ? langs(db.hears) : [set.ui],
         aka: akas(db.aka),
         words: ownWords(db.words),
+        ...(region(db.from) ? { from: db.from } : {}),
         av: pic(db.av),
         face: db.face,
         bio: str(db.bio, 160),
@@ -667,7 +673,9 @@ export class App {
     });
     this.ai.on('model', m => this.up({ models: this.state.models.map(x => (x.id === m.id ? m : x)) }));
     this.ai.on('fault', f => console.warn('engine:', f));
+    setTimeout(() => void this.prefetchKnown(), 20e3);
     this.ai.on('link', () => {
+      this.knownKey = ''; // a new engine knows nothing yet
       this.lend?.close();
       this.useCloud();
       void this.engineLinked();
@@ -745,6 +753,7 @@ export class App {
     for (const p of this.state.call?.people ?? []) this.refreshForeign(p.id);
     this.lostSoon();
     if (this.state.call && c.hear !== had) this.restartStreams();
+    else void this.syncListening(); // holding back, falling behind or a stage coming back changes whom I listen to (as lend.ts does)
   }
   /** Relays of our own keep mail for people who are offline: the page's own, justchat.party while public servers are on, and the user's own. */
   private mailboxes() {
@@ -779,7 +788,10 @@ export class App {
   }
   setProfile(
     p: Partial<
-      Pick<State['me'], 'name' | 'hue' | 'hears' | 'aka' | 'words' | 'av' | 'face' | 'bio' | 'learning' | 'dnd'>
+      Pick<
+        State['me'],
+        'name' | 'hue' | 'hears' | 'aka' | 'words' | 'from' | 'av' | 'face' | 'bio' | 'learning' | 'dnd'
+      >
     >,
   ) {
     this.up({ me: { ...this.state.me, ...p } });
@@ -1485,6 +1497,92 @@ export class App {
   private async pushLore(at?: { kind: 'group' | 'friend'; id: string }) {
     this.syncWorld();
     await this.ai.call('lore', this.loreInput(at)).catch(() => {});
+    void this.pushKnown();
+  }
+
+  // ---- public language knowledge (src/shared/lexicon.ts, server/lexicon) ---------------------------------------------------------
+  /** Titles and slang come from our server, chosen by what the conversation is about; nobody chooses or sees them. */
+  private knowledge = new Knowledge(jt.web && typeof location !== 'undefined' ? location.origin : WEB_HOME);
+  private knownKey = '';
+  private knownTimer?: any;
+  /** What a place says about itself: always counts, also for names that are everyday words. */
+  private focus(): string[] {
+    const c = this.state.call;
+    if (!c) return [];
+    const g = c.group ? this.group(c.group) : undefined;
+    return [c.name, g?.name ?? '', this.aboutOf(this.scope(), chatOf(c.ch ?? ''))].filter(Boolean);
+  }
+  // ---- what calls are like, for the operator (server/usage.ts): counts only, no identity, no names, no words ------------------------
+  private callStat?: { min: number; helped: number; served: number; most: number; langs: Set<string> };
+  private statTimer?: any;
+  private tickCall() {
+    const c = this.state.call,
+      s = this.callStat;
+    if (!c || !s || c.people.length === 0) return;
+    s.min++;
+    if (c.via?.length) s.helped++;
+    s.served += c.serving ?? 0;
+    s.most = Math.max(s.most, c.people.length + 1);
+    for (const l of [this.state.me.hears[0], ...c.people.map(p => p.hears[0])]) if (l) s.langs.add(l);
+  }
+  private reportCall() {
+    clearInterval(this.statTimer);
+    const s = this.callStat;
+    this.callStat = undefined;
+    if (!s || s.min < 1 || !this.mayAskHome) return;
+    const body = JSON.stringify({
+      min: s.min,
+      helped: s.helped,
+      served: s.served,
+      people: s.most,
+      langs: [...s.langs].slice(0, 8),
+      web: jt.web,
+    });
+    void fetch((jt.web && typeof location !== 'undefined' ? location.origin + '/' : WEB_HOME) + 'api/stat', {
+      method: 'POST',
+      body,
+      keepalive: true,
+      headers: { 'content-type': 'application/json' },
+    }).catch(() => {});
+  }
+  /** Somebody who uses no public servers of ours asks nothing of ours either (AGENTS.md, principle 1). */
+  private get mayAskHome() {
+    return jt.web || (!this.state.set.turn.url && this.state.set.publicRelays);
+  }
+  private async pushKnown() {
+    const c = this.state.call,
+      t = this.talk;
+    if (!c || !t || !this.mayAskHome) return;
+    clearTimeout(this.knownTimer);
+    // the topic may move: look again in a minute
+    this.knownTimer = setTimeout(() => void this.pushKnown(), 60e3);
+    const members = [...t.members.values()],
+      focus = this.focus(),
+      ids = wanted({
+        texts: [...focus, ...c.lines.slice(-40).map(l => l.text)],
+        speakers: members.flatMap(m => (m.hears[0] ? [{ lang: m.hears[0], from: m.from }] : [])),
+      }),
+      langs = [...new Set(members.flatMap(m => m.hears))];
+    const shards = narrow(await this.knowledge.get(ids), langs),
+      key = `${shards.map(s => s.id + s.made).join()}|${langs.join()}|${focus.join('|')}`;
+    if (key === this.knownKey || this.state.call?.secret !== c.secret) return;
+    this.knownKey = key;
+    await this.ai.call('lexicon', { shards, focus }).catch(() => {});
+  }
+  /** Before any call: what the groups I am in are about is downloaded now, so a call never waits for it. */
+  private async prefetchKnown() {
+    if (!this.mayAskHome || !this.state.onboarded) return;
+    const me = this.state.me,
+      ids = new Set<string>();
+    for (const g of this.state.groups) {
+      const p = this.place(g);
+      for (const id of wanted({
+        texts: [g.name, p.about, ...p.channels.flatMap(ch => [ch.name, ch.about])],
+        speakers: [{ lang: me.hears[0], from: me.from }],
+      }))
+        ids.add(id);
+    }
+    await this.knowledge.get([...ids]);
   }
 
   // ---- one identity, several computers ---------------------------------------------------------------------------------------
@@ -2161,6 +2259,7 @@ export class App {
     const t = text.trim();
     if (!t) return;
     const m = signMessage(secret, this.sk, t, Date.now(), ch || undefined);
+    this.learnWord(t, { kind: 'group', id: secret });
     this.addGroup(secret, [m]);
     this.signal.broadcast(secret, { t: 'gm', m: wire(m) });
     return m;
@@ -2870,6 +2969,9 @@ export class App {
     this.marks.clear();
     this.listening.clear();
     this.callVoiceOk.clear();
+    this.callStat = { min: 0, helped: 0, served: 0, most: 0, langs: new Set() };
+    clearInterval(this.statTimer);
+    this.statTimer = setInterval(() => this.tickCall(), 60e3);
     this.talk = new Interpreter(me, this.ai, {
       lines: l => this.putLine(l),
       play: (w, c, p) => this.mixer.play(w, c, p),
@@ -2997,6 +3099,7 @@ export class App {
   hangup() {
     const c = this.state.call;
     if (!c) return;
+    this.reportCall();
     setTimeout(() => this.claim(), 50);
     this.sayWhere(false);
     this.stopShow();
@@ -3013,6 +3116,7 @@ export class App {
     this.mesh = undefined;
     this.talk?.stop();
     this.talk = undefined;
+    clearTimeout(this.knownTimer);
     this.clips = undefined;
     for (const p of c.people) this.mixer.remove(p.id);
     this.mixer.closeMic();
@@ -3123,11 +3227,13 @@ export class App {
     if (!c || c.huh[l.key]) return;
     this.patchCall({ huh: { ...c.huh, [l.key]: [this.state.me.name] } });
     this.mesh?.send(l.who, { t: 'huh', u: l.uid, q: l.seq });
+    this.talk?.again(l.key); // with the words around it, often the half of a sentence it was cut from
   }
   sendChat(text: string) {
     const t = text.trim().slice(0, 4000),
       c = this.state.call;
     if (!t || !c) return;
+    this.learnWord(t, this.scope());
     // in a group's room, or with a friend, what is typed belongs to that conversation and stays there
     if (this.group(c.group)) {
       const m = this.sendGroup(c.group!, t, chatOf(c.ch ?? ''))!;
@@ -3139,6 +3245,17 @@ export class App {
     this.mesh?.sendAll({ t: 'chat', id, text: t });
     if (c.with && c.people.some(p => p.id === c.with))
       this.putDm(c.with, { id, mine: true, text: t, at: Date.now(), state: 'sent' });
+  }
+  /** Somebody explains a word in passing ("chela = beer", "pinche means damn", "摆烂的意思是…"): from then on recognition and translation of this
+   *  place know it, for everybody in it (the group's words, docs/research/16-lexicon.md). Only my own messages, and only in the forms people use to explain. */
+  private learnWord(text: string, s: { kind: 'group' | 'friend' | 'room'; id: string } | undefined) {
+    const w = explained(text);
+    if (!s || !w) return;
+    const b = this.loreFor(s),
+      had = b.words.find(x => x.w.toLowerCase() === w.w.toLowerCase());
+    if (had && had.aka.join() === w.aka.join()) return;
+    this.setLore(s, { words: [...b.words.filter(x => x !== had), w].slice(-80) });
+    this.toast('toast.learned');
   }
   private putChat(m: { id: string; who: string; text: string; at: number; mine: boolean }) {
     const c = this.state.call;
@@ -3166,6 +3283,7 @@ export class App {
       ...this.meCard(),
       aka: m.aka,
       ...(m.words.length && !this.caps.hear ? { words: m.words } : {}),
+      ...(m.from ? { from: m.from } : {}),
       caps: this.caps,
       share: s.voiceShare,
       callVoice: s.callVoice,
@@ -3183,6 +3301,7 @@ export class App {
       voiceShare: this.state.set.voiceShare,
       voice: this.voice,
       connected: true,
+      from: m.from,
     });
   }
   private peerIn(id: string) {
@@ -3222,6 +3341,8 @@ export class App {
     /* drops their voice from memory too */ if (this.listening.delete(id)) this.ai.closeStream(id);
     this.mixer.remove(id);
     this.own.delete(id);
+    this.deaf.kicks = 0;
+    void this.syncListening(); // whoever listened for somebody may just have left, or the rule changed with them (0.3.x leaving turns on `spread`)
     this.lostSoon();
     this.lastLang.delete(id);
     for (const k of this.marks.keys()) if (k.startsWith(id + ':')) this.marks.delete(k);
@@ -3282,6 +3403,7 @@ export class App {
           voice: prev?.voice,
           cloud: prev?.cloud,
           connected: true,
+          from: region(m.from),
         });
         this.patchPerson(id, {
           name,
@@ -3327,7 +3449,8 @@ export class App {
         this.patchPerson(id, { muted: !!m.on, talking: false });
         break;
       case 'talk':
-        this.mark(id, u, !!m.on);
+        // for somebody heard here, the lines carry this engine's numbers; theirs would land on other sentences
+        if (!this.listening.has(id)) this.mark(id, u, !!m.on);
         this.patchPerson(id, { talking: !!m.on });
         break;
       case 'part':
@@ -3429,16 +3552,40 @@ export class App {
   /** people who want to know what was understood of their words */
   private own = new Set<string>();
   private scribe = { id: '', at: 0 };
+  /** I spoke and nobody said what they understood: my card makes every version since 0.3.0 check again whom it listens to. */
+  private deaf = { from: 0, at: 0, kicks: 0, timer: undefined as any };
+  private unheard(active: boolean) {
+    const d = this.deaf;
+    if (active) return void (d.from ||= Date.now());
+    const long = d.from && Date.now() - d.from > 1200;
+    d.from = 0;
+    if (!long || this.caps.hear || d.timer || d.kicks >= 3) return;
+    d.timer = setTimeout(() => {
+      d.timer = undefined;
+      const c = this.state.call;
+      if (!c || this.caps.hear || !c.people.some(p => p.caps.hear) || Date.now() - d.at < 30e3) return;
+      d.at = Date.now();
+      d.kicks++;
+      this.mesh?.sendAll(this.card());
+    }, 8000);
+  }
   /** My words, as somebody else's computer understood them. If several listen, one is enough. */
   private wasHeard(id: string, m: any) {
     const p = readPiece(m),
       now = Date.now(),
       t = this.talk;
     if (!p || !t || this.caps.hear) return;
-    if (this.scribe.id !== id && now - this.scribe.at < 20e3 && t.members.has(this.scribe.id)) return;
+    clearTimeout(this.deaf.timer);
+    this.deaf.timer = undefined;
+    this.deaf.kicks = 0;
+    if (this.scribe.id !== id && now - this.scribe.at < 8e3 && t.members.has(this.scribe.id)) return;
     this.scribe = { id, at: now };
-    const last = [...this.marks].filter(([k]) => k.startsWith('self:')).at(-1);
-    if (last) this.marks.set(`self:${p.uid}`, { ...last[1] });
+    // the same mark, not a copy: its end comes later. A sentence begun after this piece was over is not it.
+    const k = `self:${p.uid}`,
+      begun = this.mixer.micRing.total - 24000 * p.sec;
+    let best: { a: number; b?: number } | undefined;
+    for (const [x, v] of this.marks) if (x.startsWith('self:') && v.a <= begun && (!best || v.a > best.a)) best = v;
+    if (best && !this.marks.has(k)) this.marks.set(k, best);
     const { spk, ...w } = p;
     t.piece(this.state.me.pk, w);
     // anybody in a call could send this; a voice is only learned from what a friend's computer says
@@ -3454,13 +3601,33 @@ export class App {
     else if (m) m.b = r.total;
     if (this.marks.size > 200) this.marks.delete(this.marks.keys().next().value!);
   }
-  /** "Hear the original": the last ~100 s of sound stay in memory only. */
-  replay(who: string, uid: number) {
-    const mine = who === this.state.me.pk,
-      m = this.marks.get(`${mine ? 'self' : who}:${uid}`),
-      r = mine ? this.mixer.micRing : this.mixer.ring(who);
-    if (!m || !r || !this.state.set.replay) return false;
-    const x = r.get(m.a, m.b ?? r.total);
+  /** The engine counts the same samples as the replay buffer, from a later start. The first piece of a sentence begins where its mark does (0.6 s
+   *  before the voice), which gives the difference; then each piece can be heard on its own. */
+  private markPiece(id: string, p: { uid: number; seq: number; startMs: number; endMs: number }) {
+    const m = this.marks.get(`${id}:${p.uid}`),
+      at = (ms: number) => (ms / 1000) * 24000;
+    if (!m) return;
+    if (p.seq === 0) m.o = m.a - at(p.startMs);
+    if (m.o !== undefined) (m.p ??= {})[p.seq] = [m.o + at(p.startMs), m.o + at(p.endMs)];
+  }
+  /** "Hear the original": the last ~100 s of sound stay in memory only. A line is one piece of a sentence or several joined ones; where the pieces
+   *  are not known (heard on another computer), the whole sentence. */
+  replay(l: Pick<Line, 'who' | 'uid' | 'seq' | 'parts'>) {
+    const mine = l.who === this.state.me.pk,
+      r = mine ? this.mixer.micRing : this.mixer.ring(l.who),
+      pad = 24000 * 0.15;
+    if (!r || !this.state.set.replay) return false;
+    let a = Infinity,
+      b = -Infinity;
+    for (const x of l.parts ?? [l]) {
+      const m = this.marks.get(`${mine ? 'self' : l.who}:${x.uid}`),
+        q = m?.p?.[x.seq];
+      if (!m) continue;
+      a = Math.min(a, q ? q[0] - pad : m.a);
+      b = Math.max(b, q ? q[1] + pad : (m.b ?? r.total));
+    }
+    if (a === Infinity) return false;
+    const x = r.get(a, b);
     if (x.length < 2400) return false;
     this.mixer.hush('~replay');
     this.mixer.playRaw('~replay', x);
@@ -3695,8 +3862,14 @@ export class App {
         on = this.listening.has(s.id);
       if (mine && !on) {
         this.listening.add(s.id);
-        this.mixer.listen(s.id, x => this.ai.push(s.id, x));
-        await this.ai.openStream(s.id, s.voiceShare !== 'none', s.hears).catch(() => {});
+        const ok = await this.ai.openStream(s.id, s.voiceShare !== 'none', s.hears).catch(() => false);
+        if (!this.listening.has(s.id)) continue; // given up again while the stream was opening
+        // whoever listened before may have gone mid-sentence: what is still being said is heard from its start. The old helper's
+        // version of it translates for nobody any more (its duties are empty), so it is not translated twice.
+        const r = this.mixer.ring(s.id),
+          tail = ok && r ? speechTail(r) : undefined;
+        if (tail) this.ai.push(s.id, tail);
+        this.mixer.listen(s.id, x => this.ai.push(s.id, x)); // same tick: nothing between the tail and live sound
       } else if (!mine && on) {
         this.listening.delete(s.id);
         this.mixer.listen(s.id);
@@ -3710,8 +3883,10 @@ export class App {
     e.on('speech', d => {
       if (d.stream.startsWith(LENT)) return;
       this.mark(d.stream, d.uid, d.active);
-      if (d.stream === 'self') this.mesh?.sendAll({ t: 'talk', u: d.uid, on: d.active });
-      else this.patchPerson(d.stream, { talking: d.active });
+      if (d.stream === 'self') {
+        this.mesh?.sendAll({ t: 'talk', u: d.uid, on: d.active });
+        this.unheard(d.active);
+      } else this.patchPerson(d.stream, { talking: d.active });
     });
     e.on('partial', d => {
       if (d.stream.startsWith(LENT)) return this.lend?.partial(d);
@@ -3731,6 +3906,7 @@ export class App {
     });
     e.on('piece', p => {
       if (p.stream.startsWith(LENT)) return this.lend?.piece(p);
+      this.markPiece(p.stream, p);
       const w: WirePiece = fromEngine(p);
       if (p.stream === 'self') {
         // "people are talking in there", for those who look at the room from outside

@@ -22,6 +22,16 @@
 
 React, nostr-tools, @noble/* and the Silero VAD model, under the licences above. The server uses `ws` (MIT) and nostr-tools. The temporary public address uses Cloudflare's `cloudflared` (Apache-2.0), downloaded onto the server and not distributed.
 
+## Public language knowledge, collected by our server
+
+The server (`server/lexicon`) collects names and word explanations once a day and hands them to the programs as files under `https://justchat.party/k/`. Nothing about users goes into them.
+
+| Source | What | Licence |
+|---|---|---|
+| [Wikidata](https://www.wikidata.org) | names of games, films, series and anime in several languages | CC0 1.0 |
+| [Wiktionary](https://en.wiktionary.org) | senses of words marked as regional, slang or internet slang, with their English glosses | CC BY-SA 4.0; the files carry the source category and are shared under the same licence |
+| Steam store | the names under which games are sold in each language (only the names) | facts, used for lookup |
+
 ## Models, downloaded after installation
 
 They come from the sites below, or, with consent on both sides, from a friend's computer. Passing them on is redistribution; all of them allow it under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The files are unmodified copies of the published GGUF conversions.

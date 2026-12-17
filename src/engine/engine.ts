@@ -9,11 +9,13 @@ import { FAST, SLOW, Segmenter } from './segmenter.ts';
 import { Translator, type Tone, type Turn } from './mt.ts';
 import { Speaker, blend, validProfile, type VoiceProfile, WorldSpeaker } from './tts.ts';
 import { ModelStore } from './models.ts';
-import { Lore, askName } from './lore.ts';
+import { Lore, askName, whereFrom } from './lore.ts';
+import { GLOSS } from '../shared/lexicon.ts';
 import { detector, SileroNet } from '../shared/vad.ts';
 import { RATE, down24to16, prosody, rmsDb } from './audio.ts';
-import { LANG, LANGS, speechUnits, type Lang } from '../shared/langs.ts';
+import { isLang, LANG, LANGS, speechUnits, type Lang } from '../shared/langs.ts';
 import type { Stage } from '../shared/catalog.ts';
+import type { Shard } from '../shared/lexicon.ts';
 import type { Caps, EngineStatus, LoreInput, Piece, ProbeResult, SpeakRequest } from '../shared/types.ts';
 /** sentences the voice server makes together on a graphics card (bench/ttsbatch.mjs: 12 s of voice per second alone, 21 with three) */
 const TTS_BATCH = 3;
@@ -436,6 +438,10 @@ export class Engine extends EventEmitter {
   setLore(x: LoreInput) {
     return this.lore.set(x);
   }
+  /** Public knowledge for the conversation in front of us (src/shared/lexicon.ts). */
+  setKnown(shards: Shard[], focus: string[]) {
+    this.lore.setKnown(Array.isArray(shards) ? shards : [], Array.isArray(focus) ? focus.map(String) : []);
+  }
   /** `expressive`: also extract a per-utterance voice embedding so pitch and mood can follow the speaker. */
   openStream(id: string, o: { expressive: boolean; langs?: Lang[] }) {
     const who = new Tongues(o.langs ?? []);
@@ -522,20 +528,30 @@ export class Engine extends EventEmitter {
   }
 
   // ---- translating & speaking ------------------------------------------------------------------------------------------
-  async translate(text: string, to: Lang, o: { context?: Turn[]; tone?: Tone; about?: string } = {}) {
+  async translate(
+    text: string,
+    to: Lang,
+    o: { context?: Turn[]; tone?: Tone; about?: string; from?: { region: string; lang: Lang }; src?: Lang } = {},
+  ) {
     if (!this.mt || this.mind?.state !== 'ready') throw new Error('translator-unavailable');
-    const context = this.gpu ? o.context : o.context?.slice(-2);
-    return this.lore.empty && !o.about
-      ? this.mt.translate(text, to, { ...o, context })
-      : this.lore.show(
-          await this.mt.translate(text, to, {
-            ...o,
-            context,
-            hints: this.lore.hints(text, to, o.about),
-            rev: o.about === undefined ? this.lore.version : `${this.lore.version}|${o.about}`,
-          }),
-          to,
-        );
+    const context = this.gpu ? o.context : o.context?.slice(-2),
+      where =
+        o.from && isLang(o.from.lang) && o.from.lang !== to ? whereFrom(String(o.from.region), o.from.lang) : undefined;
+    if (this.lore.empty && !o.about && !where) return this.mt.translate(text, to, { ...o, context });
+    const said = isLang(o.src) ? o.src : o.from?.lang,
+      hints = this.lore.empty && !o.about ? { terms: [], notes: [] } : this.lore.hints(text, to, o.about, said);
+    if (where) hints.notes.unshift(where);
+    const rev = `${this.lore.version}|${o.about ?? ''}|${where ? o.from!.region : ''}`;
+    let out = await this.mt.translate(text, to, { ...o, context, hints, rev });
+    // an English explanation copied into a Chinese answer ("那drunkenness挺酷的"): once more without explanations from the public knowledge
+    if (leaked(out, text, hints.notes, to))
+      out = await this.mt.translate(text, to, {
+        ...o,
+        context,
+        hints: { terms: hints.terms, notes: hints.notes.filter(n => !n.includes(GLOSS)) },
+        rev: rev + '|plain',
+      });
+    return this.lore.show(out, to);
   }
   /** Streams 24 kHz PCM. Calm or short speech uses the enrolled voice (most recognisable); the further someone departs from their normal voice, the more the current utterance takes over (most expressive). */
   async speak(
@@ -671,3 +687,12 @@ export class Engine extends EventEmitter {
   }
 }
 export { LANGS, speechUnits };
+/** Words of an English explanation that turn up in an answer in another script, though the sentence never had them. */
+export function leaked(out: string, src: string, notes: string[], to: Lang): boolean {
+  if (!LANG[to].cjk && to !== 'ru' && to !== 'th') return false;
+  const said = src.toLowerCase(),
+    words = notes
+      .filter(n => n.includes(GLOSS))
+      .flatMap(n => n.slice(n.indexOf(GLOSS) + GLOSS.length).match(/[A-Za-z]{4,}/g) ?? []);
+  return words.some(w => out.toLowerCase().includes(w.toLowerCase()) && !said.includes(w.toLowerCase()));
+}

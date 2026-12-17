@@ -19,7 +19,9 @@ const within = (h: number, [a, b]: [number, number], slack = 1) => h >= a / slac
 const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo', 'friends.json'), 'utf8'));
 const out: Record<string, any> = {},
   // a voice once chosen stays: only the lines are made again
-  had = fs.existsSync(path.join(OUT, 'cast.json')) ? JSON.parse(fs.readFileSync(path.join(OUT, 'cast.json'), 'utf8')) : {};
+  had = fs.existsSync(path.join(OUT, 'cast.json'))
+    ? JSON.parse(fs.readFileSync(path.join(OUT, 'cast.json'), 'utf8'))
+    : {};
 for (const p of PEOPLE) {
   let voice = demo.find((d: any) => d.id === p.from)?.voice ?? had[p.id]?.voice;
   for (let seed = 1; seed <= 150 && !voice; seed++) {
@@ -32,7 +34,8 @@ for (const p of PEOPLE) {
       continue;
     }
     const abroad: number[] = [];
-    for (const l of ['ja', 'ko', 'en'] as Lang[]) abroad.push(hz(await e.tts.speakAll({ text: LANG[l].sample, lang: l, spk: v.spk })));
+    for (const l of ['ja', 'ko', 'en'] as Lang[])
+      abroad.push(hz(await e.tts.speakAll({ text: LANG[l].sample, lang: l, spk: v.spk })));
     if (abroad.every(h => within(h, p.pitch, 1.12))) {
       voice = v;
       console.log(p.name, 'seed', seed, hz(x) + ' Hz, abroad', abroad.join('/'));

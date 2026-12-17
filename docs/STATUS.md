@@ -1,6 +1,6 @@
 # 当前状态
 
-版本 0.4.2，2026-12-17。产品名改为 JustChat；内部名称（程序标识、数据目录、`justtalk://`、仓库）保持不变，以免丢失数据和旧链接。面向维护者，普通用户请看 [README](../README.zh.md)。
+版本 0.4.3，2026-12-17。产品名改为 JustChat；内部名称（程序标识、数据目录、`justtalk://`、仓库）保持不变，以免丢失数据和旧链接。面向维护者，普通用户请看 [README](../README.zh.md)。
 
 ## 已实现，并在单机上用自动化测试验证
 
@@ -24,10 +24,13 @@
 | 对方离线时的私信（信箱）、同一身份多台设备、恢复码 | `offline.mjs` 6/6，`identity.mjs` 31/31 |
 | 新人打开频道邀请链接，在网页里填名字后直接进入语音频道 | `invite.mjs` 6/6 |
 | 管理后台的使用情况和服务器状态 | 单元测试；线上 `/admin` 已开启 |
+| 公共语言知识：服务器每天收集作品名和俚语，通话按话题、语言和地区自动选用 | 单元测试；`test/engine/lexicon.ts`，见 [研究 16](research/16-lexicon.md) |
+| 句中停顿、“没听懂”合并重译、说话地区、同一人的声音不变、换帮手后接着识别、按行重播 | 单元测试；`test/engine/pauses.ts`、`flow.ts`，见 [研究 15](research/15-real-talk.md)；`lore.mjs` 22/22、`invite.mjs` 6/6 |
 | 网页推送 | 2026-12-17 在 justchat.party 上实测：Edge 页面关闭后 1 秒内显示“谁：内容”（Microsoft 推送服务）。Chrome、Firefox、Safari 和手机没有实测 |
 | 下载器、协作分工（含多台帮手分摊、让出、兼容旧版）、群消息、身份卡格式、声音学习、文案完整性、信箱、推送加密、恢复码等 | 单元测试 137/137 |
 
-数据见本轮实验：[发布审查](research/12-release.md)、[网络](research/13-network.md)、[共享算力](research/14-shared-compute.md)；
+数据见本轮实验：[真实的中西通话](research/15-real-talk.md)、[模型之外的语言知识](research/16-lexicon.md)；
+再上一轮：[发布审查](research/12-release.md)、[网络](research/13-network.md)、[共享算力](research/14-shared-compute.md)；
 上一轮：[共享画面](research/10-screens.md)、[语境信息](research/11-context.md)；
 第四轮：[延迟](research/4-latency.md)、[声音](research/5-voice.md)、[本地判断](research/6-decisions.md)、[身份卡](research/7-identity.md)；
 以及[第三轮](research/3-sharing.md)、[第二轮](research/2-real-talk.md)、[第一轮](research/1-models.md)。

@@ -6,6 +6,8 @@
 import { LANG, speechUnits, type Lang } from '../shared/langs.ts';
 import { readable, sameSound, scriptOf, soundIn, spoken, voiceIn } from '../shared/names.ts';
 import type { LoreInput } from '../shared/types.ts';
+import { regionName, speaksThere } from '../shared/regions.ts';
+import { advice, Lexicon, type Shard, type Title } from '../shared/lexicon.ts';
 
 interface Name {
   name: string;
@@ -104,6 +106,11 @@ export class Lore {
   private people: Name[] = [];
   private words: { w: string; aka: string[] }[] = [];
   private about = '';
+  private langs: Lang[] = [];
+  /** public knowledge chosen for this conversation (src/shared/lexicon.ts) */
+  private known?: { shards: Shard[]; focus: string[]; lex?: Lexicon; named: Title[] };
+  /** titles said lately: the recogniser hears them better from now on */
+  private lately = new Map<Title, number>();
   private cache = new Map<string, Promise<string | undefined>>();
   private ask: (name: string, owner: Lang, to: Lang) => Promise<string | undefined>;
   constructor(ask: (name: string, owner: Lang, to: Lang) => Promise<string | undefined>) {
@@ -113,6 +120,10 @@ export class Lore {
   async set(x: LoreInput): Promise<void> {
     const v = ++this.version,
       langs = [...new Set([...x.langs, ...x.people.map(p => p.lang)])];
+    if (langs.join() !== this.langs.join()) {
+      this.langs = langs;
+      this.index();
+    }
     this.about = clean(x.about, 500);
     this.words = x.words
       .slice(0, 80)
@@ -181,6 +192,29 @@ export class Lore {
       }
     await Promise.all(jobs);
   }
+  /** Public knowledge for this conversation: titles and slang. `focus`: what the place says about itself; titles named there are always heard. */
+  setKnown(shards: Shard[], focus: string[]) {
+    this.known = { shards, focus, named: [] };
+    this.index();
+    this.version++;
+  }
+  private index() {
+    const k = this.known;
+    if (!k) return;
+    k.lex = k.shards.length && this.langs.length ? new Lexicon(k.shards, this.langs, k.focus) : undefined;
+    k.named = k.lex ? k.focus.flatMap(f => k.lex!.find(f, 8)).flatMap(h => (h.title ? [h.title] : [])) : [];
+  }
+  /** Known titles whose names the recogniser should expect, in the speaker's languages: named where people describe their place, or said lately. */
+  private expected(langs: Lang[]): string[] {
+    const k = this.known,
+      now = Date.now();
+    if (!k?.lex) return [];
+    for (const [t, at] of this.lately) if (now - at > 15 * 60e3) this.lately.delete(t);
+    const out = new Set<string>();
+    for (const t of [...k.named, ...[...this.lately.keys()].reverse()])
+      for (const l of langs) for (const n of (t.n[l] ?? []).slice(0, 1)) if (out.size < 8) out.add(n);
+    return [...out];
+  }
   /** Hints for the recogniser: names first (models weigh the beginning most), in the spellings the listeners' own languages would produce. */
   hearing(langs: Lang[]): HearHints {
     /* langs[0]: the language mostly spoken */
@@ -194,6 +228,7 @@ export class Lore {
       out.add(w.w);
       for (const a of w.aka) if (a.length <= 12) out.add(a);
     }
+    for (const n of this.expected(langs)) out.add(n);
     const names: string[] = [];
     let size = 0;
     for (const n of out) if ((size += n.length + 1) < 400) names.push(n);
@@ -236,7 +271,7 @@ export class Lore {
     return (to === 'ja' && scriptOf(p.name) === 'han' && p.owner !== 'ja' ? p.voices.ja : p.forms[to]) ?? p.name;
   }
   /** Only what the sentence touches is mentioned: less to read, less to go wrong. `about`: for a message from another place than the one in front of me. */
-  hints(text: string, to: Lang, about?: string): Hints {
+  hints(text: string, to: Lang, about?: string, said?: Lang): Hints {
     const terms: [string, string][] = [],
       notes: string[] = [];
     const back = about === undefined ? this.about : clean(about, 500);
@@ -251,7 +286,16 @@ export class Lore {
         );
       else terms.push([p.name, f]);
     }
-    for (const w of this.words) if (w.aka.length && has(text, w.w)) notes.push(`“${w.w}”指${w.aka.join('、')}。`);
+    for (const w of this.words) {
+      if (!w.aka.length || !has(text, w.w)) continue;
+      // "星布谷地 = Starsand Valley": a name given in the listener's own script is how it is called there
+      const own = w.aka.find(a => langOf(a) === to && langOf(w.w) !== to);
+      if (own) terms.push([w.w, own]);
+      else notes.push(`“${w.w}”指${w.aka.join('、')}。`);
+    }
+    const k = this.knownHints(text, to, said);
+    for (const t of k.terms) if (!terms.some(x => x[0] === t[0])) terms.push(t);
+    notes.push(...k.notes);
     return { terms, notes };
   }
   /** A name in a translation is shown the way the person writes it, as everywhere else in the app... */
@@ -271,8 +315,30 @@ export class Lore {
     return text;
   }
   get empty() {
-    return !this.people.length && !this.words.length && !this.about;
+    return !this.people.length && !this.words.length && !this.about && !this.known?.lex?.size;
   }
+  /** Public knowledge a sentence touches: names of titles to use, and what a word means where the speaker lives. `from`: the language it was said in. */
+  knownHints(text: string, to: Lang, from?: Lang): Hints {
+    const lex = this.known?.lex,
+      out: Hints = { terms: [], notes: [] };
+    if (!lex) return out;
+    for (const h of lex.find(text)) {
+      if (h.slang && h.slang.lang !== from) continue; // "between" is slang in Chinese chat, not in English
+      const a = advice(h, to, r => regionName(r, 'zh-Hans'));
+      if (a.term) out.terms.push(a.term);
+      if (a.note) out.notes.push(a.note);
+      if (h.title) this.lately.set(h.title, Date.now());
+    }
+    return out;
+  }
+}
+/** Where somebody's way of speaking comes from, for the translator. With it, 5 of 11 Mexican expressions of a real call were right before and 8 after
+ *  ("vamos a tomar" is drinking, "ese pedo" is a thing, "con madre" is great); expressions the model never learnt stay wrong (docs/research/15-real-talk.md). */
+export function whereFrom(region: string, lang: Lang): string | undefined {
+  if (!speaksThere(lang, region)) return undefined;
+  const r = regionName(region, 'zh-Hans');
+  if (r === region) return undefined;
+  return `说话的人来自${r}，说的是${r}${LANG[lang].zh}口语，可能带有当地俚语。`;
 }
 /** Asks the translator how a name is usually written, inside a sentence where it can only be a name. */
 export async function askName(

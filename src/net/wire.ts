@@ -7,6 +7,9 @@ export const str = (x: unknown, n: number) =>
   typeof x === 'string' ? x.replace(/[\u0000-\u001f‪-‮⁦-⁩]/g, ' ').slice(0, n) : '';
 export const num = (x: unknown, lo: number, hi: number, d: number) =>
   typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d;
+/** A country, as ISO 3166 writes it: where somebody's way of speaking comes from. */
+export const region = (x: unknown): string | undefined =>
+  typeof x === 'string' && /^[A-Z]{2}$/.test(x) ? x : undefined;
 export const langs = (x: unknown): Lang[] => (Array.isArray(x) ? [...new Set(x.filter(isLang))] : []);
 export const akas = (x: unknown): string[] =>
   Array.isArray(x)

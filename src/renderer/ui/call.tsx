@@ -222,7 +222,7 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
           s={15}
           label={t('replay')}
           onClick={() => {
-            if (!app.replay(l.who, l.uid)) app.toast('replay.gone');
+            if (!app.replay(l)) app.toast('replay.gone');
           }}
         />
       )}
@@ -291,6 +291,7 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
               </button>
             </small>
           )}
+          {ask && huh && edit === undefined && <small className="sub">{t('huh.hint')}</small>}
           {mine && learn && (
             <button className="btn text" onClick={() => app.learn(l.key)}>
               <I n="plus" s={15} />

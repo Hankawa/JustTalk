@@ -39,6 +39,28 @@ test('a pause after "because" is thinking, not finishing', () => {
   for (const t of ['我觉得吧，因为', '然后', 'I was going to but', '行ったんだけど', '그래서'])
     assert.ok(hanging(t), t);
   for (const t of ['我们走吧。', 'See you tomorrow.', '行こう。']) assert.ok(!hanging(t), t);
+  // halves of real sentences from a call in Mexican Spanish, and the same in other European languages
+  for (const t of [
+    'tengo ganas de practicar también el',
+    'encuentra en el de',
+    'Pero, o sea, el que está hablando es una,',
+    'je voulais te parler de',
+    'Ich habe mit dem',
+    'volevo dirti che',
+    'eu queria falar com uma',
+  ])
+    assert.ok(hanging(t), t);
+  for (const t of [
+    'ah perfecto',
+    'nada más',
+    'no lo sé',
+    'Danke sehr',
+    'mi piace molto',
+    '¿y tú?',
+    'son dos',
+    'Ich bin da',
+  ])
+    assert.ok(!hanging(t), t);
 });
 test('scripts nobody here uses are noise', async () => {
   const { strange } = await import('../../src/engine/asr.ts');
@@ -127,6 +149,28 @@ test('pauses produce ordered pieces, speculation is reused, utterances close', a
   assert.deepEqual(ev, ['1+', '~今天天气真好。', '1-', '2+', '~是的。', '2-']);
   const d = pieces[0].audio.length / 24000;
   assert.ok(d > 3 && d < 4, 'audio ' + d);
+});
+test('a short pause splits a sentence into pieces that lie one after another, the first where the replay mark is', async () => {
+  let t = 0;
+  const pieces: SegPiece[] = [],
+    ev: string[] = [];
+  const seg = new Segmenter(
+    () => ((t += 0.032), (t > 1 && t < 2.6) || (t > 3.3 && t < 4.6)),
+    async () => H(t > 3 ? '明天见。' : '今天天气真好。'),
+    { piece: p => pieces.push(p), speech: (u, a) => ev.push(u + (a ? '+' : '-')) },
+  );
+  await drive(seg, 7);
+  // one sentence, two lines: replaying a line must not play the whole sentence
+  assert.deepEqual(
+    pieces.map(p => [p.uid, p.seq, p.text]),
+    [
+      [1, 0, '今天天气真好。'],
+      [1, 1, '明天见。'],
+    ],
+  );
+  assert.deepEqual(ev, ['1+', '1-']);
+  assert.ok(Math.abs(pieces[0].startMs - (1024 - 600)) < 40, 'starts 0.6 s before the voice, like the mark');
+  assert.ok(pieces[0].endMs < 3300 && pieces[1].startMs >= pieces[0].endMs && pieces[1].endMs > 4600);
 });
 test('text already sent is continued, never recognised from a cut-off start', async () => {
   let t = 0;

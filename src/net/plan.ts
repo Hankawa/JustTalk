@@ -11,6 +11,7 @@ export interface Member {
   voice?: VoiceProfile | null;
   /** permission to speak in their voice with the paid service */ cloud?: string;
   connected: boolean;
+  /** the country their way of speaking comes from (ISO 3166), when they said so */ from?: string;
 }
 /** What everybody could do before versions declared their languages. */
 const FIRST: Lang[] = ['zh', 'en', 'ja', 'ko', 'de', 'fr', 'es', 'it', 'pt'];

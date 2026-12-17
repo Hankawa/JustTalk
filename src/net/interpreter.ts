@@ -3,6 +3,7 @@ import { assignee, canSpeak, duties, needs, type Member } from './plan.ts';
 import { LANG, speechUnits, type Lang } from '../shared/langs.ts';
 import { DROP_BACKLOG_SEC } from '../shared/playout.ts';
 import type { SpeakRequest, VoiceProfile } from '../shared/types.ts';
+import { learn, likeness, milestone, unpack, voiceOf, type Learned } from '../shared/voicebank.ts';
 export interface WirePiece {
   uid: number;
   seq: number;
@@ -33,9 +34,14 @@ export interface Line {
   /** corrected by the speaker, how often */ fixed?: number;
   spk?: string;
   mood?: number;
+  /** the pieces it was joined from, in order: their sound is its sound */ parts?: { uid: number; seq: number }[];
 }
 export interface Ai {
-  translate(text: string, to: Lang, o: { context?: { who: string; text: string }[]; tone?: any }): Promise<string>;
+  translate(
+    text: string,
+    to: Lang,
+    o: { context?: { who: string; text: string }[]; tone?: any; from?: { region: string; lang: Lang }; src?: Lang },
+  ): Promise<string>;
   speak(r: SpeakRequest, onAudio: (pcm: Int16Array) => void): Promise<{ seconds: number }>;
   cancelSpeak(id: string): void;
 }
@@ -60,6 +66,8 @@ interface Job {
   n: number;
 }
 const SLOW_MS = 120;
+/** lines of one person this close together may be halves of one sentence */
+const AGAIN_MS = 10_000;
 export class Interpreter {
   me: string;
   members = new Map<string, Member>();
@@ -75,7 +83,11 @@ export class Interpreter {
   /** sentences somebody else translates for me, until they arrive */
   private owed = new Map<string, { by: string; p: WirePiece; at: number; tries: number; timer: any }>();
   private done = new Map<string, number>();
+  /** lines being translated again together with their neighbours */
+  private agains = new Map<string, { text: string; keys: string[]; timer: any; void?: boolean }>();
   callVoices = new Map<string, VoiceProfile>();
+  /** what each person has sounded like so far in this call; in memory only, never sent */
+  private heardVoice = new Map<string, { l?: Learned; at: string }>();
   constructor(me: string, ai: Ai, io: Io) {
     this.me = me;
     this.ai = ai;
@@ -121,7 +133,7 @@ export class Interpreter {
     if (!d) return;
     this.early = true;
     void this.ai
-      .translate(text, d.lang, this.opts(who, uid, text))
+      .translate(text, d.lang, this.opts(who, uid, text, lang))
       .catch(() => {})
       .finally(() => (this.early = false));
   }
@@ -143,12 +155,13 @@ export class Interpreter {
     if (!s) return;
     for (const d of duties(this.me, s, this.all()))
       if (needsAny(p.lang, d.to, this.members))
-        void this.ai.translate(p.text, d.lang, this.opts(who, p.uid ?? -1, p.text)).catch(() => {});
+        void this.ai.translate(p.text, d.lang, this.opts(who, p.uid ?? -1, p.text, p.lang)).catch(() => {});
   }
   /** Context rescues short, ambiguous lines but costs accuracy on self-contained ones (docs/research/1-models.md), so it is rationed: earlier parts of the same utterance always, other people's turns only for short lines. */
-  private opts(who: string, uid: number, text: string) {
+  private opts(who: string, uid: number, text: string, lang?: Lang) {
     const short = speechUnits(text) < 13,
-      now = Date.now();
+      now = Date.now(),
+      s = this.members.get(who);
     const h = this.history
       .filter(t => (t.who === who && t.uid === uid) || (short && now - t.at < 90e3))
       .slice(short ? -4 : -1);
@@ -156,6 +169,9 @@ export class Interpreter {
     return {
       context: h.map(t => ({ who: String.fromCharCode(65 + ids.indexOf(t.who)), text: t.text })),
       tone: this.tone,
+      ...(lang ? { src: lang } : {}),
+      // where they speak like this: Mexican slang read as Mexican (docs/research/15-real-talk.md). Something people say about themselves, not for a paid service.
+      ...(s?.from && lang && !this.self?.caps.paid ? { from: { region: s.from, lang } } : {}),
     };
   }
   piece(who: string, p: WirePiece) {
@@ -164,6 +180,7 @@ export class Interpreter {
     const order = p.uid * 1000 + p.seq;
     if ((this.done.get(who) ?? -1) >= order) return;
     this.done.set(who, order); // relays and reconnects may repeat a piece
+    this.listenVoice(s, p);
     const l = this.line(who, p.uid, p.seq);
     Object.assign(l, {
       text: p.text,
@@ -241,10 +258,81 @@ export class Interpreter {
         }
       }
   }
+  /** "I didn't get that": a pause often cut the sentence, and its halves were translated apart ("inteligencia" / "artificial"). The line is translated
+   *  again together with what the same person said right before and after it, and spoken again; the halves become one line. Whoever translates for me
+   *  does it, through the same request an earlier version already answers. Returns false when there is nothing around it to add. */
+  again(key: string): boolean {
+    const l = this.lines.get(key),
+      s = l && this.members.get(l.who);
+    if (!l || !s || l.live || l.nonverbal || !l.lang || !this.expects(l.who, l.lang)) return false;
+    const order = (x: Line) => x.uid * 1000 + x.seq,
+      own = [...this.lines.values()]
+        .filter(x => x.who === l.who && !x.live && !x.nonverbal && !x.gone && x.lang === l.lang)
+        .sort((a, b) => order(a) - order(b)),
+      i = own.indexOf(l),
+      near = (a: Line, b: Line) => Math.abs(b.at - a.at) < AGAIN_MS;
+    const parts = [
+      ...(i > 0 && near(own[i - 1], l) ? [own[i - 1]] : []),
+      l,
+      ...(own[i + 1] && near(l, own[i + 1]) ? [own[i + 1]] : []),
+    ];
+    if (parts.length < 2) return false;
+    const text = parts
+      .map(x => x.text.trim())
+      .join(LANG[l.lang].cjk ? '' : ' ')
+      .slice(0, 1200);
+    const before = l.state,
+      timer = setTimeout(() => {
+        if (this.agains.get(key)?.text !== text) return;
+        this.agains.delete(key);
+        if (l.state === 'translating') {
+          l.state = before;
+          this.show(l);
+        }
+      }, 15_000);
+    (timer as any).unref?.();
+    clearTimeout(this.agains.get(key)?.timer);
+    this.agains.set(key, { text, keys: parts.filter(x => x !== l).map(x => x.key), timer });
+    const p: WirePiece = {
+      uid: l.uid,
+      seq: l.seq,
+      text,
+      lang: l.lang,
+      sec: parts.reduce((n, x) => n + x.sec, 0),
+      mood: l.mood ?? 0,
+      spk: l.spk,
+    };
+    const a = assignee(s, this.self, this.all());
+    if (!a) return false;
+    l.state = 'translating';
+    this.show(l);
+    if (a.id === this.me) this.work(s, p, l.fixed ?? 0, this.me);
+    else this.io.send(a.id, { t: 'redo', s: s.id, u: p.uid, q: p.seq, text, lang: p.lang, sec: p.sec, mood: p.mood });
+    return true;
+  }
+  /** The translation of the joined text arrived: the neighbours it took in disappear into this line. */
+  private joined(l: Line, src: string) {
+    const a = this.agains.get(l.key);
+    if (!a || a.void || a.text !== src) return;
+    clearTimeout(a.timer);
+    this.agains.delete(l.key);
+    l.text = src;
+    const parts = [...(l.parts ?? [{ uid: l.uid, seq: l.seq }])];
+    for (const k of a.keys) {
+      const x = this.lines.get(k);
+      if (!x) continue;
+      parts.push(...(x.parts ?? [{ uid: x.uid, seq: x.seq }]));
+      this.lines.delete(k);
+      this.io.lines({ ...x, gone: true });
+    }
+    l.parts = parts.sort((p, q) => p.uid - q.uid || p.seq - q.seq);
+  }
   /** A listener asks me to take over a sentence somebody else did not finish. */
   redo(from: string, p: WirePiece & { who: string }) {
     const s = this.members.get(p.who);
-    if (s && this.members.get(from)?.hears.length) this.work(s, p, 0, from);
+    // the request carries no voice description; the line here may have one
+    if (s && this.members.get(from)?.hears.length)
+      this.work(s, { ...p, spk: p.spk ?? this.lines.get(`${p.who}:${p.uid}:${p.seq}`)?.spk }, 0, from);
   }
   /** Capabilities changed in the middle of a call. */
   update(m: Member) {
@@ -262,7 +350,7 @@ export class Interpreter {
       const to = d.to.filter(id => needs(p.lang, this.members.get(id)!));
       if (!to.length) continue;
       const t0 = performance.now(),
-        text = this.ai.translate(p.text, d.lang, this.opts(who, p.uid, p.text));
+        text = this.ai.translate(p.text, d.lang, this.opts(who, p.uid, p.text, p.lang));
       text.then(
         () => {
           const ms = performance.now() - t0;
@@ -294,7 +382,9 @@ export class Interpreter {
       l = this.lines.get(`${who}:${f.uid}:${f.seq}`);
     if (!s || !l || l.live || !f.text) return;
     const old = l.text,
-      mine = this.expects(who, f.lang);
+      mine = this.expects(who, f.lang),
+      a = this.agains.get(l.key);
+    if (a) a.void = true; // the speaker's own words win over a translation of the joined guess
     Object.assign(l, {
       text: f.text,
       lang: f.lang,
@@ -315,6 +405,31 @@ export class Interpreter {
   }
   private voiceFor(s: Member): VoiceProfile | undefined {
     return s.voiceShare === 'none' ? undefined : (s.voice ?? this.callVoices.get(s.id));
+  }
+  /** What each person sounds like so far in this call: a stand-in until a profile exists. Same consent as the live description; in memory, never sent. */
+  private listenVoice(s: Member, p: WirePiece) {
+    if (s.voiceShare === 'none' || p.nonverbal || !usable(p.spk)) return;
+    const h = this.heardVoice.get(s.id),
+      l = learn(h?.l, { spk: p.spk, sec: p.sec, mood: p.mood }),
+      // it moves only now and then: the second voice model records a new reference for every new one
+      grown = !!l?.w && l !== h?.l && (!h?.l?.w || milestone(l.n));
+    this.heardVoice.set(s.id, { l, at: (grown ? voiceOf(l) : undefined) ?? h?.at ?? p.spk });
+  }
+  /** One voice per person for the whole call (a web user without a profile alternated between the voice of each sentence and the model's own one).
+   *  A line without a description of its own (shorter than 0.8 s, repeated on request, extraction failed) gets the profile or the stand-in; a
+   *  description far from it (game sound, a laugh, somebody else at the microphone) colours nothing. */
+  private steady(s: Member, p: WirePiece): { voice?: VoiceProfile; spk?: string } {
+    if (s.voiceShare === 'none') return {}; // without consent neither the profile nor the live embedding is used
+    const own = this.voiceFor(s),
+      base = own?.spk ?? this.heardVoice.get(s.id)?.at,
+      live = usable(p.spk) ? p.spk : undefined;
+    let near = true;
+    try {
+      near = !live || !base || likeness(live, base) >= OWN_VOICE;
+    } catch {
+      // a profile that is no vector: the engine refuses it anyway
+    }
+    return { voice: own ?? (base ? { v: 2, id: 'heard', spk: base } : undefined), spk: near ? live : undefined };
   }
   private async pump(k: string, q: { jobs: Job[]; busy: boolean; current?: string }) {
     if (q.busy) return;
@@ -364,6 +479,7 @@ export class Interpreter {
     if (me) {
       l.out = text;
       l.state = j.audio && loud ? 'speaking' : 'done';
+      this.joined(l, p.text);
       this.show(l);
     }
     const aloud = j.audio && (others.length > 0 || (me && loud));
@@ -379,8 +495,7 @@ export class Interpreter {
     q.current = id;
     let first = 0;
     const playMe = me && loud && l.state !== 'skipped';
-    const voice = this.voiceFor(s),
-      spk = s.voiceShare === 'none' ? undefined : p.spk; // without consent neither the profile nor the live embedding is used
+    const { voice, spk } = this.steady(s, p);
     try {
       const cloud = s.voiceShare === 'none' ? undefined : s.cloud,
         seed = parseInt(s.id.slice(0, 6), 16) || 0;
@@ -414,17 +529,20 @@ export class Interpreter {
     sl: Lang;
     audio?: number;
   }) {
-    const l = this.line(m.s, m.u, m.q);
+    const l = this.line(m.s, m.u, m.q),
+      a = this.agains.get(l.key);
+    if (a?.void && a.text === m.src && m.src !== l.text) return; // overtaken by a correction
     clearTimeout(this.owed.get(l.key)?.timer);
     this.owed.delete(l.key);
     l.live = false;
     l.text ||= m.src;
     l.lang ??= m.sl;
     l.outLang = m.lang;
-    if (m.fail) l.state = 'failed';
+    if (m.fail) l.state = this.agains.has(l.key) && l.out ? 'done' : 'failed';
     else {
       l.out = m.text;
       l.state = 'done';
+      this.joined(l, m.src);
     }
     this.show(l);
   }
@@ -446,6 +564,7 @@ export class Interpreter {
     this.members.delete(who);
     this.plain.delete(who);
     this.callVoices.delete(who);
+    this.heardVoice.delete(who);
     this.done.delete(who);
   }
   /** A participant rejoined with a fresh session: their counters restart. */
@@ -454,9 +573,21 @@ export class Interpreter {
   }
   stop() {
     for (const o of this.owed.values()) clearTimeout(o.timer);
+    for (const a of this.agains.values()) clearTimeout(a.timer);
+    this.agains.clear();
     this.owed.clear();
     for (const id of [...this.members.keys()]) this.leave(id);
   }
 }
 const needsAny = (lang: Lang, ids: string[], m: Map<string, Member>) => ids.some(i => needs(lang, m.get(i)!));
+/** below this a sentence's voice is taken for somebody else's (docs/research/5-voice.md: 0.75 separates people for sentences of 2 s and more; shorter ones scatter more) */
+const OWN_VOICE = 0.6;
+const usable = (x: string | undefined): x is string => {
+  try {
+    const v = x ? unpack(x) : undefined;
+    return !!v && v.length === 1024 && v.every(Number.isFinite) && v.some(Boolean);
+  } catch {
+    return false;
+  }
+};
 export { LANG };

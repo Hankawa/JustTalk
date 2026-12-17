@@ -116,6 +116,7 @@ export class WebEngine {
     setProbe: () => {},
     probe: () => this.status().probe,
     lore: a => this.lore.set(a),
+    lexicon: a => this.lore.setKnown(a.shards ?? [], a.focus ?? []),
     world: () => {},
     friendHas: () => {},
     friendGone: () => {},
@@ -160,14 +161,14 @@ export class WebEngine {
   private translate(
     text: string,
     to: Lang,
-    o: { context?: { who: string; text: string }[]; tone?: string; about?: string },
+    o: { context?: { who: string; text: string }[]; tone?: string; about?: string; src?: Lang },
   ) {
     const fixed = o.tone === 'casual' ? undefined : phrase(text, to);
     if (fixed) return fixed;
     const k = `${to}|${o.tone ?? ''}|${this.lore.version}|${o.about ?? ''}|${text}`,
       had = this.memo.get(k);
     if (had) return had;
-    const h = this.lore.empty && !o.about ? { terms: [], notes: [] } : this.lore.hints(text, to, o.about),
+    const h = this.lore.empty && !o.about ? { terms: [], notes: [] } : this.lore.hints(text, to, o.about, o.src),
       p = this.need()
         .ask<string>('translate', { text, to, tone: o.tone, context: o.context, ...h })
         .then(x => (this.lore.empty ? x : this.lore.show(x, to)));

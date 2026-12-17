@@ -66,6 +66,7 @@ const api: Record<string, (a: any, reply: (m: any) => void) => any> = {
   probe: () => engine.probe(),
   setProbe: a => engine.setProbe(a.probe),
   lore: a => engine.setLore(a),
+  lexicon: a => engine.setKnown(a.shards ?? [], a.focus ?? []),
   world: a => engine.setWorld(!!a.on),
   openStream: a => engine.openStream(a.id, { expressive: a.expressive, langs: a.langs }),
   closeStream: a => engine.closeStream(a.id),

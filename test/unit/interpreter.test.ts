@@ -355,3 +355,73 @@ test('a helper that falls behind still gives captions', () => {
     slow = M('h', ['zh'], { caps: C({ ...sp, speak: false, busy: true }) });
   assert.deepEqual(assignee(a, b, [a, b, slow]), { id: 'h', audio: false });
 });
+test('"didn\'t get that" translates the line again together with the half it was cut from, and speaks it again', async () => {
+  const { x, log } = rig('B', [M('A', ['es']), M('B', ['zh']), M('C', ['es'])]);
+  x.piece('A', P(1, 'inteligencia', 'es'));
+  x.piece('A', P(2, 'artificial', 'es'));
+  await sleep(40);
+  const spoken = log.speak.length;
+  assert.equal(x.again('A:2:0'), true);
+  await sleep(40);
+  assert.deepEqual(log.tr.at(-1), ['inteligencia artificial', 'zh']);
+  assert.equal(log.lines.get('A:1:0').gone, true, 'the first half joins the line');
+  const l = log.lines.get('A:2:0');
+  assert.equal(l.text, 'inteligencia artificial');
+  assert.equal(l.out, 'zh(inteligencia artificial)');
+  assert.deepEqual(
+    l.parts,
+    [
+      { uid: 1, seq: 0 },
+      { uid: 2, seq: 0 },
+    ],
+    'replay plays both halves',
+  );
+  assert.equal(log.speak.length, spoken + 1);
+  // a line on its own has nothing to add
+  x.piece('C', P(9, 'hola', 'es'));
+  await sleep(20);
+  assert.equal(x.again('C:9:0'), false);
+});
+test('a listener without models asks its helper, through the request earlier versions answer', async () => {
+  const { x, log } = rig('B', [M('A', ['es']), M('B', ['zh'], { caps: none })]);
+  x.piece('A', P(1, 'tengo ganas de practicar también el', 'es'));
+  x.piece('A', P(2, 'idioma', 'es'));
+  for (const [u, src, text] of [
+    [1, 'tengo ganas de practicar también el', '我也想练习那个'],
+    [2, 'idioma', '语言'],
+  ] as const)
+    x.remote({ s: 'A', u, q: 0, lang: 'zh', text, src, sl: 'es' });
+  assert.equal(x.again('A:1:0'), true);
+  const r = log.sent.find((s: any) => s[1].t === 'redo')!;
+  assert.equal(r[0], 'A');
+  assert.equal(r[1].text, 'tengo ganas de practicar también el idioma');
+  x.remote({ s: 'A', u: 1, q: 0, lang: 'zh', text: '我也想练语言', src: r[1].text, sl: 'es' });
+  assert.equal(log.lines.get('A:2:0').gone, true);
+  assert.equal(log.lines.get('A:1:0').out, '我也想练语言');
+  x.stop();
+});
+test('a correction overtakes a joined translation still under way', async () => {
+  const { x, log } = rig('B', [M('A', ['es']), M('B', ['zh'], { caps: none })]);
+  x.piece('A', P(1, 'inteligencia', 'es'));
+  x.piece('A', P(2, 'artificial', 'es'));
+  x.remote({ s: 'A', u: 2, q: 0, lang: 'zh', text: '假的', src: 'artificial', sl: 'es' });
+  assert.equal(x.again('A:2:0'), true);
+  x.amend('A', { uid: 2, seq: 0, text: 'la inteligencia artificial, güey', lang: 'es' });
+  x.remote({ s: 'A', u: 2, q: 0, lang: 'zh', text: '人工智能（旧）', src: 'inteligencia artificial', sl: 'es' });
+  assert.notEqual(log.lines.get('A:2:0').out, '人工智能（旧）');
+  x.stop();
+});
+test('a speaker without a voice profile keeps one voice: short lines and repeats use what was heard before', async () => {
+  const { pack } = await import('../../src/shared/voicebank.ts');
+  const v = (seed: number) => pack(Float32Array.from({ length: 1024 }, (_, i) => Math.sin(i * seed) + 0.1));
+  const { x, log } = rig('B', [M('A', ['es']), M('B', ['zh'])]);
+  x.piece('A', P(1, 'usualmente yo puedo conectarme a las tres', 'es', { spk: v(1), sec: 3 }));
+  x.piece('A', P(2, 'sí', 'es', { sec: 0.4 }));
+  x.piece('A', P(3, 'jaja ya', 'es', { spk: v(7), sec: 1 }));
+  await sleep(80);
+  const [a, b, c] = log.speak.filter((r: any) => typeof r === 'object');
+  assert.equal(a.voice.spk, v(1));
+  assert.equal(b.voice?.spk, v(1), 'a line without its own description keeps the voice');
+  assert.equal(c.voice.spk, v(1));
+  assert.equal(c.spk, undefined, 'a description far from it colours nothing');
+});

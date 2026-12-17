@@ -11,7 +11,9 @@ import { launch, LAB, sleep } from '../test/e2e/lib.mjs';
 import { browse, serve } from '../test/e2e/browser.mjs';
 import { startRelay } from '../relay/server.mjs';
 
-const take = process.argv.find(a => a.startsWith('--take='))?.slice(7) ?? new Date().toISOString().slice(0, 16).replace(/[-:T]/g, ''),
+const take =
+    process.argv.find(a => a.startsWith('--take='))?.slice(7) ??
+    new Date().toISOString().slice(0, 16).replace(/[-:T]/g, ''),
   OUT = path.join(LAB, 'promo', 'takes', take),
   cast = JSON.parse(fs.readFileSync(path.join(LAB, 'promo', 'cast.json'), 'utf8')),
   J = JSON.stringify,
@@ -47,7 +49,13 @@ async function film(page, name, shots = false) {
       times.push(Math.round(f.metadata.timestamp * 1000));
       cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
     });
-    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 93, maxWidth: 3000, maxHeight: 3000, everyNthFrame: 1 });
+    await cdp.send('Page.startScreencast', {
+      format: 'jpeg',
+      quality: 93,
+      maxWidth: 3000,
+      maxHeight: 3000,
+      everyNthFrame: 1,
+    });
   }
   await page.evaluate(() => {
     const m = window.__jt.mixer,
@@ -97,7 +105,9 @@ const ears = c =>
   });
 const heardFrom = (c, pk) => c.page.evaluate(pk => Object.values(window.__heard).filter(h => h.who === pk).length, pk);
 const pcm = f => {
-  const b = execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], { maxBuffer: 1 << 26 });
+  const b = execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], {
+    maxBuffer: 1 << 26,
+  });
   return Array.from(new Int16Array(b.buffer, b.byteOffset, b.length / 2));
 };
 /** Somebody says a line: it goes into their microphone, as if they spoke it. */
@@ -140,13 +150,27 @@ const relay = await startRelay({ port: 0, host: '127.0.0.1' }),
 const P = cast.lin,
   H = cast.haruto,
   K = cast.jiwoo,
-  person = (p, ui) => ({ onboarded: true, name: p.name, hue: p.hue, face: p.face, hears: [p.lang], voice: p.voice, settings: set(ui) });
+  person = (p, ui) => ({
+    onboarded: true,
+    name: p.name,
+    hue: p.hue,
+    face: p.face,
+    hears: [p.lang],
+    voice: p.voice,
+    settings: set(ui),
+  });
 let lin, haruto, jiwoo;
 const films = [];
 try {
   [lin, haruto] = await Promise.all([
     launch('promo-lin', { wav: silent, args: ['--mute-audio'], size: [1280, 800], db: person(P, 'zh') }),
-    launch('promo-haruto', { wav: silent, args: ['--mute-audio'], size: [1280, 800], models: path.join(LAB, 'nothing'), db: person(H, 'ja') }),
+    launch('promo-haruto', {
+      wav: silent,
+      args: ['--mute-audio'],
+      size: [1280, 800],
+      models: path.join(LAB, 'nothing'),
+      db: person(H, 'ja'),
+    }),
   ]);
   await lin.wait(s => s.engine?.speak === 'ready' && s.engine.translate === 'ready' && !s.busy, 300000);
   mark('provider ready');
@@ -159,7 +183,10 @@ try {
   await lin.page.evaluate(([n, pk]) => window.__jt.createGroup(n, [pk]), [GROUP.name, hpk]);
   const g = await lin.state(s => s.groups[0].secret);
   await haruto.wait(s => s.groups.length === 1, 30000);
-  await lin.page.evaluate(([g, n]) => window.__jt.setChannel(g, undefined, { kind: 'voice', name: n, about: '' }), [g, GROUP.channel]);
+  await lin.page.evaluate(
+    ([g, n]) => window.__jt.setChannel(g, undefined, { kind: 'voice', name: n, about: '' }),
+    [g, GROUP.channel],
+  );
   await lin.wait(`(s, j) => j.channels(s.groups[0]).some(c => c.name === ${J(GROUP.channel)})`, 20000);
   const ch = await lin.state(`(s, j) => j.channels(s.groups[0]).find(c => c.name === ${J(GROUP.channel)}).id`);
   await haruto.wait(`(s, j) => j.channels(s.groups[0]).some(c => c.id === '${ch}')`, 30000);
@@ -189,8 +216,17 @@ try {
     mark('heard', { line: i });
     // until every listener's translated voice has played out, and nothing new came for a moment; then a natural pause
     for (const l of listeners)
-      for (let quiet = 0; quiet < 8; ) {
-        const end = await l.page.evaluate(pk => Math.max(0, ...Object.values(window.__heard).filter(h => h.who === pk).map(h => h.end)), who);
+      for (let quiet = 0; quiet < 8;) {
+        const end = await l.page.evaluate(
+          pk =>
+            Math.max(
+              0,
+              ...Object.values(window.__heard)
+                .filter(h => h.who === pk)
+                .map(h => h.end),
+            ),
+          who,
+        );
         quiet = Date.now() > end + 300 ? quiet + 1 : 0;
         await sleep(100);
       }
@@ -202,7 +238,11 @@ try {
   await speak(lin, lpk, 2, [haruto]);
   // ---- somebody new, on a phone, with a link
   const link = await lin.state(`(s, j) => j.channelLink(s.groups[0], '${ch}')`);
-  jiwoo = await browse('promo-jiwoo', srv.url, { link: link.slice(link.indexOf('#')), locale: 'ko-KR', device: devices['iPhone 15'] });
+  jiwoo = await browse('promo-jiwoo', srv.url, {
+    link: link.slice(link.indexOf('#')),
+    locale: 'ko-KR',
+    device: devices['iPhone 15'],
+  });
   await jiwoo.page.waitForSelector('main.start', { timeout: 20000 });
   films.push(['jiwoo', await film(jiwoo.page, 'jiwoo', true)]);
   mark('link opened');
@@ -233,10 +273,19 @@ try {
     ['haruto', haruto],
     ['jiwoo', jiwoo],
   ])
-    lines[n] = await c.state(s => s.call.lines.map(l => ({ who: l.who, at: l.at, text: l.text, out: l.out, lang: l.lang, outLang: l.outLang })));
+    lines[n] = await c.state(s =>
+      s.call.lines.map(l => ({ who: l.who, at: l.at, text: l.text, out: l.out, lang: l.lang, outLang: l.outLang })),
+    );
   for (const [, f] of films) await f.stop();
   mark('done');
-  fs.writeFileSync(path.join(OUT, 'take.json'), J({ log, lines, people: { lin: lpk, haruto: hpk, jiwoo: kpk }, link: link.replace(/#join\/\w+/, '#join/…') }, null, 1));
+  fs.writeFileSync(
+    path.join(OUT, 'take.json'),
+    J(
+      { log, lines, people: { lin: lpk, haruto: hpk, jiwoo: kpk }, link: link.replace(/#join\/\w+/, '#join/…') },
+      null,
+      1,
+    ),
+  );
   console.log('take', OUT);
 } catch (e) {
   console.log('ABORT', String(e.message).slice(0, 600));

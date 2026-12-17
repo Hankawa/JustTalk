@@ -1074,14 +1074,22 @@ button.item.on:hover {
 .gitem {
   position: relative;
 }
+/* the menu button takes the place of the time (or the faces in a call) instead of covering it; an unread count below stays */
 .gitem > .icon.more {
   position: absolute;
-  right: 4px;
-  top: 50%;
-  translate: 0 -50%;
+  right: 6px;
+  top: 8px;
   width: 28px;
-  height: 28px;
+  height: 24px;
   background: var(--press);
+}
+.gitem:is(:hover, :focus-within, .menu) > .item > .end > :is(time, .faces) {
+  visibility: hidden;
+}
+@media (pointer: coarse) {
+  .gitem > .item > .end > :is(time, .faces) {
+    visibility: hidden;
+  }
 }
 .chswitch {
   display: none;
@@ -2477,7 +2485,8 @@ dialog.big {
 .facebtn.square {
   border-radius: 28%;
 }
-.facebtn > span:last-child {
+/* the camera badge beside a picture that can be changed; a face alone in its button (a chat line) is no badge */
+.facebtn > span:last-child:not(:first-child) {
   position: absolute;
   right: -4px;
   bottom: -4px;
@@ -2491,7 +2500,7 @@ dialog.big {
     0 0 0 1px var(--line),
     0 2px 8px #0002;
 }
-.facebtn:hover > span:last-child {
+.facebtn:hover > span:last-child:not(:first-child) {
   background: var(--brand);
   color: var(--brand-ink);
 }
