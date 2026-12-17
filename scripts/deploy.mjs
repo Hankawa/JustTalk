@@ -99,6 +99,7 @@ fs.cpSync('dist-web', path.join(pack, id, 'web'), { recursive: true });
 fs.copyFileSync('dist-server/server.mjs', path.join(pack, id, 'server.mjs'));
 fs.copyFileSync('server/root-setup.sh', path.join(pack, id, 'root-setup.sh'));
 fs.copyFileSync('server/turn-setup.sh', path.join(pack, id, 'turn-setup.sh'));
+fs.copyFileSync('server/backup.sh', path.join(pack, id, 'backup.sh'));
 execFileSync('tar', ['-czf', 'release.tgz', id], { cwd: pack });
 
 const unit = `[Unit]
@@ -120,6 +121,25 @@ UMask=0077
 
 [Install]
 WantedBy=default.target
+`,
+  backupUnit = `[Unit]
+Description=JustChat: daily copy of what the server keeps
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/${DIR}/backup.sh
+Nice=10
+`,
+  backupTimer = `[Unit]
+Description=JustChat: daily copy of what the server keeps
+
+[Timer]
+OnCalendar=*-*-* 04:20
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target
 `,
   tunnelUnit = `[Unit]
 Description=JustChat: temporary public address
@@ -148,9 +168,14 @@ cd ${DIR}
 before=$(readlink current || true)
 tar -xzf release.tgz -C releases && rm release.tgz
 ln -sfn releases/${id} current
-cp current/root-setup.sh current/turn-setup.sh .
+cp current/root-setup.sh current/turn-setup.sh current/backup.sh .
+cat > ~/.config/systemd/user/justtalk-backup.service <<'UNIT'
+${backupUnit}UNIT
+cat > ~/.config/systemd/user/justtalk-backup.timer <<'UNIT'
+${backupTimer}UNIT
 systemctl --user daemon-reload
 systemctl --user enable -q justtalk-web
+systemctl --user enable -q --now justtalk-backup.timer
 systemctl --user restart justtalk-web
 ok=$(${check.replace(/exit 0/, 'break').replace('; echo down', '')})
 if [ "$ok" != up ]; then

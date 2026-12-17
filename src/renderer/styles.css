@@ -2967,3 +2967,30 @@ dialog .idcard {
   color: var(--dim);
   white-space: nowrap;
 }
+
+/* the web version, on a Windows computer: the desktop program would translate here */
+.apphint {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 12px 10px 12px 18px;
+  border-radius: 18px;
+  background: var(--sunk);
+}
+.apphint > .i {
+  color: var(--dim);
+  flex: none;
+}
+.apphint .txt {
+  flex: 1;
+  min-width: 0;
+}
+.apphint .btn {
+  flex: none;
+}
+@media (max-width: 760px) {
+  .apphint {
+    flex-wrap: wrap;
+  }
+}

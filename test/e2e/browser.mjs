@@ -11,7 +11,7 @@ export async function serve(o = {}) {
   if (!process.argv.includes('--built'))
     execFileSync(process.execPath, ['scripts/build-web.mjs'], { cwd: ROOT, stdio: 'inherit' });
   const { start } = await import(pathToFileURL(path.join(ROOT, 'dist-server/server.mjs')).href);
-  const s = await start({ port: 0, host: '127.0.0.1', root: path.join(ROOT, 'dist-web'), ...o });
+  const s = await start({ port: 0, host: '127.0.0.1', root: path.join(ROOT, 'dist-web'), mailbox: ':memory:', ...o });
   return { ...s, url: `http://localhost:${s.port}/`, relayUrl: `ws://localhost:${s.port}/relay` };
 }
 /** One person in one browser with a profile of their own. `device`: a phone or tablet from Playwright's list. */

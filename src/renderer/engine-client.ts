@@ -26,6 +26,7 @@ export interface WebInfo {
   cloud(): { by: string; voices: boolean } | undefined;
   ice(): Promise<RTCIceServer[]>;
   /** messages can be translated by the paid service */ canText(): boolean;
+  /** a Windows computer without a touch screen: the desktop program would run here */ desktop: boolean;
 }
 export interface Source {
   id: string;

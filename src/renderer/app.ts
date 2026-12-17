@@ -105,6 +105,8 @@ export interface Settings {
   lend: 'ask' | 'yes' | 'no';
   /** other computers translate for other people first; this one still does it when nobody else can */
   holdBack: boolean;
+  /** the web version may suggest the desktop program */
+  appHint: boolean;
   /** volume of translated voices */
   dub: number;
   /** what others show becomes quieter while a translation is spoken */
@@ -181,7 +183,8 @@ export interface Dm {
   mine: boolean;
   text: string;
   at: number;
-  state?: 'sending' | 'sent';
+  /** stored: waits in a mailbox until they come online */
+  state?: 'sending' | 'stored' | 'sent';
   out?: string;
 }
 export interface Person extends Look {
@@ -301,6 +304,8 @@ export interface State {
   busy?: string;
 }
 
+/** what may come out of a mailbox, long after it was written */
+const LATE = new Set(['dm', 'dmok']);
 const NO: Caps = { hear: false, translate: false, speak: false, power: 0 };
 const DEF: Settings = {
   mic: 'default',
@@ -331,6 +336,7 @@ const DEF: Settings = {
   giveModels: 'ask',
   lend: 'ask',
   holdBack: false,
+  appHint: true,
   cloud: false,
   dub: 1,
   duck: true,
@@ -545,6 +551,9 @@ export class App {
     });
     this.bindShare();
     this.signal = new Signal(this.sk, this.relayUrls());
+    this.signal.mailSince = num(db.mailSince, 0, Date.now() / 1000 + 900, 0);
+    this.signal.onMailSince = t => this.saveSoon('mailSince', t);
+    this.signal.setMailboxes(this.mailboxes());
     this.signal.onMessage = m => {
       try {
         this.onSignal(m);
@@ -661,6 +670,22 @@ export class App {
     this.lostSoon();
     if (this.state.call && c.hear !== had) this.restartStreams();
   }
+  /** Relays of our own keep mail for people who are offline: the page's own, justchat.party while public servers are on, and the user's own. */
+  private mailboxes() {
+    const s = this.state.set;
+    return [
+      ...new Set([...(jt.web?.relays() ?? []), ...(s.publicRelays && !jt.web ? [DEFAULT_RELAYS[0]] : []), ...s.relays]),
+    ];
+  }
+  private saveTimers = new Map<string, any>();
+  /** values that change often are written a moment later, once */
+  private saveSoon(k: string, v: unknown) {
+    clearTimeout(this.saveTimers.get(k));
+    this.saveTimers.set(
+      k,
+      setTimeout(() => void jt.save(k, v), 2000),
+    );
+  }
   private relayUrls() {
     const s = this.state.set;
     return [
@@ -725,7 +750,10 @@ export class App {
         if (!p.aloud) m.hush(x.id);
         this.refreshForeign(x.id);
       }
-    if (p.relays || p.publicRelays !== undefined) this.signal.setRelays(this.relayUrls());
+    if (p.relays || p.publicRelays !== undefined) {
+      this.signal.setRelays(this.relayUrls());
+      this.signal.setMailboxes(this.mailboxes());
+    }
     if (p.holdBack !== undefined) void this.refreshCaps();
     if (p.voiceShare !== undefined || p.callVoice !== undefined || p.voiceAsked !== undefined) {
       this.syncSelf();
@@ -1090,7 +1118,11 @@ export class App {
     if (!t) return;
     const d: Dm = { id: token(12), mine: true, text: t, at: Date.now(), state: 'sending' };
     this.putDm(pk, d);
-    this.signal.send(pk, { t: 'dm', id: d.id, text: d.text, at: d.at }, 20e3);
+    // live if they are there, and in the mailbox for when they are not
+    this.signal.mail(pk, { t: 'dm', id: d.id, text: d.text, at: d.at }, () => {
+      if (this.state.dms[pk]?.find(x => x.id === d.id)?.state === 'sending')
+        this.patchDm(pk, d.id, { state: 'stored' });
+    });
   }
   private putDm(pk: string, d: Dm) {
     const l = this.state.dms[pk] ?? [];
@@ -1420,8 +1452,10 @@ export class App {
   }
 
   // ---- signalling ---------------------------------------------------------------------------------------------------------
-  private onSignal({ from, data: d, room }: Envelope) {
+  private onSignal({ from, data: d, room, late }: Envelope) {
     if (!d || typeof d !== 'object') return;
+    // out of a mailbox: only what is meant to wait counts, never a call, a presence or a request that has passed
+    if (late && !LATE.has(d.t)) return;
     if (from === this.state.me.pk) return this.onSelf(d);
     if (room) this.onGroup(from, d, room);
     if (this.mesh?.handle(from, d, room) || this.lend?.handle(from, d, room)) return;
@@ -1473,7 +1507,8 @@ export class App {
       case 'dm':
         if (this.blocked(from)) break;
         if (isFriend && typeof d.text === 'string' && typeof d.id === 'string') {
-          this.signal.send(from, { t: 'dmok', id: d.id });
+          // the writer may be gone by now: the receipt waits for them as well
+          this.signal.mail(from, { t: 'dmok', id: d.id });
           const m: Dm = {
             id: str(d.id, 20),
             mine: false,
@@ -1482,7 +1517,9 @@ export class App {
           };
           if (this.putDm(from, m)) {
             this.count(from);
-            this.notify(this.nameOf(from), m.text, { k: 'dm', pk: from }, f.av);
+            // a pile of old mail after a long time away is counted, not announced one by one
+            if (!late || Date.now() - m.at < 3600e3)
+              this.notify(this.nameOf(from), m.text, { k: 'dm', pk: from }, f.av);
             void (this.state.call ? Promise.resolve() : this.pushLore({ kind: 'friend', id: from }))
               .then(() => this.translateText(m.text, this.aroundDm(from, m.id)))
               .then(out => {
@@ -1511,7 +1548,8 @@ export class App {
         }
         break;
       case 'dmok':
-        this.patchDm(from, str(d.id, 20), { state: 'sent' });
+        if (this.state.dms[from]?.find(x => x.id === str(d.id, 20))?.mine)
+          this.patchDm(from, str(d.id, 20), { state: 'sent' });
         break;
       case 'ring':
         if (!isFriend || this.blocked(from) || typeof d.secret !== 'string' || !parseInvite(d.secret)) break;

@@ -1,17 +1,21 @@
 // Optional self-hosted signalling relay. Speaks the small subset of the Nostr protocol JustTalk needs.
-// It forwards end-to-end encrypted envelopes, stores nothing, and never sees audio, text or names.   PORT=7447 node relay/server.mjs
+// It forwards end-to-end encrypted envelopes and never sees audio, text or names. With a mailbox it also keeps sealed mail for people who are
+// offline (relay/mailbox.mjs).   PORT=7447 node relay/server.mjs
 import { WebSocketServer } from 'ws';
 import http from 'node:http';
 import { verifyEvent } from 'nostr-tools/pure';
+import { createMailbox, MAIL } from './mailbox.mjs';
 export const KIND = 25050;
 /** The relay without a web server of its own: hand it connections with `wss.handleUpgrade`. */
-export function createRelay({ maxConnections = 2000, perMinute = 600 } = {}) {
-  const clients = new Map();
+/** `mailbox`: a file (or ':memory:') to keep mail in; without it mail is refused like everything else that is not signalling. */
+export function createRelay({ maxConnections = 2000, perMinute = 600, mailbox, mailPerHour = 300 } = {}) {
+  const clients = new Map(),
+    box = mailbox ? createMailbox(mailbox) : undefined;
   const stats = { forwarded: 0, rejected: 0 };
   const wss = new WebSocketServer({ noServer: true, maxPayload: 96 * 1024 });
   wss.on('connection', ws => {
     if (clients.size >= maxConnections) return ws.close(1013);
-    const c = { subs: new Map(), n: 0, t: Date.now(), alive: true };
+    const c = { subs: new Map(), n: 0, t: Date.now(), alive: true, mail: 0, mt: Date.now() };
     clients.set(ws, c);
     ws.on('pong', () => {
       c.alive = true;
@@ -47,6 +51,11 @@ export function createRelay({ maxConnections = 2000, perMinute = 600 } = {}) {
           .filter(([, v]) => Array.isArray(v))
           .flatMap(([k, v]) => v.slice(0, 200).map(x => `${k}:${x}`));
         c.subs.set(m[1], new Set(tags));
+        // stored mail first, then the end of what is stored, as Nostr clients expect
+        if (box)
+          for (const f of m.slice(2))
+            if (Array.isArray(f?.kinds) && f.kinds.includes(MAIL) && Array.isArray(f['#p']))
+              for (const e of box.take(f['#p'], f.since, f.limit)) ws.send(JSON.stringify(['EVENT', m[1], e]));
         ws.send(JSON.stringify(['EOSE', m[1]]));
       } else if (m[0] === 'CLOSE') c.subs.delete(m[1]);
       else if (m[0] === 'EVENT') {
@@ -55,6 +64,22 @@ export function createRelay({ maxConnections = 2000, perMinute = 600 } = {}) {
           stats.rejected++;
           ws.send(JSON.stringify(['OK', String(e?.id), false, why]));
         };
+        if (
+          box &&
+          e?.kind === MAIL &&
+          Array.isArray(e.tags) &&
+          typeof e.content === 'string' &&
+          typeof e.id === 'string'
+        ) {
+          if (now - c.mt > 3600e3) {
+            c.mt = now;
+            c.mail = 0;
+          }
+          if (++c.mail > mailPerHour) return no('rate-limited: too much mail');
+          if (!verifyEvent(e)) return no('invalid: bad signature');
+          const why = box.keep(e);
+          return why ? no(why) : ws.send(JSON.stringify(['OK', e.id, true, '']));
+        }
         if (e?.kind !== KIND || !Array.isArray(e.tags) || typeof e.content !== 'string')
           return no('blocked: only signalling envelopes are accepted');
         if (Math.abs(now / 1000 - e.created_at) > 900) return no('invalid: clock skew');
@@ -85,15 +110,17 @@ export function createRelay({ maxConnections = 2000, perMinute = 600 } = {}) {
     wss,
     stats,
     clients,
+    box,
     close() {
       clearInterval(beat);
+      box?.close();
       for (const ws of clients.keys()) ws.terminate();
       wss.close();
     },
   };
 }
-export function startRelay({ port = 7447, host = '0.0.0.0', ...limits } = {}) {
-  const relay = createRelay(limits),
+export function startRelay({ port = 7447, host = '0.0.0.0', mailbox = ':memory:', ...limits } = {}) {
+  const relay = createRelay({ mailbox, ...limits }),
     server = http.createServer((q, r) => {
       r.setHeader('content-type', 'application/json');
       r.end(JSON.stringify({ name: 'justtalk-relay', clients: relay.clients.size, ...relay.stats }));
@@ -107,6 +134,7 @@ export function startRelay({ port = 7447, host = '0.0.0.0', ...limits } = {}) {
       res({
         port: server.address().port,
         stats: relay.stats,
+        box: relay.box,
         clients: relay.clients,
         close: () =>
           new Promise(r => {

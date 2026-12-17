@@ -25,11 +25,12 @@ export interface Options {
   /** the paid service, see cloud/ */ cloud?: Gateway;
   /** for /admin; the page does not exist without it */ adminToken?: string;
   /** the desktop program for download and as the update feed, see downloads.ts */ downloads?: string;
+  /** where mail for people who are offline is kept (relay/mailbox.mjs); none: the relay keeps nothing */ mailbox?: string;
 }
 export async function start(o: Options) {
   const files = new Files(o.root),
     downloads = o.downloads ? new Downloads(o.downloads) : undefined,
-    relay = createRelay({ maxConnections: 3000 }),
+    relay = createRelay({ maxConnections: 3000, mailbox: o.mailbox }),
     ask = limiter(30, 60e3),
     visits = limiter(60, 60e3),
     manage = o.adminToken && o.cloud ? admin(o.adminToken, o.cloud) : undefined,
@@ -114,6 +115,7 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
     cloud: cloud(e),
     adminToken: e.ADMIN_TOKEN && e.ADMIN_TOKEN.length >= 20 ? e.ADMIN_TOKEN : undefined,
     ...(e.DOWNLOAD_DIR ? { downloads: path.resolve(e.DOWNLOAD_DIR) } : {}),
+    ...(e.DATA_DIR ? { mailbox: path.join(path.resolve(e.DATA_DIR), 'mailbox.db') } : {}),
     ...(e.TURN_SECRET && e.TURN_URLS ? { turn: { urls: list(e.TURN_URLS), secret: e.TURN_SECRET } } : {}),
   };
 }

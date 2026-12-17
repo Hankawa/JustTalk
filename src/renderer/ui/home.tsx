@@ -3,6 +3,8 @@ import { roomOf } from '../../net/place.ts';
 import { app } from '../app.ts';
 import { LANG } from '../../shared/langs.ts';
 import { CopyBtn, I, IconBtn, useApp, useT } from './common.tsx';
+import { jt } from '../engine-client.ts';
+import { WEB_HOME } from '../../net/crypto.ts';
 import { Face, Faces, GroupPic, hue } from './face.tsx';
 import { byPresence, dotOf, statusOf, type Ask } from './sidebar.tsx';
 
@@ -46,6 +48,27 @@ export function Tiles({ ask }: { ask: Ask }) {
   );
 }
 
+/** In a browser on a Windows computer: the desktop program translates on this computer, free and faster. Once, quietly, and gone for good with one click. */
+export function AppHint() {
+  const s = useApp(),
+    t = useT();
+  if (!jt.web?.desktop || !s.set.appHint) return null;
+  return (
+    <div className="apphint">
+      <I n="chip" s={22} />
+      <span className="txt">
+        <b>{t('app.hint')}</b>
+        <small>{t('app.hint.d')}</small>
+      </span>
+      <button className="btn soft" onClick={() => jt.openExternal(WEB_HOME + 'download/')}>
+        <I n="down" s={18} />
+        {t('about.download')}
+      </button>
+      <IconBtn n="x" label={t('app.hint.hide')} onClick={() => app.setSetting({ appHint: false })} />
+    </div>
+  );
+}
+
 export function Home({ ask }: { ask: Ask }) {
   const s = useApp(),
     t = useT(),
@@ -64,6 +87,7 @@ export function Home({ ask }: { ask: Ask }) {
   return (
     <section className="page home">
       <Tiles ask={ask} />
+      <AppHint />
       {!!live.length && (
         <>
           <h2>{t('home.live')}</h2>

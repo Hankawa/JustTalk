@@ -106,6 +106,7 @@ export const web: WebInfo = {
   relays: () => config.relays ?? [],
   cloud: () => config.cloud,
   canText: () => engine.canText,
+  desktop: /Windows NT/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches,
   async ice() {
     if (!config.ice) return [];
     try {

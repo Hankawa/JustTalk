@@ -15,6 +15,7 @@ import { Background } from './background.tsx';
 import { Showing, ShowButton, Watch } from './screens.tsx';
 import { CloudDialog } from './web.tsx';
 import { jt } from '../engine-client.ts';
+import { WEB_HOME } from '../../net/crypto.ts';
 
 /** Names in a caption carry their owner's colour: 小鱼 the friend, not a small fish. */
 const Named = ({ text }: { text: string }) => {
@@ -64,6 +65,11 @@ function Lost({ c }: { c: Call }) {
             {t('help.ask', { a: app.nameOf(f.pk) })}
           </button>
         ))}
+      {jt.web?.desktop && !can.length && (
+        <button className="btn soft" onClick={() => jt.openExternal(WEB_HOME + 'download/')}>
+          {t('about.download')}
+        </button>
+      )}
       {paid && (
         <button className="btn soft" onClick={() => setCloud(true)}>
           {t('cloud.use')}

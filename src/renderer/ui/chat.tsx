@@ -20,7 +20,7 @@ export interface Msg {
   text: string;
   out?: string;
   at: number;
-  sending?: boolean;
+  /** not yet with them: still going out, or waiting in a mailbox */ sending?: boolean | 'stored';
   system?: string;
 }
 const DAY = 864e5,
@@ -120,7 +120,7 @@ export function MsgRow({
         </div>
         <time>
           {m.sending
-            ? t('sending')
+            ? t(m.sending === 'stored' ? 'stored' : 'sending')
             : new Date(m.at).toLocaleTimeString(s.set.ui, { hour: '2-digit', minute: '2-digit' })}
         </time>
         <More m={menu} />
@@ -304,7 +304,11 @@ export function DmView({ f }: { f: Friend }) {
           <IconBtn n="side" label={t('p.title')} on={panel.open} onClick={panel.toggle} />
         </header>
         <Messages
-          list={l.map(m => ({ ...m, who: m.mine ? s.me.pk : f.pk, sending: m.state === 'sending' }))}
+          list={l.map(m => ({
+            ...m,
+            who: m.mine ? s.me.pk : f.pk,
+            sending: m.state === 'sending' || (m.state === 'stored' ? 'stored' : false),
+          }))}
           empty={
             <div className="empty">
               <Face p={f} size={88} />
