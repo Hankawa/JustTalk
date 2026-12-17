@@ -1,0 +1,265 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- One frame of the promotional video. promo/compose.mjs calls render(scene) for every frame and takes a picture of the page. -->
+    <style>
+      :root {
+        --ink: #2a2135;
+        --dim: #75697f;
+        --brand: #f27b55;
+        --brand-soft: #ffe3d8;
+        --card: rgba(255, 255, 255, 0.92);
+        font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Yu Gothic UI', 'Malgun Gothic', sans-serif;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #f6f2f8;
+      }
+      #bg {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(900px 700px at 8% 0%, #ffe1d3 0%, transparent 70%),
+          radial-gradient(900px 800px at 100% 100%, #e5def6 0%, transparent 70%),
+          radial-gradient(700px 600px at 70% 10%, #fff2e3 0%, transparent 70%),
+          #f7f3f9;
+      }
+      .layer {
+        position: absolute;
+        will-change: transform, opacity;
+      }
+      .win {
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow:
+          0 30px 70px -20px rgba(60, 30, 80, 0.32),
+          0 0 0 1px rgba(60, 30, 80, 0.07);
+        background: #fff;
+      }
+      .win img,
+      .phone img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .ring {
+        position: absolute;
+        inset: -7px;
+        border-radius: 24px;
+        border: 4px solid var(--c, var(--brand));
+        box-shadow: 0 0 40px -4px var(--c, var(--brand));
+      }
+      .phone {
+        border-radius: 58px;
+        padding: 16px;
+        background: #17131c;
+        box-shadow:
+          0 40px 80px -20px rgba(40, 20, 60, 0.45),
+          inset 0 0 0 2px #3a3340;
+      }
+      .phone .screen {
+        border-radius: 44px;
+        overflow: hidden;
+        width: 100%;
+        height: 100%;
+        background: #fff;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 18px 9px 12px;
+        border-radius: 999px;
+        background: var(--card);
+        color: var(--ink);
+        font-size: 24px;
+        font-weight: 600;
+        box-shadow: 0 8px 24px -10px rgba(60, 30, 80, 0.35);
+        white-space: nowrap;
+      }
+      .dot {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--c);
+      }
+      .chip small {
+        font-weight: 500;
+        color: var(--dim);
+        font-size: 21px;
+      }
+      .cap {
+        box-sizing: border-box;
+        background: var(--card);
+        border-radius: 22px;
+        padding: 20px 28px;
+        box-shadow: 0 16px 40px -18px rgba(60, 30, 80, 0.35);
+        color: var(--ink);
+      }
+      .cap .who {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 21px;
+        color: var(--dim);
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+      .cap .who .dot {
+        width: 18px;
+        height: 18px;
+      }
+      .cap .said {
+        font-size: 34px;
+        line-height: 1.32;
+        font-weight: 600;
+      }
+      .cap .en {
+        margin-top: 8px;
+        font-size: 22px;
+        color: var(--dim);
+        font-style: italic;
+      }
+      .wave {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+        height: 22px;
+      }
+      .wave i {
+        width: 4px;
+        border-radius: 2px;
+        background: var(--c, var(--brand));
+      }
+      .title {
+        text-align: center;
+        color: var(--ink);
+      }
+      .title h1 {
+        margin: 0;
+        font-size: 92px;
+        letter-spacing: -2px;
+        font-weight: 750;
+      }
+      .title p {
+        margin: 18px 0 0;
+        font-size: 38px;
+        color: var(--dim);
+        font-weight: 500;
+      }
+      .title img {
+        width: 132px;
+        height: 132px;
+        margin-bottom: 18px;
+      }
+      .head {
+        color: var(--ink);
+        font-size: 54px;
+        font-weight: 720;
+        line-height: 1.16;
+        letter-spacing: -0.5px;
+      }
+      .head small {
+        display: block;
+        margin-top: 18px;
+        font-size: 28px;
+        line-height: 1.45;
+        font-weight: 500;
+        color: var(--dim);
+        letter-spacing: 0;
+      }
+      .list {
+        font-size: 30px;
+        line-height: 1.9;
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .list span {
+        color: var(--brand);
+        margin-right: 16px;
+      }
+      .foot {
+        font-size: 20px;
+        color: var(--dim);
+      }
+      .title p.url,
+      .url {
+        font-size: 44px;
+        font-weight: 700;
+        color: var(--brand);
+      }
+      .box {
+        border: 4px solid var(--brand);
+        border-radius: 16px;
+        box-shadow: 0 0 30px 2px rgba(242, 123, 85, 0.55);
+        background: rgba(255, 240, 232, 0.18);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="bg"></div>
+    <div id="stage"></div>
+    <script>
+      // A scene is a list of layers: { key, kind, x, y, w, h, o (opacity), s (scale), ...what the kind needs }. Layers keep their element by key,
+      // so that pictures are not loaded again for every frame.
+      const stage = document.getElementById('stage'),
+        els = new Map();
+      const html = l => {
+        switch (l.kind) {
+          case 'win':
+            return `<div class="win" style="width:100%;height:100%"><img></div>${l.ring ? `<div class="ring" style="--c:${l.ring}"></div>` : ''}`;
+          case 'phone':
+            return `<div class="phone" style="width:100%;height:100%;box-sizing:border-box"><div class="screen"><img></div></div>${l.ring ? `<div class="ring" style="--c:${l.ring};border-radius:66px;inset:-9px"></div>` : ''}`;
+          default:
+            return l.html ?? '';
+        }
+      };
+      window.render = async scene => {
+        const seen = new Set(),
+          loads = [];
+        for (const l of scene) {
+          seen.add(l.key);
+          let e = els.get(l.key);
+          const shape = l.kind + '|' + (l.ring ?? '') + '|' + (l.kind === 'win' || l.kind === 'phone' ? '' : l.html);
+          if (!e || e.dataset.shape !== shape) {
+            if (e) e.remove();
+            e = document.createElement('div');
+            e.className = 'layer';
+            e.dataset.shape = shape;
+            e.innerHTML = html(l);
+            stage.appendChild(e);
+            els.set(l.key, e);
+          }
+          e.style.left = l.x + 'px';
+          e.style.top = l.y + 'px';
+          e.style.width = l.w ? l.w + 'px' : '';
+          e.style.height = l.h ? l.h + 'px' : '';
+          e.style.opacity = l.o ?? 1;
+          e.style.zIndex = l.z ?? 1;
+          e.style.transformOrigin = l.origin ?? 'center center';
+          e.style.transform = `translate(${l.dx ?? 0}px, ${l.dy ?? 0}px) scale(${l.s ?? 1})`;
+          if (l.src) {
+            const img = e.querySelector('img');
+            if (img.dataset.src !== l.src) {
+              img.dataset.src = l.src;
+              img.src = l.src;
+              loads.push(img.decode().catch(() => {}));
+            }
+          }
+        }
+        for (const [k, e] of els)
+          if (!seen.has(k)) {
+            e.remove();
+            els.delete(k);
+          }
+        await Promise.all(loads);
+      };
+    </script>
+  </body>
+</html>
