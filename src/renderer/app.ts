@@ -20,6 +20,7 @@ import {
   token,
   finalizeEvent,
   verifyEvent,
+  WEB_HOME,
 } from '../net/crypto.ts';
 import { ModelShare } from '../net/share.ts';
 import { fromB64, isPicture, pictureHash, Pictures, toB64 } from '../net/pictures.ts';
@@ -62,6 +63,7 @@ import {
   type Rec,
 } from '../net/place.ts';
 import { spoken } from '../shared/names.ts';
+import { netCheck, type NetReport } from '../net/netcheck.ts';
 import { fromRecording, learn, milestone, voiceOf, type Learned } from '../shared/voicebank.ts';
 import type { Background, Caps, EngineStatus, LoreInput, VoiceProfile, Word } from '../shared/types.ts';
 import type { ModelState } from '../engine/models.ts';
@@ -2447,8 +2449,7 @@ export class App {
       this.patchCall({ micError: (e as Error).name });
     }
     if (this.state.call?.secret !== secret) return;
-    const ice = this.iceServers();
-    if (!s.turn.url && jt.web) ice.push(...(await jt.web.ice()));
+    const ice = [...this.iceServers(), ...(await this.homeIce())];
     this.screens = new Screens({
       send: (to, m) => void this.mesh?.send(to, m),
       ice: () => ice,
@@ -2505,6 +2506,26 @@ export class App {
       { urls: STUN },
       ...(t.url ? [{ urls: t.url.split(/[\s,]+/).filter(Boolean), username: t.user, credential: t.pass }] : []),
     ];
+  }
+  /** A relay of our own, for networks that cannot reach each other directly. Short-lived access, asked for when needed; none when it isn't set up. */
+  private home?: { at: number; servers: Promise<RTCIceServer[]> };
+  private homeIce(): Promise<RTCIceServer[]> {
+    if (this.state.set.turn.url) return Promise.resolve([]);
+    if (!this.home || Date.now() - this.home.at > 3600e3)
+      this.home = {
+        at: Date.now(),
+        servers: jt.web
+          ? jt.web.ice()
+          : fetch(WEB_HOME + 'api/ice', { signal: AbortSignal.timeout(4000) })
+              .then(r => r.json())
+              .then(j => (Array.isArray(j.servers) ? j.servers : []))
+              .catch(() => []),
+      };
+    return this.home.servers;
+  }
+  /** How this network will do in calls; see net/netcheck.ts. */
+  async checkNet(): Promise<NetReport> {
+    return netCheck(STUN, await this.homeIce(), this.state.relays);
   }
   private async openMic() {
     const s = this.state.set;

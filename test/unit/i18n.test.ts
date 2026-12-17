@@ -36,6 +36,7 @@ test('every text the interface asks for exists, and none is left over', () => {
       'priv',
       'scr',
       'set',
+      'nc',
       'st',
       'up.error',
       'ver',

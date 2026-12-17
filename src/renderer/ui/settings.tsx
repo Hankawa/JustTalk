@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
+import { reportText, type NetReport } from '../../net/netcheck.ts';
 import { app, type Settings } from '../app.ts';
 import { jt } from '../engine-client.ts';
 import { UI_LANGS, type UiLang } from '../i18n.ts';
 import { LANGS, type Lang } from '../../shared/langs.ts';
 import { notesFor } from '../../shared/update.ts';
 import { filesFor, type Stage } from '../../shared/catalog.ts';
-import { Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
+import { CopyBtn, Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
 import { LangChips, ProfileEditor } from './profile.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
 import { Identity } from './card.tsx';
@@ -399,6 +400,49 @@ function Engine() {
   );
 }
 
+/** A test of this network that people can run themselves and send to whoever helps them. */
+function NetCheck() {
+  const s = useApp(),
+    t = useT(),
+    [busy, setBusy] = useState(false),
+    [r, setR] = useState<NetReport>();
+  return (
+    <div className="netcheck">
+      <h3>{t('nc')}</h3>
+      <p className="sub">{t('nc.d')}</p>
+      <button
+        className="btn soft"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setR(await app.checkNet().catch(() => undefined));
+          setBusy(false);
+        }}
+      >
+        {busy ? <Spin /> : <I n="link" s={17} />}
+        {t(busy ? 'nc.busy' : 'nc.go')}
+      </button>
+      {r && (
+        <div className="stack">
+          <p className={r.verdict === 'direct' ? 'good' : r.verdict === 'none' ? 'warn' : 'note'}>
+            {t('nc.' + r.verdict)}
+          </p>
+          <ul className="facts">
+            <li>{t(r.udp ? 'nc.udp' : 'nc.noudp')}</li>
+            {r.stable !== undefined && <li>{t(r.stable ? 'nc.stable' : 'nc.sym')}</li>}
+            <li>{t(r.v6 ? 'nc.v6' : 'nc.nov6')}</li>
+            {r.turn !== undefined && <li>{t(r.turn ? 'nc.turn' : 'nc.noturn')}</li>}
+            <li>{t('nc.relays', { a: r.relays[0], b: r.relays[1] })}</li>
+          </ul>
+          <CopyBtn
+            text={reportText(r, (jt.web ? 'browser ' : 'desktop ') + (s.info?.version ?? ''))}
+            label={t('nc.copy')}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 function Network() {
   const s = useApp(),
     t = useT(),
@@ -420,6 +464,7 @@ function Network() {
         ))}
       </ul>
       <Switch label={t('net.public')} on={x.publicRelays} set={v => put({ publicRelays: v })} />
+      <NetCheck />
       <label className="field">
         <span>{t('net.own')}</span>
         <textarea
