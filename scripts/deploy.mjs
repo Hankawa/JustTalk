@@ -67,6 +67,7 @@ fs.mkdirSync(path.join(pack, id));
 fs.cpSync('dist-web', path.join(pack, id, 'web'), { recursive: true });
 fs.copyFileSync('dist-server/server.mjs', path.join(pack, id, 'server.mjs'));
 fs.copyFileSync('server/root-setup.sh', path.join(pack, id, 'root-setup.sh'));
+fs.copyFileSync('server/turn-setup.sh', path.join(pack, id, 'turn-setup.sh'));
 execFileSync('tar', ['-czf', 'release.tgz', id], { cwd: pack });
 
 const unit = `[Unit]
@@ -116,7 +117,7 @@ cd ${DIR}
 before=$(readlink current || true)
 tar -xzf release.tgz -C releases && rm release.tgz
 ln -sfn releases/${id} current
-cp current/root-setup.sh root-setup.sh
+cp current/root-setup.sh current/turn-setup.sh .
 systemctl --user daemon-reload
 systemctl --user enable -q justtalk-web
 systemctl --user restart justtalk-web
