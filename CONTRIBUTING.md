@@ -52,4 +52,4 @@ Write what a native speaker would expect from a good app in that language, short
 - Messages between clients may only be extended. Earlier versions must be able to ignore what they don't know; rules and the list of messages are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 - Anything that arrives from the network is hostile until checked.
 
-By contributing you agree that your work is published under the [MIT licence](LICENSE).
+By contributing you agree that your work is published under the [Apache License 2.0](LICENSE) (section 5: a contribution is licensed under it unless you say otherwise).

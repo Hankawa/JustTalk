@@ -1,3 +1,4 @@
+import { WEB_HOME } from '../../net/crypto.ts';
 import { useState, type ReactNode } from 'react';
 import { reportText, type NetReport } from '../../net/netcheck.ts';
 import { app, type Settings } from '../app.ts';
@@ -526,7 +527,6 @@ function Network() {
   );
 }
 
-const REPO = 'https://github.com/Hankawa/JustTalk';
 export function Notes({ text }: { text: string }) {
   const s = useApp(),
     l = notesFor(text, s.set.ui);
@@ -604,19 +604,22 @@ function About() {
           set={v => app.setSetting({ autoUpdate: v })}
         />
       )}
-      {!jt.web && (
-        <div className="acts">
-          <button className="btn text" onClick={() => jt.openExternal(REPO)}>
-            GitHub
+      <div className="acts">
+        {jt.web ? (
+          <button className="btn text" onClick={() => jt.openExternal(WEB_HOME + 'download/')}>
+            {t('about.download')}
           </button>
-          <button className="btn text" onClick={() => jt.openExternal(REPO + '/issues')}>
-            {t('about.feedback')}
+        ) : (
+          <button className="btn text" onClick={() => jt.openExternal(WEB_HOME)}>
+            justchat.party
           </button>
+        )}
+        {!jt.web && (
           <button className="btn text" onClick={() => jt.showFolder('logs')}>
             {t('about.logs')}
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </>
   );
 }

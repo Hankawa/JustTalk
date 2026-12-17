@@ -331,7 +331,7 @@
   "up.error.unavailable": "Hiện chưa có thông tin cập nhật.",
   "up.error.damaged": "Tệp cập nhật không qua kiểm tra. Hãy tải lại.",
   "up.error.disk": "Không đủ dung lượng đĩa để tải bản cập nhật.",
-  "about.feedback": "Báo lỗi",
+  "about.download": "Tải cho Windows",
   "about.logs": "Mở nhật ký",
   "toast.group": "Bạn đã được thêm vào một nhóm",
   "toast.invited": "Đã gửi lời mời",

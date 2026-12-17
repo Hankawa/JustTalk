@@ -82,6 +82,20 @@ ssh -t ld sudo bash ~/justtalk-web/root-setup.sh justchat.party
 
 品牌名出现在 `src/renderer/locales`、`src/web/index.html`、`scripts/build-web.mjs` 和 `resources/logo.svg`。
 
+## 电脑版的下载和更新
+
+https://justchat.party/download/ 是下载页，也是已安装程序（0.4.0 起）的更新源（`electron-builder.yml` 的 `publish`）。文件在 miniPC 的 `~/justtalk-web/download`，由服务端直接从磁盘发送（`server/downloads.ts`），支持断点续传，不占内存。
+
+```powershell
+npm run dist
+```
+
+```powershell
+node scripts/deploy.mjs ld --installer
+```
+
+上传后先核对校验值，再最后放上 `latest.yml`，所以已安装的程序不会看到传了一半的文件。保留最新两个版本的安装包和三个版本的 blockmap（更新时只下载变化的部分）。**这一步就是发布**：所有已安装的程序都会收到提示。
+
 ## 无法直连的网络：TURN 中继
 
 两边都在对称 NAT 后面，或者 UDP 被封时，需要中继。网络研究和证据见 [research/13-network.md](research/13-network.md)。

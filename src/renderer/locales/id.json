@@ -331,7 +331,7 @@
   "up.error.unavailable": "Info pembaruan belum tersedia saat ini.",
   "up.error.damaged": "Berkas pembaruan gagal diverifikasi. Unduh lagi.",
   "up.error.disk": "Ruang disk tidak cukup untuk mengunduh pembaruan.",
-  "about.feedback": "Laporkan masalah",
+  "about.download": "Unduh untuk Windows",
   "about.logs": "Buka log",
   "toast.group": "Kamu ditambahkan ke grup",
   "toast.invited": "Undangan terkirim",

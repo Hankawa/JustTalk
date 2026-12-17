@@ -2,7 +2,7 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
-## 0.4.0 – unreleased
+## 0.4.0 – 2026-12-17
 
 ### Changed
 - The product is called JustChat. Inner names stay: app id `app.justtalk.desktop`, the data folder (`main.ts` maps the new name back), `justtalk://` (`justchat://` is registered beside it), the package name and the repository
@@ -18,6 +18,8 @@ Release notes for users, in several languages, are in [release-notes](release-no
 - Licence texts in the installer (`licenses/`) and on the page (`/licenses.txt`), built by `scripts/licenses.mjs`
 - `server/root-setup.sh` (nginx site and certificate) and `server/turn-setup.sh` (coturn) for the miniPC, run once by its owner
 - `test/e2e/capacity.mjs`: one computer with models, up to seven browsers without
+- Downloads and the update feed on https://justchat.party/download/ (`server/downloads.ts`, `deploy.mjs --installer`); the update feed was GitHub before, which a private repository does not serve
+- The own code is under the Apache License 2.0, © 2026 Hankawa (`LICENSE`, `NOTICE`); it was MIT
 
 ## 0.3.1 – 2026-12-17
 

@@ -29,7 +29,7 @@ JustChat 是一款语音和文字聊天软件，有 Windows 版和网页版，�
 
 ## 安装
 
-1. 从 [Releases](https://github.com/Hankawa/JustTalk/releases) 下载 `JustChat-Setup-x.y.z.exe` 并运行。安装包没有代码签名，Windows 提示时选择“更多信息 › 仍要运行”。
+1. 从 [justchat.party/download](https://justchat.party/download/) 下载 `JustChat-Setup-x.y.z.exe` 并运行。安装包没有代码签名，Windows 提示时选择“更多信息 › 仍要运行”。
 2. 填写昵称，选择想听的语言，按提示下载模型。
 3. 把好友代码发给朋友，或创建房间并发送邀请链接。
 
@@ -74,4 +74,4 @@ npm start
 
 ## 许可
 
-JustChat 自身代码采用 [MIT](LICENSE) 许可。组件与模型见 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md)。
+JustChat 自身代码采用 [Apache License 2.0](LICENSE) 许可，版权所有 © 2026 Hankawa（[NOTICE](NOTICE)）。组件与模型见 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md)。

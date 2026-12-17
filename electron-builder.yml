@@ -1,6 +1,6 @@
 appId: app.justtalk.desktop
 productName: JustChat
-copyright: JustChat contributors
+copyright: Copyright © 2026 Hankawa
 directories: { output: release, buildResources: resources }
 files: [dist/**/*, '!dist/**/*.map', package.json, '!**/*.{md,d.ts,ts}']
 extraResources:
@@ -23,4 +23,5 @@ nsis:
     artifactName: 'JustChat-Setup-${version}.${ext}',
   }
 npmRebuild: false
-publish: { provider: github, owner: Hankawa, repo: JustTalk, releaseType: draft }
+# installed programs look for updates here; scripts/deploy.mjs --installer puts the files there
+publish: { provider: generic, url: 'https://justchat.party/download/' }

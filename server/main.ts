@@ -12,6 +12,7 @@ import { admin } from './admin.ts';
 import type { Gateway } from './cloud/gateway.ts';
 import { cloud } from './cloud/setup.ts';
 import { Files } from './files.ts';
+import { Downloads } from './downloads.ts';
 import { limiter, log } from './util.ts';
 
 export interface Options {
@@ -23,9 +24,11 @@ export interface Options {
   /** which header holds the visitor's address; only behind our own proxy */ ipHeader?: string;
   /** the paid service, see cloud/ */ cloud?: Gateway;
   /** for /admin; the page does not exist without it */ adminToken?: string;
+  /** the desktop program for download and as the update feed, see downloads.ts */ downloads?: string;
 }
 export async function start(o: Options) {
   const files = new Files(o.root),
+    downloads = o.downloads ? new Downloads(o.downloads) : undefined,
     relay = createRelay({ maxConnections: 3000 }),
     ask = limiter(30, 60e3),
     visits = limiter(60, 60e3),
@@ -67,6 +70,7 @@ export async function start(o: Options) {
     }
     if (p === '/health')
       return json(r, 200, { ok: true, up: Math.round((Date.now() - began) / 1000), people: relay.clients.size });
+    if (downloads?.serve(q, r, p)) return;
     files.serve(q, r, p);
   });
   server.on('upgrade', (q, socket, head) => {
@@ -109,6 +113,7 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
     ipHeader: e.IP_HEADER?.toLowerCase(),
     cloud: cloud(e),
     adminToken: e.ADMIN_TOKEN && e.ADMIN_TOKEN.length >= 20 ? e.ADMIN_TOKEN : undefined,
+    ...(e.DOWNLOAD_DIR ? { downloads: path.resolve(e.DOWNLOAD_DIR) } : {}),
     ...(e.TURN_SECRET && e.TURN_URLS ? { turn: { urls: list(e.TURN_URLS), secret: e.TURN_SECRET } } : {}),
   };
 }

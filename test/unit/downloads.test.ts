@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { start } from '../../server/main.ts';
+
+test('the desktop program can be downloaded, resumed and checked', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-dl-')),
+    root = path.join(base, 'web'),
+    dir = path.join(base, 'download'),
+    exe = Buffer.alloc(300_000, 7);
+  exe.write('MZ installer', 0);
+  fs.mkdirSync(root);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html>');
+  fs.writeFileSync(path.join(dir, 'JustChat-Setup-9.9.9.exe'), exe);
+  fs.writeFileSync(
+    path.join(dir, 'latest.yml'),
+    "version: 9.9.9\nfiles:\n  - url: JustChat-Setup-9.9.9.exe\npath: JustChat-Setup-9.9.9.exe\nreleaseDate: '2026-12-17T10:00:00.000Z'\n",
+  );
+  fs.writeFileSync(path.join(dir, '..', 'secret-env'), 'TURN_SECRET=x');
+  const s = await start({ port: 0, host: '127.0.0.1', root, downloads: dir }),
+    u = `http://127.0.0.1:${s.port}`;
+  try {
+    let r = await fetch(u + '/download', { redirect: 'manual' });
+    assert.equal(r.status, 301);
+    r = await fetch(u + '/download/', { headers: { 'accept-language': 'zh-CN,zh;q=0.9' } });
+    const page = await r.text();
+    assert.match(page, /下载 Windows 版/);
+    assert.match(page, /JustChat 9\.9\.9/);
+    assert.ok(page.includes(createHash('sha256').update(exe).digest('hex')), 'the checksum is shown');
+    r = await fetch(u + '/download/', { headers: { 'accept-language': 'fr-FR' } });
+    assert.match(await r.text(), /Download for Windows/, 'other languages get English');
+
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe');
+    assert.equal(r.status, 200);
+    assert.ok(Buffer.from(await r.arrayBuffer()).equals(exe));
+    assert.equal(r.headers.get('accept-ranges'), 'bytes');
+    const tag = r.headers.get('etag')!;
+
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=100000-' } });
+    assert.equal(r.status, 206, 'a broken download goes on where it stopped');
+    assert.equal(r.headers.get('content-range'), `bytes 100000-299999/300000`);
+    assert.ok(Buffer.from(await r.arrayBuffer()).equals(exe.subarray(100000)));
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=0-1' } });
+    assert.equal(await r.text(), 'MZ');
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=-2' } });
+    assert.equal(Buffer.from(await r.arrayBuffer()).length, 2);
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=400000-' } });
+    assert.equal(r.status, 416);
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=0-1,5-6' } });
+    assert.equal(r.status, 200, 'several ranges: the whole file');
+    await r.arrayBuffer();
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { 'if-none-match': tag } });
+    assert.equal(r.status, 304);
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { method: 'HEAD' });
+    assert.equal(r.headers.get('content-length'), '300000');
+
+    r = await fetch(u + '/download/latest.yml');
+    assert.equal(r.headers.get('cache-control'), 'no-cache', 'what is current is always asked for again');
+    for (const bad of [
+      '/download/..%2Fsecret-env',
+      '/download/.hidden',
+      '/download/%2e%2e/secret-env',
+      '/download/nothing.exe',
+    ])
+      assert.equal((await fetch(u + bad)).status, 404, bad);
+  } finally {
+    await s.close();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});

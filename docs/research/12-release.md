@@ -10,7 +10,7 @@
 | 模型能不能由好友互相转发 | 能。全部是 Apache-2.0，没有地区、人数或用途上的附加限制 |
 | 许可证全文有没有随程序一起发出 | 有。安装包里的 `licenses/`，网页的 `/licenses.txt`，由 `scripts/licenses.mjs` 从本地文件生成 |
 | 仓库里有没有密钥 | 见“密钥检查” |
-| 本项目自己的许可证 | `LICENSE` 是 MIT，“Copyright (c) 2026 JustTalk contributors”。**所有者尚未确认**：版权人写谁、是否用 MIT |
+| 本项目自己的许可证 | Apache-2.0，版权人 Hankawa（2026-12-17 所有者决定）。`LICENSE` 是 apache.org 的原文（SHA-256 cfc7749b…3d30），版权行在 `NOTICE`。选它而不是 MIT：明确的专利授权，并且明说不授予名称的使用权（第 6 条），与模型和 audio.cpp 一致 |
 
 ## sherpa-onnx：换成自己的语音检测
 
@@ -64,5 +64,6 @@
 
 ## 公开之前还要决定的
 
-1. 本项目的许可证和版权人。
-2. 发布页说明：模型从哪里下载、好友之间可以互传。
+1. ~~本项目的许可证和版权人~~：Apache-2.0，Hankawa。
+2. 何时公开仓库。安装包已经在 https://justchat.party/download/ 提供。
+3. 发布页说明：模型从哪里下载、好友之间可以互传。

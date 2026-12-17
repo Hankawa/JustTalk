@@ -45,12 +45,12 @@ for (const [to, from] of Object.entries(copies))
 fs.writeFileSync(path.join(OUT, 'silero-vad.txt'), MIT('2020-present Silero Team'));
 // the table of Chinese pronunciations in src/shared was generated with pypinyin
 fs.writeFileSync(path.join(OUT, 'pypinyin.txt'), MIT('2016 mozillazg, 闲耘 <hotoo.cn@gmail.com>'));
-fs.writeFileSync(path.join(OUT, 'justchat.txt'), read('LICENSE'));
+fs.writeFileSync(path.join(OUT, 'justchat.txt'), read('NOTICE') + '\n\n' + read('LICENSE'));
 // models are not part of the installation; their licence travels with this note and is shown before they are downloaded
 fs.writeFileSync(
   path.join(OUT, 'models.txt'),
   `The AI models are downloaded after installation and are not part of this program. All of them are published under the Apache License 2.0, whose
-full text is in audio.cpp.txt (after its first line):
+full text is in justchat.txt (after the notice):
   Qwen3-ASR 1.7B and 0.6B, Qwen3-TTS 12Hz 0.6B Base and its tokenizer: Alibaba Qwen
   Hy-MT3 1.8B: Tencent ("Tencent Hy-MT3 is licensed under Apache-2.0" and adds no restrictions)
   VoxCPM2: OpenBMB. Its model card forbids impersonation, fraud and disinformation and asks that generated speech is labelled as such.

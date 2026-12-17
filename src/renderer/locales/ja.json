@@ -331,7 +331,7 @@
   "up.error.unavailable": "現在、更新情報を取得できません。",
   "up.error.damaged": "更新ファイルの検証に失敗しました。もう一度ダウンロードしてください。",
   "up.error.disk": "空き容量が足りず、更新をダウンロードできません。",
-  "about.feedback": "問題を報告",
+  "about.download": "Windows 版をダウンロード",
   "about.logs": "ログを開く",
   "toast.group": "グループに追加されました",
   "toast.invited": "招待を送信しました",

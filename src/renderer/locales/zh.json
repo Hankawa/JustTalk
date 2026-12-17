@@ -331,7 +331,7 @@
   "up.error.unavailable": "暂时没有可用的更新信息。",
   "up.error.damaged": "更新文件校验失败，请重新下载。",
   "up.error.disk": "磁盘空间不足，无法下载更新。",
-  "about.feedback": "反馈问题",
+  "about.download": "下载 Windows 版",
   "about.logs": "打开日志",
   "toast.group": "你被加入了一个群组",
   "toast.invited": "邀请已发送",

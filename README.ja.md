@@ -21,7 +21,7 @@ Windows とブラウザで使える音声・テキストチャットです。音
 
 ## インストール
 
-1. [Releases](https://github.com/Hankawa/JustTalk/releases) から `JustChat-Setup-x.y.z.exe` をダウンロードして実行します。コード署名がないため、Windows の確認画面で「詳細情報 › 実行」を選んでください。
+1. [justchat.party/download](https://justchat.party/download/) から `JustChat-Setup-x.y.z.exe` をダウンロードして実行します。コード署名がないため、Windows の確認画面で「詳細情報 › 実行」を選んでください。
 2. 名前と聞きたい言語を設定し、モデルをダウンロードします。
 3. フレンドコードを送るか、ルームを作成して招待リンクを共有します。
 
@@ -42,4 +42,4 @@ Windows とブラウザで使える音声・テキストチャットです。音
 - パソコンを買い替えるときは、ID、フレンド、チャットを暗号化された画像（ID カード）として保存し、新しいパソコンで復元できます。
 - 異なるネットワーク間の通話は、まだ十分に検証していません。問題は [Issues](https://github.com/Hankawa/JustTalk/issues) へお願いします。
 
-開発については [CONTRIBUTING](CONTRIBUTING.md)（英語）をご覧ください。ライセンス：[MIT](LICENSE)、[第三者のコンポーネント](THIRD-PARTY-NOTICES.md)
+開発については [CONTRIBUTING](CONTRIBUTING.md)（英語）をご覧ください。ライセンス：[Apache License 2.0](LICENSE)（© 2026 Hankawa）、[第三者のコンポーネント](THIRD-PARTY-NOTICES.md)

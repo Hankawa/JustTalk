@@ -62,9 +62,8 @@ The desktop program and the browser version are one product. They share identity
 2. Write `release-notes/<version>.md`, one `##` section per language, and update `CHANGELOG.md`.
 3. `npm run check`, `node scripts/dist.mjs --lab`, then `node scripts/verify.mjs`: the new program, browsers and real earlier versions with each other.
 4. `npm run dist`, then install over the previous version.
-5. Commit, tag `v<version>`, push, and create a **draft** with the installer, its blockmap and `latest.yml`:
-   `gh release create v<version> --draft --title "JustChat <version>" --notes-file release-notes/<version>.md release/JustChat-Setup-<version>.exe release/JustChat-Setup-<version>.exe.blockmap release/latest.yml`
-6. Put the same version of the browser version online: `node scripts/deploy.mjs <host>`. If it needs the new desktop program, only after step 7.
-7. The owner publishes the draft. Installed versions find it through `latest.yml`; a release without that file is invisible to them.
+5. Commit, tag `v<version>`, push.
+6. Put the same version of the browser version online: `node scripts/deploy.mjs ld`. If it needs the new desktop program, only after step 7.
+7. Only when the owner says so: `node scripts/deploy.mjs ld --installer`. It puts the installer, its blockmap and `latest.yml` on https://justchat.party/download/, which is also where installed programs (0.4.0 and later) look for updates, so this step releases it to everybody. Programs before 0.4.0 looked on GitHub and need one manual installation.
 
 A bad release: publish a higher version. Installed apps never go back to a lower one.

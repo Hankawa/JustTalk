@@ -31,7 +31,7 @@ JustChat is a voice and text chat app for Windows and the browser: friends, grou
 
 ## Install
 
-1. Download `JustChat-Setup-x.y.z.exe` from [Releases](https://github.com/Hankawa/JustTalk/releases) and run it. It is not code-signed, so Windows asks first: **More info › Run anyway**.
+1. Download `JustChat-Setup-x.y.z.exe` from [justchat.party/download](https://justchat.party/download/) and run it. It is not code-signed, so Windows asks first: **More info › Run anyway**.
 2. Choose a name and the language you want to hear. Download the models when asked.
 3. Send your friend code to somebody, or create a room and share the link.
 
@@ -76,4 +76,4 @@ See [CONTRIBUTING](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md), [self
 
 ## Licence
 
-JustChat's own code: [MIT](LICENSE). Components and models: [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
+JustChat's own code: [Apache License 2.0](LICENSE), © 2026 Hankawa ([NOTICE](NOTICE)). Components and models: [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).

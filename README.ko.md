@@ -21,7 +21,7 @@ Windows와 브라우저에서 쓰는 음성 및 텍스트 채팅입니다. 음�
 
 ## 설치
 
-1. [Releases](https://github.com/Hankawa/JustTalk/releases)에서 `JustChat-Setup-x.y.z.exe`를 내려받아 실행합니다. 코드 서명이 없으므로 Windows 확인 화면에서 '추가 정보 › 실행'을 선택하세요.
+1. [justchat.party/download](https://justchat.party/download/)에서 `JustChat-Setup-x.y.z.exe`를 내려받아 실행합니다. 코드 서명이 없으므로 Windows 확인 화면에서 '추가 정보 › 실행'을 선택하세요.
 2. 이름과 듣고 싶은 언어를 정하고 모델을 다운로드합니다.
 3. 친구 코드를 보내거나 방을 만들어 초대 링크를 공유합니다.
 
@@ -42,4 +42,4 @@ Windows와 브라우저에서 쓰는 음성 및 텍스트 채팅입니다. 음�
 - 컴퓨터를 바꿀 때는 신원, 친구, 채팅을 암호화된 그림(신원 카드)으로 저장해 새 컴퓨터에서 복원할 수 있습니다.
 - 서로 다른 네트워크 사이의 통화는 아직 충분히 검증하지 못했습니다. 문제는 [Issues](https://github.com/Hankawa/JustTalk/issues)에 알려 주세요.
 
-개발에 관해서는 [CONTRIBUTING](CONTRIBUTING.md)(영어)을 참고하세요. 라이선스: [MIT](LICENSE), [타사 구성 요소](THIRD-PARTY-NOTICES.md)
+개발에 관해서는 [CONTRIBUTING](CONTRIBUTING.md)(영어)을 참고하세요. 라이선스: [Apache License 2.0](LICENSE)(© 2026 Hankawa), [타사 구성 요소](THIRD-PARTY-NOTICES.md)

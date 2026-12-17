@@ -4,7 +4,10 @@
 //   node scripts/deploy.mjs <ssh host> --rollback   the version before
 //   node scripts/deploy.mjs <ssh host> --tunnel     also a temporary public https address (Cloudflare quick tunnel), until there is a domain
 //   node scripts/deploy.mjs <ssh host> --status
+//   node scripts/deploy.mjs <ssh host> --installer  the desktop program from release/ (npm run dist): https://<site>/download/, also the update feed of
+//                                                   installed programs. Publishing it is releasing it: every installed program is offered it.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +15,7 @@ import path from 'node:path';
 const [host, ...flags] = process.argv.slice(2),
   on = f => flags.includes('--' + f);
 if (!host || !/^[\w.@-]+$/.test(host)) {
-  console.log('usage: node scripts/deploy.mjs <ssh host> [--tunnel] [--rollback] [--status]');
+  console.log('usage: node scripts/deploy.mjs <ssh host> [--tunnel] [--rollback] [--status] [--installer]');
   process.exit(2);
 }
 const DIR = 'justtalk-web',
@@ -50,6 +53,34 @@ if (on('status')) {
   status();
   process.exit(0);
 }
+if (on('installer')) {
+  // latest.yml goes last: until it is there, nobody is offered a file that is still on its way. The two newest versions stay, and the blockmaps of
+  // three, which updates use to download only what changed.
+  const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version,
+    exe = `JustChat-Setup-${version}.exe`,
+    files = [exe, exe + '.blockmap', 'latest.yml'].map(f => path.join('release', f));
+  for (const f of files) if (!fs.existsSync(f)) throw new Error(`${f} is missing: npm run dist`);
+  if (!fs.readFileSync(files[2], 'utf8').includes(`version: ${version}`))
+    throw new Error('release/latest.yml is from another version');
+  const sum = (b => createHash('sha256').update(b).digest('hex'))(fs.readFileSync(files[0]));
+  ssh(`mkdir -p ${DIR}/download/.new`);
+  execFileSync(
+    'scp',
+    ['-q', '-o', 'BatchMode=yes', ...files.map(f => f.replaceAll('\\', '/')), `${host}:${DIR}/download/.new/`],
+    {
+      stdio: 'inherit',
+    },
+  );
+  console.log(
+    ssh(`cd ${DIR}/download
+[ "$(sha256sum .new/${exe} | cut -c1-64)" = "${sum}" ] || { echo "the upload is damaged" >&2; rm -rf .new; exit 1; }
+mv .new/${exe} .new/${exe}.blockmap . && mv .new/latest.yml latest.yml.new && mv latest.yml.new latest.yml && rmdir .new
+ls -1t JustChat-Setup-*.exe | tail -n +3 | xargs -r rm --
+ls -1t JustChat-Setup-*.blockmap | tail -n +4 | xargs -r rm --
+ls -l; curl -fsS -m 3 -o /dev/null -w "page %{http_code}\n" http://127.0.0.1:${PORT}/download/`),
+  );
+  process.exit(0);
+}
 if (on('rollback')) {
   console.log(
     ssh(`cd ${DIR}; now=$(basename $(readlink current)); before=$(ls -1 releases | sort | grep -B1 -x "$now" | head -1)
@@ -77,7 +108,7 @@ After=network.target
 [Service]
 WorkingDirectory=%h/${DIR}
 EnvironmentFile=-%h/${DIR}/env
-Environment=JT_SERVER=1 NODE_ENV=production HOST=127.0.0.1 PORT=${PORT} WEB_ROOT=%h/${DIR}/current/web DATA_DIR=%h/${DIR}/data
+Environment=JT_SERVER=1 NODE_ENV=production HOST=127.0.0.1 PORT=${PORT} WEB_ROOT=%h/${DIR}/current/web DATA_DIR=%h/${DIR}/data DOWNLOAD_DIR=%h/${DIR}/download
 ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning %h/${DIR}/current/server.mjs
 Restart=always
 RestartSec=2
@@ -105,7 +136,7 @@ NoNewPrivileges=true
 WantedBy=default.target
 `;
 console.log('uploading', Math.round(fs.statSync(tar).size / 1024), 'KB');
-ssh(`mkdir -p ${DIR}/releases ${DIR}/data .config/systemd/user; chmod 700 ${DIR}; touch ${DIR}/env; chmod 600 ${DIR}/env
+ssh(`mkdir -p ${DIR}/releases ${DIR}/data ${DIR}/download .config/systemd/user; chmod 700 ${DIR}; touch ${DIR}/env; chmod 600 ${DIR}/env
 if ss -tlnH | awk '{print $4}' | grep -q ':${PORT}$' && ! systemctl --user is-active -q justtalk-web; then echo "port ${PORT} is taken" >&2; exit 1; fi`);
 execFileSync('scp', ['-q', '-o', 'BatchMode=yes', tar.replaceAll('\\', '/'), `${host}:${DIR}/release.tgz`], {
   stdio: 'inherit',

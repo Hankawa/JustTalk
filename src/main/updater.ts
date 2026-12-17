@@ -1,4 +1,4 @@
-// New versions come from the project's GitHub releases. Nothing is downloaded or installed unless the user asks for it.
+// New versions come from https://justchat.party/download/ (electron-builder.yml). Nothing is downloaded or installed unless the user asks for it.
 //
 // electron-builder publishes latest.yml next to the installer; it holds the version, the size and the SHA-512 of the installer. A download that does not
 // match is thrown away. AI models are separate files in the user's data folder and are never part of an update.

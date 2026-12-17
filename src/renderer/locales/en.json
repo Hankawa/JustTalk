@@ -331,7 +331,7 @@
   "up.error.unavailable": "No update information available at the moment.",
   "up.error.damaged": "The update file failed verification. Download it again.",
   "up.error.disk": "Not enough disk space to download the update.",
-  "about.feedback": "Report a problem",
+  "about.download": "Download for Windows",
   "about.logs": "Open logs",
   "toast.group": "You were added to a group",
   "toast.invited": "Invite sent",
