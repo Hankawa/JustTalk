@@ -63,12 +63,45 @@ const relay = await startRelay({ port: 0, host: '127.0.0.1' }),
   srv = await serve({ relays: [url] }),
   silent = path.join(LAB, 'silence.wav'),
   room = 'capacitycapacitycap2';
-let scene;
+// the stand-in game reports its frame rate and frame times every second; `phase` says what the rest was doing meanwhile
+let scene,
+  phase = 'alone';
+const frames = [],
+  gameAt = ph => {
+    const f = frames.filter(x => x.phase === ph);
+    return f.length
+      ? {
+          fps: q(
+            f.map(x => x.fps),
+            0.5,
+          ),
+          ms: q(
+            f.map(x => x.ms),
+            0.5,
+          ),
+          p99: q(
+            f.map(x => x.p99),
+            0.5,
+          ),
+          worstP99: Math.max(...f.map(x => x.p99)),
+        }
+      : undefined;
+  };
 if (game) {
   scene = spawn(path.join(ROOT, 'node_modules/electron/dist/electron.exe'), ['bench/scene.cjs', ...game.split(' ')], {
     cwd: ROOT,
   });
-  await sleep(3000);
+  let rest = '';
+  scene.stdout.on('data', b => {
+    const all = (rest + b).split('\n');
+    rest = all.pop();
+    for (const l of all)
+      try {
+        frames.push({ phase, ...JSON.parse(l) });
+      } catch {}
+  });
+  await sleep(20000);
+  phase = 'loading';
 }
 const P = await launch('cap-p', {
   exe: arg('exe'),
@@ -83,6 +116,10 @@ const P = await launch('cap-p', {
 });
 await P.wait(s => s.engine?.speak === 'ready' && s.engine.translate === 'ready' && !s.busy, 240000);
 await P.page.evaluate(`window.__jt.join('${room}','cap','room')`);
+if (game) {
+  phase = 'models idle';
+  await sleep(20000);
+}
 /** listens for first translated sounds: speaker -> times */
 const ears = c =>
   c.page.evaluate(
@@ -123,6 +160,7 @@ try {
     // the newest person says one sentence that is not counted: first use of a stream, first voice for a language
     await speak(B[n - 1], pcm(B[n - 1].clips[39 % B[n - 1].clips.length]));
     await sleep(8000);
+    phase = n;
     const load = [],
       timer = setInterval(() => load.push(gpu()), 1000),
       delays = [],
@@ -163,6 +201,7 @@ try {
       }
     }
     clearInterval(timer);
+    phase = 'joining';
     const cpu = process.cpuUsage(cpu0),
       e = await P.state((s, a) => ({ caps: a.caps, slow: s.engine?.slow })),
       row = {
@@ -185,17 +224,20 @@ try {
         providerSlow: e.slow,
         power: e.caps?.power,
         testCpuS: Math.round((cpu.user + cpu.system) / 1e6),
+        game: gameAt(n),
       };
     results.push(row);
     console.log(
-      `${String(n).padStart(2)} browsers, ${row.langs} languages${overlap ? ', two at once' : ''}: heard ${row.heard}, from end of speech: median ${row.p50} ms, slowest tenth ${row.p90} ms (from start ${row.startP50}), captions only ${row.captionsOnly}, lost ${row.lost} | GPU ${row.gpu}% (max ${row.gpuMax}), ${row.vramMB} MB, provider ${row.providerSlow ? 'falling behind' : 'keeps up'}, power ${row.power}`,
+      (n === steps[0] && game
+        ? `game alone ${J(gameAt('alone'))}, beside idle models ${J(gameAt('models idle'))}\n`
+        : '') +
+        `${String(n).padStart(2)} browsers, ${row.langs} languages${overlap ? ', two at once' : ''}: heard ${row.heard}, from end of speech: median ${row.p50} ms, slowest tenth ${row.p90} ms (from start ${row.startP50}), captions only ${row.captionsOnly}, lost ${row.lost} | GPU ${row.gpu}% (max ${row.gpuMax}), ${row.vramMB} MB, provider ${row.providerSlow ? 'falling behind' : 'keeps up'}, power ${row.power}${game ? ' | game ' + J(row.game) : ''}`,
     );
   }
 } catch (e) {
   console.log('ABORT', String(e.message ?? e).slice(0, 400));
 }
 scene?.kill();
-const frames = [];
 fs.mkdirSync(path.join(LAB, 'capacity'), { recursive: true });
 fs.writeFileSync(
   path.join(
