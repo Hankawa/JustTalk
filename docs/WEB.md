@@ -107,7 +107,7 @@ node scripts/deploy.mjs ld --installer
 - iPhone 和 iPad 只有先“添加到主屏幕”、再从主屏幕打开的网页才能收到推送（Apple 的规定）。
 - 电脑版不需要推送：它在后台运行时自己就能收到。
 
-**备份**：用户级定时任务 `justtalk-backup.timer` 每天 4:20 把 `data/` 里的数据库（`VACUUM INTO`，写入中也完整）、推送密钥和 `env` 复制到 `~/justtalk-web/backups/<时间>/`，保留 30 份。`env` 里设置 `BACKUP_COPY=<目录>` 后，再复制一份到另一块硬盘（目前是 `~/toshiba_8t/justchat-backup`）。那块盘是 NTFS，任何本机用户都能读，所以 `env` 和推送密钥不放在那里。
+**备份**：用户级定时任务 `justtalk-backup.timer` 每天 4:20 把 `data/` 里的数据库（`VACUUM INTO`，写入中也完整）、推送密钥和 `env` 复制到 `~/justtalk-web/backups/<时间>/`，保留 30 份。`env` 里设置 `BACKUP_COPY=<目录>` 后，再复制一份到另一块硬盘。那块盘是 NTFS，任何本机用户都能读，所以 `env` 和推送密钥不放在那里。
 
 ```powershell
 ssh ld systemctl --user start justtalk-backup.service
