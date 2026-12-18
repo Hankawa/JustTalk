@@ -425,3 +425,33 @@ test('a speaker without a voice profile keeps one voice: short lines and repeats
   assert.equal(c.voice.spk, v(1));
   assert.equal(c.spk, undefined, 'a description far from it colours nothing');
 });
+test('0.4.8: a helper keeps its work when a stronger one comes later, and the same side of the border comes first', () => {
+  const st = (o: object = {}) => ({ spread: true, stay: true, ...o }),
+    web = (id: string, l: Lang, zone: 'cn' | 'x') => M(id, [l], { caps: { ...none, ...st({ zone }) } }),
+    a = web('a', 'zh', 'cn'),
+    b = web('b', 'en', 'x'),
+    first = M('h1', ['zh'], { caps: C(st({ power: 2, zone: 'x', since: 100 })) }),
+    strong = M('h2', ['ja'], { caps: C(st({ power: 3, zone: 'x', since: 200 })) });
+  assert.equal(assignee(a, b, [a, b, first])!.id, 'h1');
+  assert.equal(assignee(a, b, [a, b, first, strong])!.id, 'h1', 'the stronger one that came later takes nothing away');
+  assert.equal(assignee(a, b, [strong, b, a, first])!.id, 'h1', 'whatever the order');
+  // two listeners in mainland China, one helper there and one outside: the speech stays on one side
+  const c = web('c', 'ko', 'cn'),
+    home = M('h3', ['zh'], { caps: C(st({ power: 2, zone: 'cn', since: 300 })) });
+  assert.equal(assignee(a, c, [a, c, first, home])!.id, 'h3', 'no crossing when a helper on the same side is here');
+  assert.equal(assignee(b, a, [a, b, first, home])!.id, 'h3', 'one crossing either way: the listener’s side');
+  assert.equal(assignee(a, c, [a, c, first])!.id, 'h1', 'the other side when there is nobody on this one');
+  // while a 0.4.7 is here, the 0.4.7 rule
+  const old = M('h0', ['zh'], { caps: C({ spread: true, power: 3 }) });
+  assert.notEqual(assignee(a, b, [a, b, first, old])!.id, undefined);
+  assert.equal(
+    assignee(a, b, [a, b, first, strong, old])!.id,
+    assignee(a, b, [
+      a,
+      b,
+      { ...first, caps: { ...first.caps, stay: undefined } },
+      { ...strong, caps: { ...strong.caps, stay: undefined } },
+      old,
+    ])!.id,
+  );
+});

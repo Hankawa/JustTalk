@@ -75,6 +75,19 @@ ipcMain.handle('app:log', (_e, line: unknown) => {
 ipcMain.handle('pic:all', () => store.pictures());
 ipcMain.handle('pic:save', (_e, h, b) => store.savePicture(h, b));
 ipcMain.handle('pic:keep', (_e, h) => store.keepPictures(h));
+ipcMain.handle('rec:list', () => store.records());
+// research recordings (renderer/research.ts): one folder per call, files written in the order they come
+ipcMain.handle('res:put', (_e, id: unknown, file: unknown, data: unknown, append: unknown) => {
+  if (typeof id !== 'string' || !/^[\w-]{6,60}$/.test(id) || typeof file !== 'string' || !/^[\w.-]{1,80}$/.test(file))
+    return;
+  const dir = path.join(app.getPath('userData'), 'research', id);
+  fs.mkdirSync(dir, { recursive: true });
+  const b = typeof data === 'string' ? data : data instanceof Uint8Array ? Buffer.from(data) : undefined;
+  if (b !== undefined) (append ? fs.appendFileSync : fs.writeFileSync)(path.join(dir, file), b);
+});
+ipcMain.handle('rec:get', (_e, id) => store.record(id));
+ipcMain.handle('rec:put', (_e, r) => store.saveRecord(r));
+ipcMain.handle('rec:drop', (_e, id) => store.dropRecord(id));
 
 useScrypt(
   (pw, salt, { n, r, p }) =>
@@ -218,6 +231,7 @@ ipcMain.handle('app:pickModelsDir', async () => {
 ipcMain.handle('app:showFolder', (_e, w: string) => {
   const dirs: Record<string, string> = {
     logs: path.join(app.getPath('userData'), 'logs'),
+    research: path.join(app.getPath('userData'), 'research'),
     data: app.getPath('userData'),
   };
   void shell.openPath(dirs[w] ?? modelsDir());

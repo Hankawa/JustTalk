@@ -9,6 +9,7 @@ JustChat (called JustTalk until 0.3) is a social voice app first. Inner names ke
 3. Nobody's voice is used or shared without their consent, and real recordings never leave the computer.
 4. Measure before choosing. Keep failed experiments in `docs/research`.
 5. Say what is not verified. Tests on one computer are not tests between networks.
+6. Every computer does its own work. A desktop program that can recognise, translate and speak does so for its own person, even when somebody else in the call has a stronger graphics card, and keeps doing it when it is slow for a moment (captions carry what the voice cannot catch up with). Borrowing another computer is the fallback for those that cannot (the browser, missing models, no graphics card), or a choice the person makes. Continuity, stability and predictability come before using all the hardware in a call: don't add scheduling that moves work between computers while people talk (docs/research/14-shared-compute.md).
 
 ## How work goes: real use first
 

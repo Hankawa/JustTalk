@@ -49,6 +49,9 @@ export const caps = (c: any): Caps => ({
   ...(c?.paid ? { paid: true } : {}),
   ...(c?.spread ? { spread: true } : {}),
   ...(c?.busy ? { busy: true } : {}),
+  ...(c?.stay ? { stay: true } : {}),
+  ...(c?.zone === 'cn' || c?.zone === 'x' ? { zone: c.zone } : {}),
+  ...(typeof c?.since === 'number' && Number.isFinite(c.since) ? { since: c.since } : {}),
 });
 /** A recognised sentence, as `piece` and `heard` carry it. */
 export function readPiece(m: any): WirePiece | undefined {

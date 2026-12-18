@@ -1,19 +1,31 @@
 // What the browser remembers: the same keys as the desktop program's file, in IndexedDB. The browser may delete it ("clear site data"), so the interface
 // keeps reminding people of the identity card until they have saved one.
+import { headOf, readRecord, validRecordId, type CallRecord, type RecordHead } from '../shared/records.ts';
 const NAME = 'justtalk';
 let open: Promise<IDBDatabase> | undefined;
 const db = () =>
   (open ??= new Promise((ok, no) => {
-    const r = indexedDB.open(NAME, 1);
-    r.onupgradeneeded = () => {
-      r.result.createObjectStore('data');
-      r.result.createObjectStore('pictures');
-      r.result.createObjectStore('backups', { keyPath: 'at' });
+    // 2 (0.4.8): transcripts of calls
+    const r = indexedDB.open(NAME, 2);
+    r.onupgradeneeded = e => {
+      if (e.oldVersion < 1) {
+        r.result.createObjectStore('data');
+        r.result.createObjectStore('pictures');
+        r.result.createObjectStore('backups', { keyPath: 'at' });
+      }
+      if (e.oldVersion < 2) r.result.createObjectStore('records', { keyPath: 'id' });
     };
-    r.onsuccess = () => ok(r.result);
+    r.onsuccess = () => {
+      // another tab with a newer version wants to upgrade: let it, this one opens again when it needs to
+      r.result.onversionchange = () => {
+        r.result.close();
+        open = undefined;
+      };
+      ok(r.result);
+    };
     r.onerror = () => no(r.error);
   }));
-type Store = 'data' | 'pictures' | 'backups';
+type Store = 'data' | 'pictures' | 'backups' | 'records';
 async function run<T>(s: Store, mode: IDBTransactionMode, f: (o: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
   const t = (await db()).transaction(s, mode),
     r = f(t.objectStore(s));
@@ -61,4 +73,27 @@ export const pictures = {
     for (const h of Object.keys(await all('pictures')))
       if (!used.has(h)) await run('pictures', 'readwrite', o => o.delete(h));
   },
+};
+
+/** Transcripts somebody chose to keep (shared/records.ts). Like everything here, gone when the browser's site data is cleared. */
+export const records = {
+  async list(): Promise<RecordHead[]> {
+    const all = (await run('records', 'readonly', o => o.getAll())) as unknown[];
+    return all
+      .map(readRecord)
+      .filter((r): r is CallRecord => !!r)
+      .map(headOf)
+      .sort((a, b) => b.at - a.at);
+  },
+  get: async (id: string) =>
+    validRecordId(id) ? readRecord(await run('records', 'readonly', o => o.get(id))) : undefined,
+  async put(r: CallRecord) {
+    const x = readRecord(r);
+    if (x) await run('records', 'readwrite', o => o.put(x));
+  },
+  drop: (id?: string): Promise<void> =>
+    run<void>('records', 'readwrite', o => {
+      if (id === undefined) o.clear();
+      else if (validRecordId(id)) o.delete(id);
+    }),
 };

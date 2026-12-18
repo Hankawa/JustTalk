@@ -75,6 +75,8 @@ import type { Background, Caps, EngineStatus, LoreInput, VoiceProfile, Word } fr
 import type { ModelState } from '../engine/models.ts';
 import { makeT, UI_LANGS, type UiLang } from './i18n.ts';
 import type { UpdateState } from '../shared/update.ts';
+import type { CallRecord, RecLine, RecordHead } from '../shared/records.ts';
+import { mayResearch, Research } from './research.ts';
 
 export interface Settings {
   mic: string;
@@ -87,6 +89,8 @@ export interface Settings {
   spatial: boolean;
   aloud: boolean;
   tone: 'auto' | 'casual' | 'polite';
+  /** when speech this computer recognises is translated: sooner, whole sentences, or learnt from how each person pauses (engine/segmenter.ts) */
+  pace: 'quick' | 'auto' | 'whole';
   voiceShare: VoiceShare;
   callVoice: boolean;
   publicRelays: boolean;
@@ -96,6 +100,8 @@ export interface Settings {
   ui: UiLang;
   theme: 'system' | 'light' | 'dark';
   replay: boolean;
+  /** keep the transcript of every call, without asking each time (shared/records.ts) */ keepCalls: boolean;
+  /** research recordings may be started in a call; only offered to the owner (renderer/research.ts) */ research: boolean;
   ptt: boolean;
   device: string;
   /** system notifications while the window is not in front */
@@ -216,6 +222,9 @@ export interface Person extends Look {
   /** what they often say, when computers of others have to recognise it */ words?: string[];
   plain?: boolean;
   /** not a person: a computer that only translates */ helper?: boolean;
+  /** keeps a transcript of this call */ keeps?: boolean;
+  /** records this call for research; asked that their voice is not recorded */ researching?: boolean;
+  noRec?: boolean;
 }
 export interface ChatMsg {
   id: string;
@@ -255,6 +264,9 @@ export interface Call {
   /** whose computer has been asked to help */ asked?: string;
   /** background of a temporary room; lives as long as the room */ lore?: Background;
   /** lines somebody did not understand: line key -> their names */ huh: Record<string, string[]>;
+  /** I keep its transcript on this computer */ rec?: boolean;
+  /** I record it for research (voices and everything shown); I asked not to be recorded by somebody who does */ research?: boolean;
+  noRec?: boolean;
   /** line key -> a word worth remembering after a correction */ learn: Record<string, string>;
 }
 export interface State {
@@ -314,6 +326,8 @@ export interface State {
   incoming?: { from: string; secret: string; name: string; at: number };
   voice?: { id: string; /** sentences learned from */ n: number; /** only learned, never recorded */ only: boolean };
   toast?: { text: string; kind: 'info' | 'bad'; n: number };
+  /** transcripts kept on this computer, newest first; and the one of the call that just ended */ records: RecordHead[];
+  kept?: { id: string; n: number };
   invite?: { secret: string; name: string; ch?: InviteChannel };
   /** a friend code that came with a link */ adding?: string;
   /** when the identity card was last saved; only kept in browsers, which may forget everything */ cardAt?: number;
@@ -385,6 +399,7 @@ const DEF: Settings = {
   spatial: true,
   aloud: true,
   tone: 'auto',
+  pace: 'auto',
   voiceShare: 'all',
   callVoice: false,
   publicRelays: true,
@@ -394,6 +409,8 @@ const DEF: Settings = {
   ui: 'zh',
   theme: 'system',
   replay: true,
+  keepCalls: false,
+  research: false,
   ptt: false,
   device: 'auto',
   notify: true,
@@ -432,6 +449,24 @@ const GROUP_BEAT = 60e3;
 const MOVED = 25052;
 /** signed with the recovery key: the identity `content` is now the one in tag `p` */
 const RECOVERED = 25054;
+/** Time zones of mainland China. Which side of its border a computer is on decides which helper it borrows from first (net/plan.ts); a time zone
+ *  is what every computer knows without asking anybody, and it does not change during a call. */
+const CN_TZ = new Set([
+  'Asia/Shanghai',
+  'Asia/Chongqing',
+  'Asia/Chungking',
+  'Asia/Harbin',
+  'Asia/Urumqi',
+  'Asia/Kashgar',
+  'PRC',
+]);
+const ZONE: 'cn' | 'x' = (() => {
+  try {
+    return CN_TZ.has(Intl.DateTimeFormat().resolvedOptions().timeZone) ? 'cn' : 'x';
+  } catch {
+    return 'x';
+  }
+})();
 const STUN = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478', 'stun:stun.miwifi.com:3478'];
 const hueOf = (pk: string) => parseInt(pk.slice(0, 6), 16) % 360;
 const uiFrom = (l: string): UiLang => UI_LANGS.find(([c]) => l.toLowerCase().startsWith(c))?.[0] ?? 'en';
@@ -481,6 +516,14 @@ export class App {
   private sk!: Uint8Array;
   private voice?: VoiceProfile;
   private caps: Caps = NO;
+  /** when I came into the current call: helpers who came earlier keep their work (net/plan.ts) */
+  private since?: number;
+  private setSince(at?: number) {
+    this.since = at;
+    const { since: _, ...c } = this.caps;
+    this.caps = at ? { ...c, since: at } : c;
+    this.syncSelf();
+  }
   private clips?: ClipReceiver;
   private senders = new Map<string, ClipSender>();
   /** where each sentence lies in the replay buffer; `o` turns the engine's time into the buffer's, `p` holds its pieces */
@@ -515,6 +558,7 @@ export class App {
       gmsgs: {},
       moved: [],
       live: {},
+      records: [],
       pics: {},
       update: { state: 'idle' },
       set: DEF,
@@ -579,6 +623,7 @@ export class App {
     this.mixer.setMaster(set.volume);
     this.mixer.setDub(set.dub);
     void this.mixer.setOutput(set.spk);
+    void this.loadRecords();
     this.up({
       booted: true,
       onboarded: !!db.onboarded,
@@ -720,6 +765,7 @@ export class App {
     this.up({ busy: 'engine' });
     const st = await this.ai.start().catch(() => undefined);
     this.up({ busy: undefined, ...(st ? { engine: st } : {}) });
+    void this.ai.call('pace', { pace: this.state.set.pace }).catch(() => {});
     await this.refreshCaps();
     if (
       st &&
@@ -748,7 +794,11 @@ export class App {
       c: Caps = {
         ...raw,
         spread: true,
-        ...((this.state.set.holdBack || raw.busy) && raw.translate ? { busy: true } : {}),
+        stay: true,
+        zone: ZONE,
+        ...(this.since ? { since: this.since } : {}),
+        // only somebody's own choice; a computer that is slow for a moment keeps the work it has (see engine.ts, caps)
+        ...(this.state.set.holdBack && raw.translate ? { busy: true } : {}),
       };
     if (JSON.stringify(c) === JSON.stringify(this.caps)) return;
     const had = this.caps.hear;
@@ -853,6 +903,7 @@ export class App {
       this.signal.setMailboxes(this.mailboxes());
     }
     if (p.holdBack !== undefined) void this.refreshCaps();
+    if (p.pace !== undefined) void this.ai.call('pace', { pace: p.pace }).catch(() => {});
     if (p.voiceShare !== undefined || p.callVoice !== undefined || p.voiceAsked !== undefined) {
       this.syncSelf();
       this.mesh?.sendAll(this.card());
@@ -2482,7 +2533,6 @@ export class App {
     if (!c.speak) {
       if (stage('speak') === 'starting') return { k: 'via.starting' };
       if (stage('speak') !== 'ready') return { k: 'via.get', fix: 'ai' };
-      if (e?.slow) return { k: 'via.slow' };
       if (!e?.onGpu) return { k: 'via.cpu', fix: 'ai' };
     }
     return { k: 'via.other' };
@@ -2509,6 +2559,7 @@ export class App {
       line = `plan me=${who(me.id)} gpu=${e?.onGpu ? 1 : 0} slow=${e?.slow ? 1 : 0} | ${people} | ${plan}`;
     if (line === this.planLog) return;
     this.planLog = line;
+    this.research?.event({ ev: 'plan', line });
     void jt.log(line).catch(() => {});
   }
   // ---- the paid service, for browsers when nobody else can do it ------------------------------------------------------------------
@@ -3086,6 +3137,7 @@ export class App {
       this.patchCall({ micError: (e as Error).name });
     }
     if (this.state.call?.secret !== secret) return;
+    this.setSince(this.state.call?.since);
     const ice = [...this.iceServers(), ...(await this.homeIce())];
     this.screens = new Screens({
       send: (to, m) => void this.mesh?.send(to, m),
@@ -3093,6 +3145,8 @@ export class App {
       relayOnly: () => s.relayOnly && !!s.turn.url,
       changed: () => this.showsChanged(),
       stream: () => this.showsChanged(),
+      log: l => void jt.log?.(l).catch(() => {}),
+      name: id => this.nameOf(id),
     });
     if (this.state.call?.secret !== secret) return;
     this.mesh = new Mesh(
@@ -3103,7 +3157,14 @@ export class App {
       {
         join: id => this.peerIn(id),
         leave: id => this.peerOut(id),
-        track: (id, st) => void this.mixer.addRemote(id, st).then(() => this.refreshForeign(id)),
+        track: (id, st) => {
+          this.remote.set(id, st);
+          this.research?.stop(id.slice(0, 8)); // a new stream of the same person: a new file
+          void this.mixer.addRemote(id, st).then(() => {
+            this.refreshForeign(id);
+            this.researchTracks();
+          });
+        },
         open: id => {
           this.mesh?.send(id, this.card());
           this.screens?.tell(id);
@@ -3120,7 +3181,10 @@ export class App {
         },
         message: (id, m) => this.onPeer(id, m),
         bulk: (id, b) => this.clips?.push(id, b),
-        stats: (id, st) => this.patchPerson(id, { stats: st }),
+        stats: (id, st) => {
+          this.patchPerson(id, { stats: st });
+          this.logLink(id, st);
+        },
         full: () => {
           if (!this.state.call?.full) this.patchCall({ full: true });
         },
@@ -3131,11 +3195,193 @@ export class App {
       },
     );
     this.mesh.start();
+    if (s.keepCalls) this.keepCall(true);
     this.company();
     this.sayWhere(true);
     clearInterval(this.whereTimer);
     this.whereTimer = setInterval(() => this.sayWhere(true), 20e3);
     this.presence(false);
+  }
+  // ---- transcripts somebody chose to keep (shared/records.ts) ------------------------------------------------------------------
+  // Only on this computer or in this browser, never sent anywhere. Everybody in the call is told while it is kept (`rec` in the card).
+  private rec?: { r: CallRecord; keys: Map<string, number>; gone: Set<number>; timer?: ReturnType<typeof setTimeout> };
+  /** From what is on the screen now on: the lines of this call still shown, and everything after. */
+  keepCall(on: boolean) {
+    const c = this.state.call;
+    if (!c || !!c.rec === on) return;
+    if (on) {
+      const g = this.group(c.group);
+      this.rec = {
+        r: {
+          id: token(16),
+          at: c.since,
+          end: Date.now(),
+          place: g && g.name !== c.name ? `${g.name} · ${c.name}` : c.name,
+          kind: c.kind,
+          people: [this.state.me.name],
+          lines: [],
+        },
+        keys: new Map(),
+        gone: new Set(),
+      };
+      this.patchCall({ rec: true });
+      for (const l of c.lines) this.recLine(l);
+      for (const m of c.chat) if (!m.system) this.recChat(m);
+    } else {
+      this.recEnd();
+      this.patchCall({ rec: false });
+    }
+    this.mesh?.sendAll(this.card());
+    void jt.log?.(`transcript ${on ? 'kept' : 'no longer kept'}`).catch(() => {});
+  }
+  private recLine(l: Line) {
+    const r = this.rec;
+    if (!r) return;
+    const k = 'l' + l.key,
+      i = r.keys.get(k);
+    if (l.gone) {
+      if (i !== undefined) r.gone.add(i);
+      return this.recSoon();
+    }
+    if (!l.text.trim() || l.nonverbal) return;
+    const name = this.nameOf(l.who) || '…',
+      x: RecLine = {
+        at: l.at,
+        who: l.who,
+        name,
+        text: l.text,
+        ...(l.lang ? { lang: l.lang } : {}),
+        ...(l.out && l.out !== l.text ? { out: l.out, ...(l.outLang ? { outLang: l.outLang } : {}) } : {}),
+      };
+    if (i === undefined) {
+      r.keys.set(k, r.r.lines.length);
+      r.r.lines.push(x);
+    } else r.r.lines[i] = x;
+    if (!r.r.people.includes(name)) r.r.people.push(name);
+    this.recSoon();
+  }
+  private recChat(m: { id: string; who: string; name: string; text: string; at: number; out?: string }) {
+    const r = this.rec;
+    if (!r || !m.text.trim() || r.keys.has('m' + m.id)) return;
+    r.keys.set('m' + m.id, r.r.lines.length);
+    r.r.lines.push({ at: m.at, who: m.who, name: m.name, text: m.text, typed: true, ...(m.out ? { out: m.out } : {}) });
+    if (!r.r.people.includes(m.name)) r.r.people.push(m.name);
+    this.recSoon();
+  }
+  /** Written a few seconds after the last change, so that a crash loses little and a long call is not written with every word. */
+  private recSoon() {
+    const r = this.rec;
+    if (r && !r.timer) r.timer = setTimeout(() => void this.recSave(r), 4000);
+  }
+  private async recSave(r: NonNullable<typeof this.rec>) {
+    clearTimeout(r.timer);
+    r.timer = undefined;
+    const out = { ...r.r, end: Date.now(), lines: r.r.lines.filter((_, i) => !r.gone.has(i)) };
+    if (!out.lines.length) return;
+    await jt.records.put(out).catch(() => {});
+    await this.loadRecords();
+  }
+  private recEnd() {
+    const r = this.rec;
+    this.rec = undefined;
+    if (!r) return;
+    const n = r.r.lines.length - r.gone.size;
+    void this.recSave(r);
+    if (n > 0) this.up({ kept: { id: r.r.id, n } });
+  }
+  forgetKept() {
+    this.up({ kept: undefined });
+  }
+  async loadRecords() {
+    this.up({ records: await jt.records.list().catch(() => []) });
+  }
+  async dropRecord(id?: string) {
+    await jt.records.drop(id);
+    if (!id || this.state.kept?.id === id) this.up({ kept: undefined });
+    await this.loadRecords();
+  }
+  // ---- research recordings, the owner only (renderer/research.ts) --------------------------------------------------------------
+  private research?: Research;
+  /** the newest stream of every person, so that a recording started later finds it */
+  private remote = new Map<string, MediaStream>();
+  get mayResearch() {
+    return mayResearch(this.state.me.pk);
+  }
+  researchCall(on: boolean) {
+    const c = this.state.call;
+    if (!c || !!c.research === on || (on && !(this.mayResearch && this.state.set.research))) return;
+    const me = this.state.me,
+      people = () =>
+        (this.state.call?.people ?? c.people).map(p => ({
+          id: p.id,
+          name: p.name,
+          hears: p.hears,
+          ver: p.ver,
+          caps: p.caps,
+          helper: p.helper,
+          noRec: p.noRec,
+        }));
+    if (on) {
+      const g = this.group(c.group);
+      this.research = new Research({
+        app: this.state.info?.version,
+        me: { id: me.pk, name: me.name, hears: me.hears, from: me.from },
+        place: g && g.name !== c.name ? `${g.name} · ${c.name}` : c.name,
+        kind: c.kind,
+        callSince: c.since,
+        pace: this.state.set.pace,
+        device: this.state.engine?.device,
+        caps: this.caps,
+        people: people(),
+        tracks:
+          'NN-<first 8 of the public key>.webm: what that person sends; NN-me.webm: my microphone as sent; NN-heard.webm: everything played here',
+      });
+      this.keepCall(true);
+      this.patchCall({ research: true });
+      for (const l of c.lines) this.research.event({ ev: 'line', ...l, before: true });
+      this.researchTracks();
+    } else {
+      const r = this.research;
+      this.research = undefined;
+      void r?.close({ people: people() });
+      this.patchCall({ research: false });
+    }
+    this.mesh?.sendAll(this.card());
+    void jt.log?.(`research recording ${on ? 'started' : 'stopped'}`).catch(() => {});
+  }
+  /** I would rather not have my voice recorded by whoever records this call. */
+  skipResearch(on: boolean) {
+    if (!this.state.call || !!this.state.call.noRec === on) return;
+    this.patchCall({ noRec: on });
+    this.mesh?.sendAll(this.card());
+  }
+  /** Every voice that may be recorded is, those who asked not to be are not. */
+  private researchTracks() {
+    const r = this.research,
+      c = this.state.call;
+    if (!r || !c) return;
+    if (!r.has('me'))
+      r.track('me', this.mixer.sent(), { who: this.state.me.pk, name: this.state.me.name, what: 'sent' });
+    if (!r.has('heard')) r.track('heard', this.mixer.heard(), { what: 'played' });
+    for (const p of c.people) {
+      const k = p.id.slice(0, 8),
+        want = !p.noRec && !p.helper && this.remote.has(p.id);
+      if (want && !r.has(k)) r.track(k, this.remote.get(p.id), { who: p.id, name: p.name, hears: p.hears, ver: p.ver });
+      else if (!want && r.has(k)) r.stop(k);
+    }
+  }
+  private links = new Map<string, string>();
+  /** How the voice connection to each person goes, written down when it changes kind, beside the screens' connections (research 18). */
+  private logLink(id: string, st: PeerStats) {
+    const k = `${st.state}${st.lan ? ' lan' : ''}`;
+    const p = this.state.call?.people.find(x => x.id === id);
+    if (this.links.get(id) === k || st.state === 'connecting' || !p?.ver) return; // after their card, which says who it is
+    this.links.set(id, k);
+    void jt
+      .log?.(
+        `voice ${(this.nameOf(id) || id.slice(0, 6)).slice(0, 24)} ${k}${st.rttMs === undefined ? '' : ` ${st.rttMs} ms there and back`} (their version ${p.ver})`,
+      )
+      .catch(() => {});
   }
   private iceServers(): RTCIceServer[] {
     const t = this.state.set.turn;
@@ -3175,6 +3421,8 @@ export class App {
     try {
       const t = await this.openMic();
       this.mesh?.setTrack(t);
+      this.research?.stop('me');
+      this.researchTracks();
       this.patchCall({ micError: undefined });
     } catch (e) {
       this.mesh?.setTrack(null);
@@ -3184,6 +3432,11 @@ export class App {
   hangup() {
     const c = this.state.call;
     if (!c) return;
+    this.links.clear();
+    this.researchCall(false);
+    this.remote.clear();
+    this.recEnd();
+    this.setSince(undefined);
     this.reportCall();
     setTimeout(() => this.claim(), 50);
     this.sayWhere(false);
@@ -3348,11 +3601,19 @@ export class App {
     if (!c || c.chat.some(x => x.id === m.id)) return false;
     const l = this.look(m.who);
     this.patchCall({ chat: [...c.chat, { ...m, name: l.name, hue: l.hue }].slice(-300) });
+    this.recChat({ ...m, name: l.name });
+    this.research?.event({ ev: 'chat', ...m });
     return true;
   }
   private patchChat(id: string, out: string) {
     const c = this.state.call;
     if (c?.chat.some(x => x.id === id)) this.patchCall({ chat: c.chat.map(x => (x.id === id ? { ...x, out } : x)) });
+    const r = this.rec,
+      i = r?.keys.get('m' + id);
+    if (r && i !== undefined && r.r.lines[i]) {
+      r.r.lines[i] = { ...r.r.lines[i]!, out };
+      this.recSoon();
+    }
   }
   inviteToCall(pk: string) {
     const c = this.state.call;
@@ -3375,6 +3636,10 @@ export class App {
       callVoice: s.callVoice,
       // whoever listens for me is asked to send back what they understood
       ...(this.caps.hear ? {} : { own: 1 }),
+      // so that everybody here knows (0.4.8; earlier versions ignore it, and are named to the one who keeps it)
+      ...(this.state.call?.rec ? { rec: 1 } : {}),
+      ...(this.state.call?.research ? { ra: 1 } : {}),
+      ...(this.state.call?.noRec ? { nr: 1 } : {}),
     };
   }
   private syncSelf() {
@@ -3416,6 +3681,7 @@ export class App {
     if (p.plain) this.talk?.plain.add(id);
     this.lostSoon();
     this.patchCall({ ringing: undefined, people: [...c.people.filter(x => x.id !== id), p] });
+    this.research?.event({ ev: 'join', who: id });
     this.applyTune(id);
     this.company();
     this.loreSoon();
@@ -3423,6 +3689,9 @@ export class App {
   private peerOut(id: string) {
     const c = this.state.call,
       p = c?.people.find(x => x.id === id);
+    this.remote.delete(id);
+    this.research?.stop(id.slice(0, 8));
+    this.research?.event({ ev: 'leave', who: id });
     this.talk?.leave(id);
     /* drops their voice from memory too */ if (this.listening.delete(id)) this.ai.closeStream(id);
     this.mixer.remove(id);
@@ -3452,9 +3721,9 @@ export class App {
       ),
     );
   }
-  private system(kind: 'joined' | 'left', p: Person) {
+  private system(kind: 'joined' | 'left' | 'rec.on' | 'rec.off' | 'res.on' | 'res.off' | 'res.skip', p: Person) {
     const c = this.state.call;
-    if (c && this.state.set.sounds) this.mixer.chime(kind);
+    if (c && this.state.set.sounds && (kind === 'joined' || kind === 'left')) this.mixer.chime(kind);
     if (c)
       this.patchCall({
         chat: [
@@ -3510,6 +3779,20 @@ export class App {
         this.pictures.want(id, card.av);
         this.loreSoon();
         if (!person.ready) this.system('joined', { ...person, name });
+        this.research?.event({ ev: 'person', who: id, name, hears, ver: card.ver, caps: k, from: m.from });
+        if (!!m.ra !== !!person.researching) {
+          this.patchPerson(id, { researching: !!m.ra });
+          if (m.ra || person.ready) this.system(m.ra ? 'res.on' : 'res.off', { ...person, name });
+        }
+        if (!!m.nr !== !!person.noRec) {
+          this.patchPerson(id, { noRec: !!m.nr });
+          if (m.nr && this.research) this.system('res.skip', { ...person, name });
+          this.researchTracks();
+        }
+        if (!!m.rec !== !!person.keeps) {
+          this.patchPerson(id, { keeps: !!m.rec });
+          if (m.rec || person.ready) this.system(m.rec ? 'rec.on' : 'rec.off', { ...person, name });
+        }
         if (person.friend && !m.helper) this.patchFriend(id, { ...card, seen: Date.now() }, true);
         if (m.callVoice) this.callVoiceOk.add(id);
         else this.callVoiceOk.delete(id);
@@ -3535,6 +3818,7 @@ export class App {
         this.patchPerson(id, { muted: !!m.on, talking: false });
         break;
       case 'talk':
+        this.research?.event({ ev: 'talk', who: id, on: !!m.on, u });
         // for somebody heard here, the lines carry this engine's numbers; theirs would land on other sentences
         if (!this.listening.has(id)) this.mark(id, u, !!m.on);
         this.patchPerson(id, { talking: !!m.on });
@@ -3757,6 +4041,8 @@ export class App {
   private putLine(l: Line) {
     const c = this.state.call;
     if (!c) return;
+    this.recLine(l);
+    this.research?.event({ ev: 'line', ...l });
     if (l.gone) return this.patchCall({ lines: c.lines.filter(x => x.key !== l.key) });
     const i = c.lines.findIndex(x => x.key === l.key);
     this.patchCall({ lines: i >= 0 ? c.lines.map((x, k) => (k === i ? l : x)) : [...c.lines, l].slice(-200) });

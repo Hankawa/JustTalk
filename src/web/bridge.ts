@@ -13,7 +13,7 @@ import {
 } from '../shared/card.ts';
 import { getPublicKey, hexToBytes, token } from '../net/crypto.ts';
 import type { UpdateState } from '../shared/update.ts';
-import { data, pictures } from './db.ts';
+import { data, pictures, records } from './db.ts';
 import { WebEngine } from './engine.ts';
 
 declare const __VERSION__: string;
@@ -170,6 +170,7 @@ const bridge: Bridge = {
   pictures: () => pictures.all(),
   savePicture: (h, b) => pictures.save(h, b),
   keepPictures: h => pictures.keep(h),
+  records,
   reload: async () => location.reload(),
   linkTaken: taken,
   openExternal: u => {

@@ -282,6 +282,14 @@ const start = async x => {
 };
 await start(call);
 await shot('call', () => {});
+// somebody records for research, I keep a transcript (0.4.8); and the owner's own button, as the owner would see it
+await start({ ...call, rec: true, people: [person(P[0], { researching: true }), ...call.people.slice(1)] });
+await shot('call-rec', async () => {
+  await p.evaluate(() => {
+    Object.defineProperty(window.__jt, 'mayResearch', { get: () => true, configurable: true });
+    window.__jt.setSetting({ research: true });
+  });
+});
 await shot('choose', async () => {
   await choosing(p);
   await p.locator('.bar .ctl').nth(2).click();

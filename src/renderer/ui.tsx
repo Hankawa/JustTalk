@@ -15,6 +15,7 @@ import { CardDialog, Elsewhere } from './ui/card.tsx';
 import { Download, GiveModels, Helping, progress, Upgrade, VoiceNotes } from './ui/models.tsx';
 import { KeepSafe, Start } from './ui/web.tsx';
 import './styles.css';
+import { KeptStrip, RecordsDialog, ResearchAsk } from './ui/records.tsx';
 
 /** Tells about a new version once; never in the middle of a call. */
 function UpdateStrip({ ask }: { ask: (d: string) => void }) {
@@ -134,6 +135,7 @@ function Root() {
           <Sidebar ask={ask} />
           <div className="view">
             <UpdateStrip ask={ask} />
+            <KeptStrip ask={ask} />
             <GiveModels />
             <Helping />
             <VoiceNotes />
@@ -155,6 +157,8 @@ function Root() {
       {dlg === 'group' && <NewGroup close={close} />}
       {dlg === 'invite' && <CallInvite close={close} />}
       {dlg?.startsWith('settings') && <SettingsView tab={dlg.split(':')[1] ?? 'me'} close={close} />}
+      {dlg?.startsWith('records') && <RecordsDialog id={dlg.split(':')[1]} close={close} />}
+      {dlg === 'research' && <ResearchAsk close={close} />}
       {s.cardIn && <CardDialog info={s.cardIn} />}
       {s.invite && s.onboarded && <Invited />}
       {s.incoming && <Incoming key={s.incoming.secret} />}

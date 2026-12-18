@@ -90,6 +90,19 @@ export class Mixer {
     this.master.connect(lim).connect(this.ctx.destination);
     this.ready = this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
   }
+  private heardOut?: MediaStreamAudioDestinationNode;
+  /** Everything this computer plays, voices and translations, as one stream (renderer/research.ts). */
+  heard(): MediaStream {
+    if (!this.heardOut) {
+      this.heardOut = this.ctx.createMediaStreamDestination();
+      this.master.connect(this.heardOut);
+    }
+    return this.heardOut.stream;
+  }
+  /** What the microphone sends to the others, for the same purpose. */
+  sent(): MediaStream | undefined {
+    return this.mic?.out.stream;
+  }
   async setOutput(id: string) {
     try {
       await (this.ctx as any).setSinkId(id === 'default' ? '' : id);

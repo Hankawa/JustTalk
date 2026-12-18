@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { NativeServer, listGpus, reapStale, type Gpu } from './native.ts';
 import { recogniser, settled, Tongues, unprompted, type Hear } from './asr.ts';
-import { FAST, SLOW, Segmenter } from './segmenter.ts';
+import { FAST, SLOW, Segmenter, type Pace } from './segmenter.ts';
 import { Translator, type Tone, type Turn } from './mt.ts';
 import { Speaker, blend, validProfile, type VoiceProfile, WorldSpeaker } from './tts.ts';
 import { ModelStore } from './models.ts';
@@ -109,13 +109,14 @@ export class Engine extends EventEmitter {
     return {
       hear: s.hear === 'ready',
       translate: s.translate === 'ready',
-      speak: s.speak === 'ready' && !this.slow.first && (!!this.gpu || this.probeResult?.verdict !== 'captions'),
+      // Whether this computer can dub is decided by what it is (a graphics card, or a test that showed it keeps up), never by how it is doing
+      // this minute: a computer that falls behind goes on with its own work and lets captions carry the moment (net/interpreter.ts), instead
+      // of handing it to somebody else's and back (docs/research/14-shared-compute.md).
+      speak: s.speak === 'ready' && (!!this.gpu || this.probeResult?.verdict !== 'captions'),
       writes: LANGS.map(l => l.code),
       says: LANGS.filter(l => !l.world || this.canWorld()).map(l => l.code),
-      // what the computer is, not how it is doing: falling behind stops its dubbing above and puts it last among helpers below,
-      // but it still recognises and translates, so that people who depend on it keep their captions (docs/research/14-shared-compute.md)
+      // what the computer is, not how it is doing
       power: this.gpu && !this.gpu.integrated ? 3 : this.probeResult?.verdict === 'smooth' ? 2 : 1,
-      ...(this.slow.first || this.slow.world ? { busy: true } : {}),
     };
   }
   private changed = () => this.emit('status', this.status());
@@ -301,11 +302,11 @@ export class Engine extends EventEmitter {
       this.gpu.totalMB >= 7000 &&
       this.models.ready(['tts-world']) &&
       this.mouth?.state === 'ready' &&
-      this.extra?.state !== 'failed' &&
-      !this.slow.world
+      this.extra?.state !== 'failed'
     );
   }
-  /** Three sentences in a row slower than speech: stop dubbing, let captions or somebody else take over, and look again later. */
+  /** Three sentences in a row slower than speech: said in the engine's state, and looked at again later. The work stays here; captions carry
+   *  what the voice cannot catch up with (net/interpreter.ts). */
   private pace(k: 'first' | 'world', rtf: number) {
     const l = this.paces[k];
     l.push(rtf);
@@ -511,8 +512,14 @@ export class Engine extends EventEmitter {
       Math.floor(Date.now() / 1000) - 1_700_000_000,
       who,
     ); // ids keep rising across restarts, so listeners never mistake new speech for a repeat
+    seg.pace = this.speechPace;
     this.streams.set(id, { who, seg, base });
     return true;
+  }
+  private speechPace: Pace = 'auto';
+  setPace(p: unknown) {
+    this.speechPace = p === 'quick' || p === 'whole' ? p : 'auto';
+    for (const s of this.streams.values()) s.seg.pace = this.speechPace;
   }
   pushAudio(id: string, pcm24k: Float32Array) {
     this.streams.get(id)?.seg.push(pcm24k);

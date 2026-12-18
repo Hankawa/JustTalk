@@ -70,6 +70,8 @@ export const FAST: SegConfig = {
   maxSec: 9,
   windowSec: 18,
 };
+/** What the person at this computer prefers: translations sooner, or whole sentences. `auto`: as before 0.4.8. */
+export type Pace = 'quick' | 'auto' | 'whole';
 export const SLOW: SegConfig = {
   partialMs: 1100,
   pauseMs: 520,
@@ -238,6 +240,12 @@ export class Segmenter {
 
   private loudness = new Loudness();
   /** the silence was noticed by loudness, so it is not reported late */ private exact = false;
+  pace: Pace = 'auto';
+  /** How much longer than the configured time a pause that may not be an end is waited out. Learning this per speaker during a call was tried
+   *  and dropped: waits that change mid-call turned a speaker's switch into another language into an English translation (research 18 §4). */
+  private stretch() {
+    return this.pace === 'quick' ? 0.8 : this.pace === 'whole' ? 1.6 : 1;
+  }
 
   private step(speech: boolean, loud = true) {
     const voice = speech && (loud || !this.cfg.byEar),
@@ -299,10 +307,17 @@ export class Segmenter {
                 ? c.hangMs
                 : p >= FINISHED
                   ? c.quickMs
-                  : c.pauseMs;
-      if (quiet >= pause) this.commit(Math.min(now, this.lastVoice + Math.round(RATE * 0.15)));
+                  : c.pauseMs,
+        // a sentence that clearly ended goes at once whatever the preference; one that may go on waits as the person at this computer prefers
+        wait =
+          pause === c.quickMs
+            ? pause + (this.pace === 'whole' ? 150 : 0)
+            : pause === c.brokenMs
+              ? pause * Math.max(1, this.stretch())
+              : pause * this.stretch();
+      if (quiet >= wait) this.commit(Math.min(now, this.lastVoice + Math.round(RATE * 0.15)));
     }
-    if (quiet >= c.endMs && !this.open) {
+    if (quiet >= c.endMs * (this.pace === 'whole' ? 1.3 : 1) && !this.open) {
       this.inUtt = false;
       const u = this.uid;
       this.h.speech?.(u, false);
@@ -359,7 +374,12 @@ export class Segmenter {
       if (!text) return;
       this.cur = text;
       this.h.partial?.(uid, this.seq, text, this.who?.of(text, this.lang) ?? this.lang);
-      const cut = this.open ? stableCut(text, this.prev, (now - this.voiceFrom) / RATE, this.lang, this.cfg) : 0;
+      // whole sentences: a clause is sent ahead while the person still talks only when it is twice as long
+      const c =
+          this.pace === 'whole'
+            ? { ...this.cfg, clauseSec: this.cfg.clauseSec * 2, sentenceSec: this.cfg.sentenceSec * 1.5 }
+            : this.cfg,
+        cut = this.open ? stableCut(text, this.prev, (now - this.voiceFrom) / RATE, this.lang, c) : 0;
       this.prev = text;
       if (cut) {
         const head = text.slice(0, cut),

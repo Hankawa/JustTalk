@@ -3,6 +3,7 @@ import type { ModelState } from '../engine/models.ts';
 import type { Lang } from '../shared/langs.ts';
 import type { UpdateState } from '../shared/update.ts';
 import type { CloudState } from '../web/cloud.ts';
+import type { CallRecord, RecordHead } from '../shared/records.ts';
 export type { CloudState };
 export type CardInfo = { kind: 'identity'; at: number } | { kind: 'name'; code: string; name: string };
 export interface CardOwner {
@@ -66,6 +67,15 @@ export interface Bridge {
   pictures(): Promise<Record<string, string>>;
   savePicture(hash: string, b64: string): Promise<void>;
   keepPictures(hashes: string[]): Promise<void>;
+  /** research recordings, desktop only (renderer/research.ts) */
+  research?: { put(id: string, file: string, data: string | Uint8Array, append: boolean): Promise<void> };
+  /** transcripts somebody chose to keep (shared/records.ts); `drop()` without an id deletes all */
+  records: {
+    list(): Promise<RecordHead[]>;
+    get(id: string): Promise<CallRecord | undefined>;
+    put(r: CallRecord): Promise<void>;
+    drop(id?: string): Promise<void>;
+  };
   setBackground(p: { tray?: boolean; ui?: string; dnd?: boolean }): Promise<void>;
   checkUpdate(): Promise<void>;
   downloadUpdate(): Promise<void>;
@@ -75,7 +85,7 @@ export interface Bridge {
   openExternal(u: string): void;
   pickModel(): Promise<string[]>;
   pickModelsDir(): Promise<string | undefined>;
-  showFolder(w: 'logs' | 'models' | 'data'): void;
+  showFolder(w: 'logs' | 'models' | 'data' | 'research'): void;
   inCall(b: boolean): void;
   attention(): void;
   focus(): void;

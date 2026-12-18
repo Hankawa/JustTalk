@@ -2,6 +2,19 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.8 – 2026-12-18
+
+### Added
+- Call transcripts, kept only if somebody chooses to: "Keep transcript" in the call, or Settings → Privacy for every call (off by default). Everybody in the call sees who keeps one (`rec` in `info`; earlier versions are not told, and the one who keeps it is shown their names). Lines as shown on screen with their translation, and typed messages, from what is still on screen when it is switched on. Desktop: one file per call in `records/`; browser: IndexedDB (database version 2). Never uploaded, not in the identity card. Readable after leaving and after a restart, from the home page, Settings and a strip after the call; copy, save as text, delete one or all (docs/research/18-steady-calls.md §3)
+- "When to translate" (Settings → Languages, desktop): sooner (waits at pauses that may not be an end ×0.8) / auto (as before) / whole sentences (×1.6, +150 ms after a finished sentence, clauses sent ahead only when twice as long). On synthetic halves of sentences with a pause between them, whole sentences keeps 8, 7, 6 and 3 of 10 together at pauses of 0.5 to 1.4 s, where auto keeps 6, 3, 3 and 1, at about 160 ms more per sentence. Learning each speaker's pauses during a call was tried and dropped: it turned a speaker's switch into an undeclared language into an English translation in the four-person test (§4)
+- Research recordings, offered to one identity only (a hash of its key in `renderer/research.ts`), desktop, off unless switched on in Settings and started in a call after a reminder to ask everyone first. Every voice on its own Opus track (as the recogniser hears it), the own microphone, everything played, and `events.jsonl` with every caption change, speaking, chat, people and plan, all on one clock, in `research/<date-time>/`. Everybody sees it (`ra`) and can keep their voice out (`nr`). Never uploaded (§5)
+- Screen sharing writes every connection attempt to `logs/call.log` (desktop): when, how long, which kinds of addresses and round trip, and on failure what both sides gathered; the voice connection to each person beside it
+
+### Changed
+- Every computer does its own work (AGENTS.md principle 6). Falling behind no longer takes away `caps.speak` or the second voice's languages, and no longer marks a computer `busy`: captions carry what the voice cannot catch up with, the work stays. Only the owner's "other computers first" sets `busy` (docs/research/14-shared-compute.md)
+- Helpers (0.4.8, `caps.stay`, used once everybody has it): a helper keeps its work when a stronger computer joins later (`caps.since`); among helpers the one that keeps the speech on one side of the border of mainland China comes first (`caps.zone`, from the time zone). Replaces the 0.4.0 hash spread, which moved speakers whenever a helper came or went
+- Screen sharing: a connection that is not up within 6 s is made again (then 1.5 s longer each time), for as long as the viewer waits; a lost one after 5 s. Attempts are numbered (`n` in `ssdp`/`sice`), so a late answer of an earlier one cannot spoil the next. The picture is shown only once the connection is up, with "Connecting…" and "Trying again…" while it waits; no black picture first. An unanswered connection no longer blocks all later requests (the likely reason a second share never showed)
+
 ## 0.4.7 – 2026-12-18
 
 ### Added

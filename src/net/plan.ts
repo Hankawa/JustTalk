@@ -27,18 +27,28 @@ export function assignee(s: Member, l: Member, all: Member[]): { id: string; aud
   if (s.voiceShare === 'self' && full(s, to)) return { id: s.id, audio: true }; // "my voice never leaves this computer"
   if ((full(l, to) && mayHear(l, s)) || (writes(l, to) && speaks(l, to) && s.caps.hear))
     return { id: l.id, audio: true };
-  // Since 0.4.0 several helpers share the work: each speaker goes to one of the strongest, picked by a hash of both names, so that a
-  // speaker's speech is recognised once and the next speaker lands elsewhere. Somebody who asked to hold back comes last. Earlier
-  // versions always pick the strongest; while one of them is here, everybody does, or they would disagree about who works.
-  const spread = all.every(m => m.caps.spread),
-    rank = (m: Member) => [spread && m.caps.busy ? 1 : 0, -m.caps.power, spread ? mix(s.id, m.id) : 0],
+  // Which helper, when one is needed:
+  // * 0.4.8 (`stay`): a helper keeps the work it has. Somebody who asked to hold back comes last; then a helper that keeps the speech
+  //   on one side of the border of mainland China (fewest crossings, then the listener's side); then whoever came into the call first,
+  //   so that a stronger computer arriving later takes nothing away; then the strongest (docs/research/14-shared-compute.md).
+  // * 0.4.0 to 0.4.7 (`spread`): each speaker to one of the strongest, picked by a hash of both names, which moved speakers whenever a
+  //   helper came or went. Earlier: always the strongest.
+  // While one older version is here everybody follows the oldest rule present, or they would disagree about who works.
+  const stay = all.every(m => m.caps.stay),
+    spread = all.every(m => m.caps.spread),
+    cross = (a: Member, b: Member) => (a.caps.zone && b.caps.zone && a.caps.zone !== b.caps.zone ? 1 : 0),
+    rank = (m: Member) =>
+      stay
+        ? [m.caps.busy ? 1 : 0, cross(s, m) + cross(m, l), cross(m, l), m.caps.since ?? 9e15, -m.caps.power]
+        : [spread && m.caps.busy ? 1 : 0, -m.caps.power, spread ? mix(s.id, m.id) : 0],
     best = (can: (m: Member) => boolean) =>
       all
         .filter(m => m.id !== s.id && m.id !== l.id && m.connected && m.caps.power >= 2 && can(m))
         .sort((a, b) => {
           const x = rank(a),
             y = rank(b);
-          return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || (a.id < b.id ? -1 : 1);
+          for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! - y[i]!;
+          return a.id < b.id ? -1 : 1;
         })[0];
   const help = best(m => full(m, to) && mayHear(m, s));
   // the speaker's own computer comes before helpers, unless it holds back and a helper doesn't

@@ -1,7 +1,8 @@
-// Everything the app remembers on this computer: one JSON file, plus a folder of pictures.
+// Everything the app remembers on this computer: one JSON file, plus a folder of pictures, plus transcripts somebody chose to keep.
 import { app, safeStorage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { headOf, readRecord, validRecordId, type CallRecord, type RecordHead } from '../shared/records.ts';
 
 /** Encrypted with the Windows account (DPAPI): identity key, voice profile and what it was learned from. */
 const SECRET = new Set(['sk', 'voice', 'learned']);
@@ -116,6 +117,43 @@ export class Store {
     if (!Store.valid(h) || typeof b64 !== 'string' || b64.length > 280_000) return; // a chat picture is up to 200 KB (net/pictures.ts)
     fs.mkdirSync(this.pictureDir, { recursive: true });
     fs.writeFileSync(path.join(this.pictureDir, h + '.webp'), Buffer.from(b64, 'base64'));
+  }
+  // ---- transcripts of calls, one file each (shared/records.ts) ----
+  private get recordDir() {
+    return path.join(app.getPath('userData'), 'records');
+  }
+  records(): RecordHead[] {
+    const out: RecordHead[] = [];
+    try {
+      for (const f of fs.readdirSync(this.recordDir)) {
+        const r = f.endsWith('.json') ? this.record(f.slice(0, -5)) : undefined;
+        if (r) out.push(headOf(r));
+      }
+    } catch {
+      /* none yet */
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+  record(id: unknown): CallRecord | undefined {
+    if (!validRecordId(id)) return undefined;
+    try {
+      return readRecord(JSON.parse(fs.readFileSync(path.join(this.recordDir, id + '.json'), 'utf8')));
+    } catch {
+      return undefined;
+    }
+  }
+  saveRecord(r: unknown) {
+    const x = readRecord(r);
+    if (!x) return;
+    fs.mkdirSync(this.recordDir, { recursive: true });
+    const f = path.join(this.recordDir, x.id + '.json');
+    fs.writeFileSync(f + '.tmp', JSON.stringify(x));
+    fs.renameSync(f + '.tmp', f);
+  }
+  /** One, or with no id all of them. */
+  dropRecord(id?: unknown) {
+    if (id === undefined || id === null) return fs.rmSync(this.recordDir, { recursive: true, force: true });
+    if (validRecordId(id)) fs.rmSync(path.join(this.recordDir, id + '.json'), { force: true });
   }
   /** Forgets pictures nobody uses any more. */
   keepPictures(hashes: unknown) {

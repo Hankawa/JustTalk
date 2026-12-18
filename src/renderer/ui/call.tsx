@@ -365,6 +365,66 @@ function Timeline({ c, g }: { c: Call; g?: Group }) {
     </div>
   );
 }
+/** Somebody records this call for research, voices included: always in sight, and everybody can keep their own voice out. */
+function Researching({ c }: { c: Call }) {
+  const t = useT(),
+    them = c.people.filter(p => p.researching && !p.helper);
+  if (c.research) {
+    const skip = c.people.filter(p => p.noRec).map(p => app.nameOf(p.id)),
+      old = c.people.filter(p => !p.helper && p.ver && older(p.ver, '0.4.8')).map(p => app.nameOf(p.id));
+    return (
+      <div className="strip bad">
+        <I n="mic" s={18} />
+        <span className="txt">
+          {t('res.me')}
+          {!!skip.length && <small> {t('res.skipped', { a: skip.join(', ') })}</small>}
+          {!!old.length && <small> {t('rec.old', { a: old.join(', ') })}</small>}
+        </span>
+      </div>
+    );
+  }
+  if (!them.length) return null;
+  return (
+    <div className="strip bad">
+      <I n="mic" s={18} />
+      <span className="txt">{t('res.on', { a: them.map(p => app.nameOf(p.id)).join(', ') })}</span>
+      <button className="btn soft" onClick={() => app.skipResearch(!c.noRec)}>
+        {t(c.noRec ? 'res.unskip' : 'res.skip')}
+      </button>
+    </div>
+  );
+}
+/** Who keeps a transcript of this call: always in sight while somebody does. Versions before 0.4.8 are not told, so the one who keeps it is told who. */
+function Keeping({ c, ask }: { c: Call; ask: Ask }) {
+  const t = useT(),
+    others = c.people.filter(p => p.keeps && !p.helper).map(p => app.nameOf(p.id)),
+    old = c.rec ? c.people.filter(p => !p.helper && p.ver && older(p.ver, '0.4.8')).map(p => app.nameOf(p.id)) : [];
+  if (!c.rec && !others.length) return null;
+  const who = new Intl.ListFormat(app.state.set.ui, { type: 'conjunction' }).format([
+    ...(c.rec ? [t('rec.you')] : []),
+    ...others,
+  ]);
+  return (
+    <div className="strip keeps">
+      <I n="note" s={18} />
+      <span className="txt">
+        {t('rec.who', { a: who })}
+        {!!old.length && <small> {t('rec.old', { a: old.join(', ') })}</small>}
+      </span>
+      {c.rec && (
+        <button className="btn text" onClick={() => ask('records')}>
+          {t('rec.all')}
+        </button>
+      )}
+    </div>
+  );
+}
+const older = (a: string, b: string) => {
+  const x = a.split('.').map(Number),
+    y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return false;
+};
 export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Group; ch: string } }) {
   const s = useApp(),
     t = useT(),
@@ -436,6 +496,8 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
         {held && <div className="strip bad">{t('m.held.me')}</div>}
         {c.full && <div className="strip bad">{t('call.full')}</div>}
         {c.lost && <Lost c={c} />}
+        <Researching c={c} />
+        <Keeping c={c} ask={ask} />
         <Showing c={c} />
         <Watch c={c} />
         <div className="stage" data-n={n}>
@@ -489,6 +551,25 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
             <span>{t(s.set.aloud ? 'aloud' : 'aloud.off')}</span>
           </button>
           <ShowButton c={c} />
+          <button
+            className={'ctl rec' + (c.rec ? ' on' : '')}
+            aria-pressed={!!c.rec}
+            title={t(c.rec ? 'rec.stop.d' : 'rec.keep.d')}
+            onClick={() => app.keepCall(!c.rec)}
+          >
+            <I n="note" s={22} />
+            <span>{t(c.rec ? 'rec.keeping' : 'rec.keep')}</span>
+          </button>
+          {app.mayResearch && s.set.research && (
+            <button
+              className={'ctl res' + (c.research ? ' on' : '')}
+              aria-pressed={!!c.research}
+              onClick={() => (c.research ? app.researchCall(false) : ask('research'))}
+            >
+              <I n="wave" s={22} />
+              <span>{t(c.research ? 'res.stop' : 'res.btn')}</span>
+            </button>
+          )}
           <button className="ctl" onClick={() => ask('settings:audio')}>
             <I n="gear" s={22} />
             <span>{t('settings')}</span>

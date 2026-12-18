@@ -98,7 +98,7 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 
 | `t` | Meaning | Since |
 |---|---|---|
-| `info` | profile, abilities (`caps`), sharing of the voice; `own`: tell me what you understood of me, `words`: what I often say, only sent when somebody else's computer listens for me, `helper`: only translates (0.3.0); `from`: the country the person's way of speaking comes from, ISO 3166 (0.4.3) | |
+| `info` | profile, abilities (`caps`), sharing of the voice; `own`: tell me what you understood of me, `words`: what I often say, only sent when somebody else's computer listens for me, `helper`: only translates (0.3.0); `from`: the country the person's way of speaking comes from, ISO 3166 (0.4.3); `rec`: keeps a transcript of this call, shown to everybody (0.4.8, ignored before); `ra`: records this call for research, voices included, shown to everybody (0.4.8); `nr`: please don't record my voice (0.4.8). In `caps` since 0.4.8: `stay` (helpers keep their work, see plan.ts), `zone` (`cn` or `x`, from the time zone), `since` (when it came into the call); while one member lacks `stay`, everybody uses the 0.4.0 rule | |
 | `voice` | description of a voice, or its withdrawal | |
 | `cvoice` | permission to use a voice stored with a paid service | 0.3.0 |
 | `talk` `part` `tent` `piece` `void` | speech being recognised | |
@@ -108,6 +108,6 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 | `mute` `chat` `lore` | | |
 | `shr` | I show something, or no longer | 0.3.0 |
 | `swant` | I want to see it at this size, or not at the moment, or no longer; `pre`: connect now without pictures or sound, so that watching starts at once (0.4.7, ignored before) | 0.3.0 |
-| `ssdp` `sice` | connection for it | 0.3.0 |
+| `ssdp` `sice` | connection for it; `n`: which attempt, so that answers and addresses of an earlier one are dropped; the sharer makes a new one when it does not come up within seconds (0.4.8, absent before and then accepted as before) | 0.3.0 |
 
 **Who does the work** (`src/net/plan.ts`) is decided by every program alone, from the same `caps` of everybody present; there is no negotiation, so all of them must use the same rule. Since 0.4.0 `caps.spread` says that a program shares the work between several helpers by speaker, and `caps.busy` that its owner wants other computers to go first. The new rule applies only while every member announces `spread`; as long as one 0.3.x program is present, everybody uses the old one (the strongest helper does everything), and `busy` is ignored.

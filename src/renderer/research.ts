@@ -1,0 +1,65 @@
+// Research recordings: a whole call, every voice on a track of its own and everything that was shown, so that recognition, cutting, mixed
+// languages and people talking at once can be studied and replayed afterwards (docs/research/18-steady-calls.md §5).
+// * Only for the owner's identity (OWNER is a hash of it), only in the desktop program, off unless switched on in a call.
+// * Everybody in the call is told (\`ra\` in the card) and can keep their own voice out (\`nr\`); the voices of those are not recorded.
+// * Files stay in the data folder, under research/<call>/: never uploaded, not in the identity card, not in backups.
+import { jt } from './engine-client.ts';
+import { tagHash } from '../net/crypto.ts';
+
+/** tagHash('research-owner:' + public key) of the one identity that may record */
+const OWNER = '771b7c64a546e6b91ba265a1c145be072e4850b4';
+export const mayResearch = (pk: string) => !jt.web && !!jt.research && tagHash('research-owner:' + pk) === OWNER;
+
+export class Research {
+  readonly id: string;
+  private recs = new Map<string, MediaRecorder>();
+  private n = 0;
+  private q: Promise<unknown> = Promise.resolve();
+  constructor(meta: Record<string, unknown>) {
+    const d = new Date();
+    this.id = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+    this.put('meta.json', JSON.stringify({ ...meta, began: Date.now(), format: 1 }, null, 1), false);
+    this.event({ ev: 'begin' });
+  }
+  /** Everything is written in the order it happens, one file at a time. */
+  private put(file: string, data: string | Uint8Array | Blob, append = true) {
+    this.q = this.q
+      .then(async () =>
+        jt.research!.put(this.id, file, data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data, append),
+      )
+      .catch(() => {});
+  }
+  /** One line of events.jsonl, with this computer's time in milliseconds. */
+  event(e: Record<string, unknown>) {
+    this.put('events.jsonl', JSON.stringify({ at: Date.now(), ...e }) + '\n');
+  }
+  /** A voice, from now on, into a file of its own (Opus in WebM, 64 kbit/s). A new stream of the same person starts a new file. */
+  track(key: string, s: MediaStream | undefined, info: Record<string, unknown>) {
+    this.stop(key);
+    const a = s?.getAudioTracks().filter(t => t.readyState === 'live') ?? [];
+    if (!a.length) return;
+    const file = `${String(++this.n).padStart(2, '0')}-${key.replace(/[^\w-]/g, '').slice(0, 24)}.webm`,
+      r = new MediaRecorder(new MediaStream(a), { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 64000 });
+    r.ondataavailable = e => e.data.size && this.put(file, e.data);
+    r.onstart = () => this.event({ ev: 'track', key, file, ...info });
+    r.start(2000);
+    this.recs.set(key, r);
+  }
+  stop(key: string) {
+    const r = this.recs.get(key);
+    if (!r) return;
+    this.recs.delete(key);
+    if (r.state !== 'inactive') r.stop();
+    this.event({ ev: 'track-end', key });
+  }
+  has(key: string) {
+    return this.recs.has(key);
+  }
+  async close(meta: Record<string, unknown>) {
+    for (const k of [...this.recs.keys()]) this.stop(k);
+    await new Promise(r => setTimeout(r, 300)); // the last pieces of every file
+    this.event({ ev: 'end' });
+    this.put('end.json', JSON.stringify({ ...meta, ended: Date.now() }, null, 1), false);
+    await this.q;
+  }
+}

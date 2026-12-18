@@ -147,6 +147,19 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
             ['polite', t('tone.polite')],
           ]}
         />
+        {!jt.web && (
+          <Seg
+            label={t('pace')}
+            v={x.pace}
+            set={v => put({ pace: v })}
+            o={[
+              ['quick', t('pace.quick')],
+              ['auto', t('auto')],
+              ['whole', t('pace.whole')],
+            ]}
+          />
+        )}
+        {!jt.web && <p className="sub">{t('pace.d')}</p>}
         <div className="row">
           <b>{t('uilang')}</b>
           <UiLangSelect />
@@ -251,6 +264,20 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           ))}
         </dl>
         <Switch label={t('priv.replay')} hint={t('priv.replay.d')} on={x.replay} set={v => put({ replay: v })} />
+        <Switch label={t('rec.auto')} hint={t('rec.auto.d')} on={x.keepCalls} set={v => put({ keepCalls: v })} />
+        {app.mayResearch && (
+          <>
+            <Switch label={t('res.set')} hint={t('res.set.d')} on={x.research} set={v => put({ research: v })} />
+            <button className="btn soft" onClick={() => jt.showFolder('research')}>
+              {t('res.folder')}
+            </button>
+          </>
+        )}
+        <button className="btn soft" onClick={() => app.ask?.('records')}>
+          <I n="note" s={16} />
+          {t('rec.all')}
+          {s.records.length ? ` (${s.records.length})` : ''}
+        </button>
         {!jt.web && (
           <button className="btn soft" onClick={() => jt.showFolder('data')}>
             {t('priv.folder')}

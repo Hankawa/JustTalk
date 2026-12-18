@@ -36,6 +36,9 @@ export interface Caps {
   /** each sentence costs money, because a hosted service does the work */ paid?: boolean;
   /** shares the work between several helpers (0.4.0 and later) */ spread?: boolean;
   /** its owner wants other computers to do the work for others first */ busy?: boolean;
+  /** 0.4.8 and later: helpers keep their work while others come, and come from the same side of the border first (plan.ts) */ stay?: boolean;
+  /** mainland China or elsewhere, from the time zone: which side of its border the computer is on */ zone?: 'cn' | 'x';
+  /** when it came into this call, on its own clock: earlier helpers keep their work */ since?: number;
 }
 export interface Piece {
   stream: string;

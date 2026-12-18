@@ -150,6 +150,15 @@ export function Home({ ask }: { ask: Ask }) {
         </>
       )}
       {!friends.length && <First ask={ask} />}
+      {!!s.records.length && (
+        <button className="card row recent" onClick={() => ask('records')}>
+          <I n="note" s={22} />
+          <span className="txt">
+            <b>{t('rec.title')}</b>
+            <small>{t('rec.home', { n: s.records.length, a: s.records[0]!.place })}</small>
+          </span>
+        </button>
+      )}
       <FriendCode />
     </section>
   );

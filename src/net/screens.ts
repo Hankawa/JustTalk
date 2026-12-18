@@ -6,6 +6,9 @@
 //   picture never takes a conversation with it, and versions without this feature just ignore the messages.
 // * Since 0.4.7 that connection is made as soon as somebody shows something, with the picture switched off: a click on "watch" then only switches it on,
 //   instead of waiting for a new connection across the network (docs/research/17-shared-real.md). Versions before ignore the early request.
+// * A connection that does not come up within seconds is made again, as the voices' connections are (mesh.ts), instead of waiting half a minute
+//   for the browser to give up. Every attempt has a number, so that answers and addresses of an earlier one cannot spoil the next. The picture is
+//   handed over only once the connection is up: until then the viewer sees that it is connecting, not a black picture (0.4.8, research 18).
 import { token } from './crypto.ts';
 
 export type ScreenKind = 'screen' | 'window' | 'tab';
@@ -41,6 +44,10 @@ export interface ScreensIo {
   ice(): RTCIceServer[];
   relayOnly(): boolean;
   /** what others show, what I watch, or who watches me has changed */ changed(): void;
+  /** a line for this computer's own log, to explain a real call afterwards; never pictures or titles */ log?(
+    line: string,
+  ): void;
+  /** a short name for a person, for that log */ name?(id: string): string;
   /** a picture arrived or is gone */ stream(from: string, s: MediaStream | undefined): void;
 }
 /** Where the pictures come from when they can be made in any size; see renderer/feed.ts. */
@@ -58,6 +65,11 @@ interface Out {
   h: number;
   on: boolean;
   /** made ahead and never watched yet: not even the sound goes */ pre: boolean;
+  /** which attempt: the viewer's answers and addresses carry it */ n: number;
+  /** when the offer went out, and when the line was lost */ at: number;
+  down?: number;
+  tries: number;
+  timer?: ReturnType<typeof setTimeout>;
 }
 interface In {
   id: string;
@@ -69,11 +81,20 @@ interface In {
   /** connected ahead, before anybody clicked: no pictures until they do */ pre?: boolean;
   tries: number;
   timer?: ReturnType<typeof setTimeout>;
+  /** the sharer's attempt this connection belongs to (0.4.8; earlier sharers send none) */ n?: number;
+  /** the connection is up: only then the picture is handed over */ up?: boolean;
+  /** when "watch" was clicked, and whether the first picture was seen since */ clicked?: number;
+  seen?: boolean;
 }
 /** What one viewer gets at most, and all of them together. The connection itself goes below this when the line is narrower. */
 const RATE = { motion: 7e6, detail: 3.5e6 },
   TOTAL = 16e6;
 export const FPS = { motion: 60, detail: 15 };
+/** How long a new connection may take before it is made again. Across the world with STUN it takes one to three seconds; the browser itself gives up only
+ *  after about thirty. The viewer reminds the sharer that it still waits this often. */
+const CONNECT_MS = 6000,
+  ASK_MS = 4000,
+  LOST_MS = 5000;
 /** Cards that encode on their own silicon all know H.264; other formats are picture quality for processor or game time. */
 const CODECS = ['video/H264', 'video/AV1', 'video/VP9', 'video/VP8'];
 
@@ -129,6 +150,8 @@ export class Screens {
     const o = this.out.get(id);
     this.out.delete(id);
     if (o) {
+      clearTimeout(o.timer);
+      o.pc.onconnectionstatechange = null;
       this.last.delete(o.pc);
       o.pc.close();
       this.supply();
@@ -165,7 +188,8 @@ export class Screens {
     this.tune();
     this.io.changed();
   }
-  private async serve(id: string, w: number, h: number, on = true) {
+  private n = 0;
+  private async serve(id: string, w: number, h: number, on = true, tries = 0) {
     const m = this.mine;
     if (!m) return;
     this.cut(id);
@@ -180,7 +204,7 @@ export class Screens {
         streams: [m.stream],
         sendEncodings: [{ ...this.encoding(w, h), active: on }],
       }),
-      o: Out = { pc, video: video.sender, w, h, on, pre: !on };
+      o: Out = { pc, video: video.sender, w, h, on, pre: !on, n: ++this.n, at: Date.now(), tries };
     const caps = RTCRtpSender.getCapabilities?.('video')?.codecs;
     if (caps) {
       const rank = (c: { mimeType: string }) => {
@@ -197,11 +221,26 @@ export class Screens {
         sendEncodings: [{ active: on }],
       }).sender;
     this.out.set(id, o);
-    this.wire(pc, id, m.id);
+    this.wire(pc, id, m.id, o.n);
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' && this.out.get(id) === o) this.cut(id); // the viewer asks again
+      if (this.out.get(id) !== o) return;
+      const st = pc.connectionState;
+      this.say(`screen out ${this.who(id)} #${o.n}${o.pre ? ' ahead' : ''} ${st} after ${Date.now() - o.at} ms`);
+      if (st === 'connected') {
+        clearTimeout(o.timer);
+        o.down = undefined;
+        o.tries = 0;
+        void this.route(pc).then(r => r && this.say(`screen out ${this.who(id)} #${o.n} via ${r}`));
+      } else if (st === 'failed') this.again(id, o, 'failed');
+      else if (st === 'disconnected') {
+        o.down = Date.now();
+        clearTimeout(o.timer);
+        o.timer = setTimeout(() => this.again(id, o, 'lost'), LOST_MS);
+      }
       this.io.changed();
     };
+    o.timer = setTimeout(() => this.again(id, o, 'slow'), CONNECT_MS + 1500 * Math.min(tries, 6));
+    this.say(`screen out ${this.who(id)} #${o.n} offer${on ? '' : ' ahead'}${tries ? ` try ${tries + 1}` : ''}`);
     this.tune(); // one more shares the line
     const offer = await pc.createOffer();
     // stereo, and enough for music; the voice connections have their own settings
@@ -210,8 +249,28 @@ export class Screens {
       '$1;stereo=1;sprop-stereo=1;maxaveragebitrate=128000',
     );
     await pc.setLocalDescription({ type: 'offer', sdp });
-    this.io.send(id, { t: 'ssdp', id: m.id, k: 'offer', sdp });
+    if (this.out.get(id) !== o) return; // asked again meanwhile
+    this.io.send(id, { t: 'ssdp', id: m.id, k: 'offer', sdp, n: o.n });
     this.io.changed();
+  }
+  /** The connection did not come up, or was lost: a new one, for as long as the viewer wants it. One made ahead is tried twice, then waits for a click. */
+  private async again(id: string, o: Out, why: string) {
+    if (this.out.get(id) !== o || o.pc.connectionState === 'connected') return;
+    clearTimeout(o.timer);
+    this.say(`screen out ${this.who(id)} #${o.n} ${why}: ${await this.route(o.pc, true)}`);
+    if (this.out.get(id) !== o || (o.pc.connectionState as string) === 'connected') return;
+    if (o.pre && o.tries >= 1) return this.cut(id);
+    void this.serve(id, o.w, o.h, o.on, o.tries + 1).catch(() => this.cut(id));
+  }
+  /** Is it worth keeping, or should a new one be made when the viewer asks? */
+  private fresh(o: Out) {
+    const st = o.pc.connectionState,
+      now = Date.now();
+    return (
+      st === 'connected' ||
+      ((st === 'new' || st === 'connecting') && now - o.at < CONNECT_MS + 1500 * Math.min(o.tries, 6)) ||
+      (st === 'disconnected' && now - (o.down ?? now) < LOST_MS)
+    );
   }
   private encoding(w: number, h: number): RTCRtpEncodingParameters {
     const m = this.mine!,
@@ -253,18 +312,32 @@ export class Screens {
   }
   streamOf(id: string) {
     const x = this.in.get(id);
-    return x?.pre ? undefined : x?.stream;
+    return x?.pre || !x?.up ? undefined : x.stream;
+  }
+  /** For the interface while it waits: since when, and how many times it asked. */
+  waiting(id: string) {
+    const x = this.in.get(id);
+    return x && !x.pre && !x.up ? { since: x.clicked ?? Date.now(), tries: x.tries } : undefined;
+  }
+  /** The first picture was shown: written down with how long it took. */
+  seen(id: string) {
+    const x = this.in.get(id);
+    if (!x || x.seen || !x.clicked) return;
+    x.seen = true;
+    this.say(`screen in ${this.who(id)} first picture ${Date.now() - x.clicked} ms after the click`);
   }
   /** `w`, `h`: pixels of the place where it will be seen */
   watch(id: string, w = 1280, h = 720) {
     const s = this.shown.get(id);
     if (!s) return;
-    const x = this.in.get(id);
-    if (!x) this.in.set(id, { id: s.id, w, h, on: true, tries: 0 });
+    const x = this.in.get(id),
+      clicked = Date.now();
+    if (!x) this.in.set(id, { id: s.id, w, h, on: true, tries: 0, clicked });
     else if (x.pre) {
-      Object.assign(x, { pre: false, on: true, w, h });
-      if (x.stream) this.io.stream(id, x.stream);
+      Object.assign(x, { pre: false, on: true, w, h, tries: 0, clicked, seen: false });
+      if (x.up && x.stream) this.io.stream(id, x.stream);
     }
+    this.say(`screen in ${this.who(id)} watch${x?.pre ? (x.up ? ' (connected ahead)' : ' (connecting ahead)') : ''}`);
     this.ask(id);
     this.io.changed();
   }
@@ -289,11 +362,15 @@ export class Screens {
       ...(x.pre ? { pre: 1 } : {}),
     });
     clearTimeout(x.timer);
-    if (!x.stream && x.tries < 6)
-      x.timer = setTimeout(() => {
-        x.tries++;
-        this.ask(id);
-      }, 6000);
+    // while somebody waits for the picture, the sharer is reminded until it comes; ahead of a click twice at most
+    if (!x.up && (!x.pre || x.tries < 2))
+      x.timer = setTimeout(
+        () => {
+          x.tries++;
+          this.ask(id);
+        },
+        x.pre ? 6000 : ASK_MS,
+      );
   }
   /** The place became larger or smaller, or nobody looks at the moment. */
   size(id: string, w: number, h: number, on = true) {
@@ -314,6 +391,7 @@ export class Screens {
     this.io.changed();
   }
   private end(x: In) {
+    x.up = false;
     if (!x.pc) return;
     this.last.delete(x.pc);
     x.pc.onconnectionstatechange = null;
@@ -323,7 +401,7 @@ export class Screens {
   }
 
   // ---- both ------------------------------------------------------------------------------------------------------------------------
-  private wire(pc: RTCPeerConnection, to: string, id: string) {
+  private wire(pc: RTCPeerConnection, to: string, id: string, n?: number) {
     let c: RTCIceCandidateInit[] = [],
       timer: ReturnType<typeof setTimeout> | undefined;
     pc.onicecandidate = e => {
@@ -331,7 +409,7 @@ export class Screens {
       c.push(e.candidate.toJSON());
       timer ??= setTimeout(() => {
         timer = undefined;
-        this.io.send(to, { t: 'sice', id, c });
+        this.io.send(to, { t: 'sice', id, c, ...(n === undefined ? {} : { n }) });
         c = [];
       }, 60);
     };
@@ -381,7 +459,9 @@ export class Screens {
       const w = num(m.w, 16, 8192, 1280),
         h = num(m.h, 16, 8192, 720),
         on = !!m.on;
-      if (o && ['new', 'connecting', 'connected'].includes(o.pc.connectionState)) {
+      // a click on "watch" while the connection made ahead is still not up after a few seconds: a new one at once, not after the rest of the wait
+      const stuck = !!o && on && o.pre && o.pc.connectionState !== 'connected' && Date.now() - o.at > 3000;
+      if (o && this.fresh(o) && !stuck) {
         const was = o.on;
         Object.assign(o, { w, h, on, pre: o.pre && !on });
         this.tune();
@@ -392,19 +472,36 @@ export class Screens {
     if (m.t === 'ssdp') {
       if (m.k === 'answer') {
         const o = this.out.get(from);
-        if (o && m.id === this.mine?.id && o.pc.signalingState === 'have-local-offer')
+        if (
+          o &&
+          m.id === this.mine?.id &&
+          o.pc.signalingState === 'have-local-offer' &&
+          (m.n === undefined || m.n === o.n)
+        )
           void o.pc
             .setRemoteDescription({ type: 'answer', sdp: quick(String(m.sdp)) })
-            .then(() => this.flush(o.pc, from + m.id))
-            .catch(() => this.cut(from));
-      } else void this.answer(from, m).catch(() => {});
+            .then(() => (this.flush(o.pc, from + m.id + o.n), this.flush(o.pc, from + m.id)))
+            .catch(e => {
+              this.say(`screen out ${this.who(from)} #${o.n} answer refused: ${String(e?.message ?? e).slice(0, 120)}`);
+              this.again(from, o, 'refused');
+            });
+      } else
+        void this.answer(from, m).catch(e =>
+          this.say(`screen in ${this.who(from)} offer refused: ${String(e?.message ?? e).slice(0, 120)}`),
+        );
       return true;
     }
-    const pc = m.id === this.mine?.id ? this.out.get(from)?.pc : this.in.get(from)?.pc;
+    // addresses of an earlier attempt are dropped; versions before 0.4.8 number none
+    const n = typeof m.n === 'number' ? m.n : undefined,
+      o = m.id === this.mine?.id ? this.out.get(from) : undefined,
+      x = m.id === this.mine?.id ? undefined : this.in.get(from),
+      mine = o ? o.n : x?.n,
+      pc = n !== undefined && mine !== undefined && n !== mine ? undefined : (o?.pc ?? x?.pc);
+    if (n !== undefined && mine !== undefined && n < mine) return true;
     for (const c of Array.isArray(m.c) ? m.c.slice(0, 40) : [])
       if (pc?.remoteDescription) void pc.addIceCandidate(c).catch(() => {});
       else {
-        const k = from + m.id,
+        const k = from + m.id + (n ?? ''),
           l = this.early.get(k) ?? [];
         if (l.length < 60) this.early.set(k, [...l, c]);
         if (this.early.size > 30) this.early.delete(this.early.keys().next().value!);
@@ -418,34 +515,88 @@ export class Screens {
   private async answer(from: string, m: any) {
     const x = this.in.get(from);
     if (!x || x.id !== m.id) return; // nobody asked for it
+    const n = typeof m.n === 'number' ? m.n : undefined;
+    if (n !== undefined && x.n !== undefined && n < x.n) return; // an earlier attempt, overtaken
     this.end(x);
-    const pc = (x.pc = new RTCPeerConnection({
-      iceServers: this.io.ice(),
-      bundlePolicy: 'max-bundle',
-      iceTransportPolicy: this.io.relayOnly() ? 'relay' : 'all',
-    }));
-    this.wire(pc, from, m.id);
+    x.n = n;
+    const t0 = Date.now(),
+      pc = (x.pc = new RTCPeerConnection({
+        iceServers: this.io.ice(),
+        bundlePolicy: 'max-bundle',
+        iceTransportPolicy: this.io.relayOnly() ? 'relay' : 'all',
+      }));
+    this.wire(pc, from, m.id, n);
     pc.ontrack = e => {
       x.stream = e.streams[0] ?? new MediaStream([e.track]);
-      x.tries = 0;
-      clearTimeout(x.timer);
-      if (x.pre) return;
-      this.io.stream(from, x.stream);
-      this.io.changed();
+      this.handOver(from, x);
     };
+    let lost: ReturnType<typeof setTimeout> | undefined;
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState !== 'failed' || x.pc !== pc) return;
-      this.end(x);
-      if (!x.pre) this.io.stream(from, undefined);
-      this.ask(from);
-      this.io.changed();
+      if (x.pc !== pc) return;
+      const st = pc.connectionState;
+      this.say(`screen in ${this.who(from)} #${n ?? '-'}${x.pre ? ' ahead' : ''} ${st} after ${Date.now() - t0} ms`);
+      clearTimeout(lost);
+      if (st === 'connected') {
+        x.up = true;
+        x.tries = 0;
+        clearTimeout(x.timer);
+        this.handOver(from, x);
+        void this.route(pc).then(r => r && this.say(`screen in ${this.who(from)} #${n ?? '-'} via ${r}`));
+        return;
+      }
+      if (st === 'disconnected') lost = setTimeout(() => x.pc === pc && this.retry(from, x), LOST_MS);
+      if (st === 'failed') this.retry(from, x);
     };
     await pc.setRemoteDescription({ type: 'offer', sdp: String(m.sdp) });
-    this.flush(pc, from + m.id);
+    this.flush(pc, from + m.id + (n ?? ''));
     const a = await pc.createAnswer(),
       sdp = a.sdp!.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1)/g, '$1;stereo=1');
     await pc.setLocalDescription({ type: 'answer', sdp });
-    this.io.send(from, { t: 'ssdp', id: m.id, k: 'answer', sdp });
+    this.io.send(from, { t: 'ssdp', id: m.id, k: 'answer', sdp, ...(n === undefined ? {} : { n }) });
+  }
+  /** The picture goes to the interface when there is one and the line is up. */
+  private handOver(from: string, x: In) {
+    if (!x.up || !x.stream || x.pre || this.in.get(from) !== x) return;
+    this.io.stream(from, x.stream);
+    this.io.changed();
+  }
+  private retry(from: string, x: In) {
+    const was = x.up;
+    this.end(x);
+    if (was && !x.pre) this.io.stream(from, undefined);
+    x.tries = 0;
+    this.ask(from);
+    this.io.changed();
+  }
+  /** How a connection goes: the kinds of addresses on both ends and the time there and back; when it failed, what was tried. */
+  private async route(pc: RTCPeerConnection, failed = false): Promise<string> {
+    try {
+      const all = new Map<string, any>();
+      (await pc.getStats()).forEach((v: any) => all.set(v.id, v));
+      const kinds = (t: string) =>
+          [...new Set([...all.values()].filter(v => v.type === t).map(v => `${v.candidateType}/${v.protocol}`))].join(
+            ',',
+          ) || 'none',
+        t = [...all.values()].find(v => v.type === 'transport'),
+        p =
+          all.get(t?.selectedCandidatePairId) ??
+          [...all.values()].find(v => v.type === 'candidate-pair' && v.nominated && v.state === 'succeeded');
+      if (failed || !p)
+        return `own ${kinds('local-candidate')}; theirs ${kinds('remote-candidate')}; checks ${
+          [...all.values()].filter(v => v.type === 'candidate-pair').length
+        }, ice ${pc.iceConnectionState}, gathering ${pc.iceGatheringState}`;
+      const l = all.get(p.localCandidateId),
+        r = all.get(p.remoteCandidateId);
+      return `${l?.candidateType}/${l?.protocol} > ${r?.candidateType}/${r?.protocol}, ${Math.round((p.currentRoundTripTime ?? 0) * 1000)} ms there and back`;
+    } catch {
+      return 'closed';
+    }
+  }
+  private say(line: string) {
+    this.io.log?.(line);
+  }
+  private who(id: string) {
+    return (this.io.name?.(id) || id.slice(0, 6)).slice(0, 24);
   }
   /** Somebody left the call. */
   gone(id: string) {

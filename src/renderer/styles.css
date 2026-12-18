@@ -2209,8 +2209,14 @@ dt {
 .waiting {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #fffc;
+  text-align: center;
+  padding: 0 16px;
 }
 .tools2 {
   position: absolute;
@@ -3107,4 +3113,75 @@ input.code {
   top: 14px;
   right: 14px;
   color: #fff;
+}
+
+/* transcripts kept on this computer (ui/records.tsx) */
+dialog.records .dlg > .stack {
+  padding: 0 28px 22px;
+}
+.rechint {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--dim);
+  font-size: 13px;
+}
+.reclist {
+  display: grid;
+  gap: 8px;
+}
+.reclist .card.row {
+  text-align: start;
+}
+.reclist .txt small {
+  display: block;
+}
+.recacts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rec > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rec > header .txt small {
+  display: block;
+  color: var(--dim);
+}
+.reclines {
+  max-height: min(58vh, 560px);
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+  padding-inline-end: 6px;
+}
+.reclines p {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  margin: 0;
+}
+.reclines time {
+  color: var(--dim);
+  font-size: 12px;
+  grid-row: span 3;
+  padding-top: 2px;
+}
+.reclines b {
+  color: oklch(52% 0.12 var(--h));
+  font-size: 13px;
+}
+.reclines .out {
+  color: var(--dim);
+}
+.call .strip.keeps {
+  background: var(--sunk);
+}
+.ctl.rec.on > .i,
+.ctl.res.on > .i {
+  color: var(--bad);
 }

@@ -214,6 +214,7 @@ const Subs = ({ c }: { c: Call }) => {
 /** One picture, wherever it is put. Tells the sender how large it really is. */
 function Screen({ id, doc = document, sound }: { id: string; doc?: Document; sound: boolean }) {
   const s = useApp(),
+    t = useT(),
     r = useRef<HTMLVideoElement>(null),
     w = s.call?.shows.find(x => x.id === id);
   useEffect(() => {
@@ -246,12 +247,38 @@ function Screen({ id, doc = document, sound }: { id: string; doc?: Document; sou
       doc.removeEventListener('visibilitychange', tell);
     };
   }, [id, doc]);
+  // the spinner stays until a picture is really shown, and says so when it takes longer than it should
+  const [shown, setShown] = useState(false),
+    [, tick] = useState(0);
+  useEffect(() => {
+    setShown(false);
+    const v = r.current;
+    if (!v || !w?.live) return;
+    const ok = () => {
+      setShown(true);
+      app.screens?.seen(id);
+    };
+    v.addEventListener('playing', ok);
+    v.addEventListener('resize', ok);
+    return () => {
+      v.removeEventListener('playing', ok);
+      v.removeEventListener('resize', ok);
+    };
+  }, [id, w?.live]);
+  useEffect(() => {
+    if (shown && w?.live) return;
+    const i = setInterval(() => tick(n => n + 1), 1000);
+    return () => clearInterval(i);
+  }, [shown, w?.live]);
+  const wait = app.screens?.waiting(id),
+    long = wait ? Date.now() - wait.since : 0;
   return (
     <>
       <video ref={r} playsInline autoPlay muted={!sound} />
-      {!w?.live && (
+      {!(w?.live && shown) && (
         <span className="waiting">
           <Spin />
+          {long > 4000 && <small>{t(long > 12000 ? 'scr.slow' : 'scr.connecting')}</small>}
         </span>
       )}
     </>

@@ -4,6 +4,7 @@
 // anybody said is in the repository. The speech is synthetic, in the voice of a FLEURS speaker
 // from Latin America, with pauses of a chosen length. Same audio for both rule sets.
 //   node --experimental-strip-types test/engine/pauses.ts          V042=1 for the pauses of 0.4.2
+// PACE=quick|auto|whole for the preference of 0.4.8 (auto is the rule of 0.4.7).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -40,6 +41,9 @@ const GAPS = [0.5, 0.8, 1.1, 1.4];
 const D = path.join(LAB, 'realtalk/pauses');
 const e = makeEngine('auto', 'pauses') as any;
 await e.start();
+const PACE = process.env.PACE ?? 'auto';
+e.setPace(PACE === 'base' ? 'auto' : PACE);
+
 const clip = async (t: string, i: number, spk: string) => {
   const f = path.join(D, `${i}.wav`);
   if (!fs.existsSync(f)) {
@@ -113,7 +117,7 @@ for (const gap of GAPS) {
     if (m.kind === 'whole' && mine.length) wait.push(mine.at(-1)!.wall - (t.start + m.to * 1000));
   }
   console.log(
-    `${process.env.V042 ? '0.4.2' : 'new  '} pause ${gap.toFixed(1)} s: split sentences kept whole ${kept}/${SPLIT.length} | whole sentences: wait ${Math.round(med(wait))} ms, slowest ${Math.round(p95(wait))} ms (n=${wait.length})`,
+    `${process.env.V042 ? '0.4.2' : PACE.padEnd(5)} pause ${gap.toFixed(1)} s: split sentences kept whole ${kept}/${SPLIT.length} | whole sentences: wait ${Math.round(med(wait))} ms, slowest ${Math.round(p95(wait))} ms (n=${wait.length})`,
   );
   for (const m of marks.filter(m => m.kind === 'split')) {
     const mine = got.filter(p => p.startMs / 1000 < m.to + 0.3 && p.endMs / 1000 > m.from - 0.3);
