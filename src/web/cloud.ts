@@ -151,6 +151,8 @@ export class Cloud {
 const SENT = /[。！？!?.…]["'”’」』）)]*\s*$/;
 const PRE = 20; // frames of 32 ms kept from before the first word
 const FINAL_MS = 4500;
+/** a recogniser that answers only at the end (our own engine) may first have to wake its graphics card: 11-18 s (docs/research/25) */
+const FIRST_MS = 25e3;
 export interface EarHandlers {
   speech(uid: number, on: boolean): void;
   partial(d: { uid: number; seq: number; text: string; lang?: Lang }): void;
@@ -302,7 +304,7 @@ export class LiveEar {
     u.over = true;
     u.ended = this.last;
     u.line.end();
-    u.guard = setTimeout(() => this.settle(u), FINAL_MS);
+    u.guard = setTimeout(() => this.settle(u), u.text ? FINAL_MS : FIRST_MS);
   }
   private settled = new WeakSet<Utterance>();
   private settle(u: Utterance) {

@@ -135,7 +135,17 @@ ssh -t ld sudo bash ~/justtalk-web/turn-setup.sh justchat.party
 
 中继不转发到私有地址，每个会话最多 1 MB/s，总量 50 Mbit/s。语音经过中继时仍然加密，每人每个方向约 50 kbit/s；共享画面约 4 Mbit/s。
 
-## 付费翻译服务
+## 社区云（0.5.0 起）
+
+JustChat 自己的引擎（同一份 `src/engine`）跑在 Modal 租用的显卡上，部署见 [cloud/README.md](../cloud/README.md)。网关把它当作一家服务商（`server/cloud/own.ts`）。实测和费用见 [research/25](research/25-community-cloud.md)。
+
+- **社区额度**：每月可花的钱 = Modal 每月送的额度（`CLOUD_POOL_FREE_USD`）+ 运营者在 `/admin` 追加的部分（例如来自 Ko-fi 的捐赠）。网关每 5 分钟读一次 Modal 的账单（`server/cloud/pool.ts`，需要 `JT_MODAL_CLI`），按账单和自己的合计中较高者计算。剩下的钱平摊到本月剩下的天数里，某天用得少，后面可用的就多；每人每天的上限不变。用完即停，本机和通话成员之间的算力照常。
+- **开放范围**：`CLOUD_POOL_OPEN=1` 或 `/admin` 上的按钮对所有人开放，不需要邀请码；关闭时只有持邀请码的人能用。
+- **硬性上限在 Modal**：工作区花费上限设为 $0，超出免费额度时 Modal 自己停止。
+- **网页**：没有电脑能翻译时才用（和以前一样）。**电脑版**：设置 → 翻译引擎，本机引擎在上；下面的“改用社区云”由本人打开，打开后本机模型暂停，不会自动切换。
+- **捐赠者徽章**（`server/supporters.ts`，`KOFI_VERIFICATION_TOKEN`）：Ko-fi Webhook 地址为 `https://justchat.party/api/kofi`。只表示感谢，不改变任何额度或优先级。
+
+## 付费翻译服务（第三方服务商）
 
 **默认关闭。没有密钥时，网页上不会出现任何相关内容。**
 

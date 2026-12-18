@@ -2,6 +2,19 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.5.0 – 2026-12-19
+
+### Added
+- Community cloud: our own engine (the same `src/engine`) on rented graphics cards (`cloud/`: Modal, Linux + CUDA, native servers built from the pinned sources and patches, wrappers that rename Vulkan devices to CUDA so the engine is unchanged), used by the gateway as a provider (`server/cloud/own.ts`). Measured on an L4: cold start 11-18 s, four rooms at once without delay, 3.1 s median from the end of a sentence to the translated voice in browsers, $0.74/h while a card runs (docs/research/25-community-cloud.md)
+- Community pool (`server/cloud/purse.ts`, `pool.ts`): the month's money is the provider's free credit plus what the operator adds on `/admin`, read against Modal's own bill every 5 minutes; what is left is spread over the days left; the per-person day limit stays. Open to everybody (`CLOUD_POOL_OPEN=1` or `/admin`) or codes only. Browsers show what is left for everybody
+- Desktop: Settings → Translation engine → "Use the community cloud instead", below this computer's engine and off by default. The browser's cloud engine (`src/web/engine.ts`) stands in for the computer's own (`EngineClient.useCloud`), whose models are not started; one press brings them back. Never switched by itself (AGENTS.md 6)
+- Ko-fi supporters (`server/supporters.ts`): webhook `/api/kofi`, a thank-you code per identity written in the Ko-fi message or the transaction number claimed later (signed, kind 25057), a small heart beside the name (`/api/badges`) that the person may hide. Kept: when, how much, currency, a hash of the transaction number; never names, e-mail or messages. Changes no budget and no priority
+- `test/e2e/cloud-own.mjs` (two browsers through the gateway to the real cloud), `test/e2e/cloud-desk.mjs` (the desktop program on the community cloud), `cloud/bench.mjs` (rooms per card)
+
+### Changed
+- A card is warmed when a call needs the service (`{t:'warm'}`), not whenever a page connects
+- The voice consent and the privacy note say what our own engine keeps: a description of the voice, never the recording, and nothing of what is said
+
 ## 0.4.14 – 2026-12-19
 
 ### Changed
