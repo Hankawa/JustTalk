@@ -149,7 +149,7 @@ export class Gateway {
       if (!this.health.up(m.model)) continue;
       const h = this.purse.hold(pk, m.estimate(system, user));
       try {
-        const r = await m.write(system, user, signal);
+        const r = m.ask ? await m.ask(a, signal) : await m.write(system, user, signal);
         h.settle('translate', m.model, r.usd, r.tokens);
         this.health.ok(m.model);
         const out = r.text.trim().replace(/^["“「『](.*)["”」』]$/s, '$1');
@@ -321,6 +321,8 @@ class Session {
     this.pk = e.pubkey;
     this.g.enter(this.pk, this);
     this.state();
+    // somebody who may speak soon: a card that sleeps needs a while to wake, so it starts now rather than at the first sentence
+    if (!this.g.purse.refuse(this.pk)) (this.ear ??= this.g.ear())?.warm();
   }
   state() {
     if (!this.pk) return;
@@ -331,6 +333,7 @@ class Session {
       t: 'state',
       ...(no ? { hear: false, translate: false, speak: false, no } : c),
       left: this.g.purse.left(this.pk).share,
+      ...(this.g.purse.pool ? { pool: this.g.purse.poolLeft() } : {}),
       ...(v ? { voice: v.grant_ } : {}),
     });
   }
@@ -366,7 +369,9 @@ class Session {
       // the longest utterance there can be, with twice as many words as anybody can say
       paid = this.g.purse.hold(
         pk,
-        (MAX_UTTERANCE_SEC * ((rate.perSec ?? 25) * (rate.in ?? 0) + 8 * (rate.out ?? 0))) / 1e6,
+        ear.estimate
+          ? ear.estimate(MAX_UTTERANCE_SEC)
+          : (MAX_UTTERANCE_SEC * ((rate.perSec ?? 25) * (rate.in ?? 0) + 8 * (rate.out ?? 0))) / 1e6,
       );
     } catch {
       this.send({ t: 'deaf', u });

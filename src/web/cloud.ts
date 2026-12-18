@@ -15,6 +15,7 @@ export interface CloudState {
   speak: boolean;
   /** why nothing is possible, see server/cloud/purse.ts */ no?: string;
   /** share of the budget that is left, 0..1 */ left: number;
+  /** share of the community's month that is left for everybody, 0..1; absent without a community pool */ pool?: number;
   /** lets others in a call use my stored voice */ voice?: string;
 }
 const DOWN: CloudState = { up: false, hear: false, translate: false, speak: false, left: 0 };
@@ -77,6 +78,7 @@ export class Cloud {
           speak: !!m.speak,
           no: m.no,
           left: +m.left || 0,
+          ...(typeof m.pool === 'number' ? { pool: Math.max(0, Math.min(1, m.pool)) } : {}),
           voice: m.voice,
         });
       } else if (m.t === 'text') this.ears.get(m.u)?.(m);

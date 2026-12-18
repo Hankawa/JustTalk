@@ -9,6 +9,12 @@ export interface Limits {
   month: number;
   /** dollars per day for one person */ personDay: number;
 }
+/** The community pool: everybody may use the service without a code, as long as the month's money lasts. `free` is what the provider gives
+ *  every month (Modal's credits), `extra` what the operator adds, from donations for example. 0 and 0 = no pool, codes as before. */
+export interface Pool {
+  free: number;
+  extra: number;
+}
 export type Refusal = 'off' | 'no-access' | 'person-limit' | 'person-day' | 'day-limit' | 'month-limit';
 export type Stage = 'hear' | 'translate' | 'speak' | 'voice';
 const micro = (usd: number) => Math.ceil(usd * 1e6);
@@ -17,12 +23,15 @@ const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
 export class Purse {
   private db: DatabaseSync;
   private now: () => number;
-  private defaults: Limits;
+  private defaults: Limits & Partial<Pool>;
+  /** what the provider's own bill says was spent this month (micro-dollars); it also counts a card that waited for the next sentence */
+  private outside = 0;
+  outsideAt = 0;
   /** promised to calls that are still running */
   private held = new Map<string, number>();
   private heldAll = 0;
   onChange: () => void = () => {};
-  constructor(file: string, defaults: Limits, now: () => number = Date.now) {
+  constructor(file: string, defaults: Limits & Partial<Pool>, now: () => number = Date.now) {
     this.now = now;
     this.defaults = defaults;
     this.db = new DatabaseSync(file);
@@ -62,7 +71,41 @@ export class Purse {
       const v = Number(this.setting('limit.' + k) ?? NaN);
       return Number.isFinite(v) && v >= 0 ? v : this.defaults[k];
     };
-    return { day: n('day'), month: n('month'), personDay: n('personDay') };
+    const p = this.pool;
+    return { day: n('day'), month: p ? p.free + p.extra : n('month'), personDay: n('personDay') };
+  }
+  get pool(): Pool | undefined {
+    const n = (k: keyof Pool) => {
+      const v = Number(this.setting('pool.' + k) ?? this.defaults[k] ?? 0);
+      return Number.isFinite(v) && v >= 0 ? v : 0;
+    };
+    const p = { free: n('free'), extra: n('extra') };
+    return p.free + p.extra > 0 ? p : undefined;
+  }
+  /** With a pool, nobody needs a code. */
+  get open() {
+    return !!this.pool;
+  }
+  /** From the provider's bill (pool.ts). Only ever raises what counts as spent: our own sums may be ahead of a bill that lags. */
+  setOutside(usd: number) {
+    const n = micro(usd);
+    this.outsideAt = this.now();
+    if (n === this.outside) return;
+    this.outside = n;
+    this.onChange();
+  }
+  private monthSpent() {
+    return Math.max(this.spentMonth(), this.outside);
+  }
+  /** Rigid for the month, flexible for the day: what is left is spread over the days left, and a quiet day leaves more for the next. */
+  dayLimit(): number {
+    const l = this.limits;
+    if (!this.pool) return l.day;
+    const d = new Date(this.now()),
+      last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(),
+      left = Math.max(0, micro(l.month) - this.monthSpent()) / 1e6,
+      today = this.spentOn(dayOf(this.now())) / 1e6;
+    return Math.min(today + left, today + Math.max(l.day, (2 * left) / (last - d.getUTCDate() + 1)));
   }
 
   // ---- people --------------------------------------------------------------------------------------------------------------------
@@ -130,11 +173,11 @@ export class Purse {
       day = dayOf(this.now()),
       l = this.limits,
       mine = this.held.get(pk) ?? 0;
-    if (!p || p.blocked) return 'no-access';
-    if (p.spent + mine + n > p.usd || p.spent >= p.usd) return 'person-limit';
+    if (p?.blocked || (!p && !this.open)) return 'no-access';
+    if (p && !this.open && (p.spent + mine + n > p.usd || p.spent >= p.usd)) return 'person-limit';
     if (this.spentOn(day, pk) + mine + n > micro(l.personDay)) return 'person-day';
-    if (this.spentOn(day) + this.heldAll + n > micro(l.day)) return 'day-limit';
-    if (this.spentMonth() + this.heldAll + n > micro(l.month)) return 'month-limit';
+    if (this.spentOn(day) + this.heldAll + n > micro(this.dayLimit())) return 'day-limit';
+    if (this.monthSpent() + this.heldAll + n > micro(l.month)) return 'month-limit';
     return undefined;
   }
   /** Sets `usd` aside for one call; `settle` replaces it with the real cost. Throws when it is not allowed. */
@@ -174,10 +217,20 @@ export class Purse {
   }
   /** What is left for one person, as a share of everything they were given. */
   left(pk: string): { usd: number; share: number } {
+    if (this.open) {
+      const d = micro(this.limits.personDay),
+        usd = Math.max(0, d - this.spentOn(dayOf(this.now()), pk));
+      return { usd: usd / 1e6, share: d ? usd / d : 0 };
+    }
     const p = this.person(pk);
     if (!p || !p.usd) return { usd: 0, share: 0 };
     const usd = Math.max(0, p.usd - p.spent);
     return { usd: usd / 1e6, share: usd / p.usd };
+  }
+  /** What is left of the community's month, 0 to 1, for everybody to see. */
+  poolLeft(): number {
+    const m = micro(this.limits.month);
+    return m ? Math.max(0, m - this.monthSpent() - this.heldAll) / m : 0;
   }
   /** For the operator. */
   report(days = 31) {
@@ -188,6 +241,15 @@ export class Purse {
       limits: this.limits,
       today: this.spentOn(dayOf(this.now())) / 1e6,
       month: this.spentMonth() / 1e6,
+      pool: this.pool
+        ? {
+            ...this.pool,
+            billed: this.outside / 1e6,
+            billedAt: this.outsideAt,
+            left: this.poolLeft(),
+            dayLimit: this.dayLimit(),
+          }
+        : null,
       days: usd(
         this.all(
           'SELECT day, SUM(usd) usd, SUM(calls) calls FROM spend WHERE day >= ? GROUP BY day ORDER BY day',

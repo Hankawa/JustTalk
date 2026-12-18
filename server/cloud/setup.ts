@@ -5,6 +5,8 @@ import path from 'node:path';
 import { AlibabaEar, AlibabaMouth, type AlibabaOpts } from './alibaba.ts';
 import { Chat } from './chat.ts';
 import { Gateway, type Providers } from './gateway.ts';
+import { OwnEar, OwnMind, OwnMouth, type OwnOpts } from './own.ts';
+import { watchBill } from './pool.ts';
 import { Purse } from './purse.ts';
 import { SonioxEar, SonioxMouth, type SonioxOpts } from './soniox.ts';
 
@@ -22,8 +24,18 @@ export function providers(e: NodeJS.ProcessEnv): Providers | undefined {
     son: SonioxOpts | undefined = e.SONIOX_KEY
       ? { key: e.SONIOX_KEY, region: e.SONIOX_REGION ? e.SONIOX_REGION + '.' : '', voices: list(e.SONIOX_VOICES) }
       : undefined,
-    use = (stage: string) => (e['CLOUD_' + stage] ?? (son && !ali ? 'soniox' : 'alibaba')).toLowerCase();
+    own: OwnOpts | undefined =
+      e.JT_CLOUD_URL && (e.JT_CLOUD_TOKEN ?? '').length >= 20
+        ? {
+            url: e.JT_CLOUD_URL.replace(/\/+$/, ''),
+            token: e.JT_CLOUD_TOKEN!,
+            usdPerSec: Number(e.JT_CLOUD_USD_HOUR ?? 1) / 3600,
+          }
+        : undefined,
+    use = (stage: string) =>
+      (e['CLOUD_' + stage] ?? (own ? 'justchat' : son && !ali ? 'soniox' : 'alibaba')).toLowerCase();
   const minds: Providers['minds'] = [];
+  if (own) minds.push(new OwnMind(own));
   if (ali)
     minds.push(
       new Chat({
@@ -44,8 +56,18 @@ export function providers(e: NodeJS.ProcessEnv): Providers | undefined {
       }),
     );
   if (!minds.length) return undefined;
-  const ear = use('EAR') === 'soniox' ? son && (() => new SonioxEar(son)) : ali && (() => new AlibabaEar(ali)),
-    mouth = use('MOUTH') === 'soniox' ? son && new SonioxMouth(son) : ali && new AlibabaMouth(ali),
+  const ear =
+      use('EAR') === 'justchat'
+        ? own && (() => new OwnEar(own))
+        : use('EAR') === 'soniox'
+          ? son && (() => new SonioxEar(son))
+          : ali && (() => new AlibabaEar(ali)),
+    mouth =
+      use('MOUTH') === 'justchat'
+        ? own && new OwnMouth(own)
+        : use('MOUTH') === 'soniox'
+          ? son && new SonioxMouth(son)
+          : ali && new AlibabaMouth(ali),
     region = ali?.region ? 'Singapore' : 'Beijing';
   return {
     ear,
@@ -53,6 +75,7 @@ export function providers(e: NodeJS.ProcessEnv): Providers | undefined {
     mouth,
     names: [
       ...new Set([
+        own && 'JustChat community cloud (Modal)',
         ali && `Alibaba Cloud (${region})`,
         son && `Soniox (${new SonioxMouth(son).place})`,
         e.OPENAI_KEY && 'OpenAI',
@@ -69,12 +92,13 @@ export function cloud(e: NodeJS.ProcessEnv, p = providers(e)): Gateway | undefin
     const v = Number(e[k] ?? d);
     return Number.isFinite(v) && v >= 0 ? v : 0;
   };
-  return new Gateway(
-    new Purse(path.join(e.DATA_DIR, 'purse.db'), {
-      day: usd('CLOUD_DAY_USD', 1),
-      month: usd('CLOUD_MONTH_USD', 10),
-      personDay: usd('CLOUD_PERSON_DAY_USD', 0.2),
-    }),
-    p,
-  );
+  const purse = new Purse(path.join(e.DATA_DIR, 'purse.db'), {
+    day: usd('CLOUD_DAY_USD', 1),
+    month: usd('CLOUD_MONTH_USD', 10),
+    personDay: usd('CLOUD_PERSON_DAY_USD', 0.2),
+    free: usd('CLOUD_POOL_FREE_USD', 0),
+    extra: usd('CLOUD_POOL_EXTRA_USD', 0),
+  });
+  watchBill(purse, e);
+  return new Gateway(purse, p);
 }

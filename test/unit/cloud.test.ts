@@ -72,6 +72,27 @@ test('every limit holds, also for calls that are still running', () => {
   assert.equal(p.refuse(Q), 'off');
   p.close();
 });
+test('the community pool: open to everybody, rigid for the month, flexible for the day, and the provider bill counts', () => {
+  let now = Date.parse('2026-12-20T10:00:00Z');
+  const p = new Purse(':memory:', { day: 0.1, month: 0, personDay: 0.5, free: 30, extra: 0 }, () => now);
+  assert.equal(p.refuse(PK), undefined); // no code needed
+  assert.equal(p.limits.month, 30);
+  // 12 days left: twice the even share, 2 * 30 / 12 = 5 today
+  assert.ok(Math.abs(p.dayLimit() - 5) < 1e-6);
+  p.spend(PK, 'speak', 'm', 0.5, 1);
+  assert.equal(p.refuse(PK, 0.01), 'person-day'); // nobody takes more than their day
+  assert.equal(p.refuse(Q, 0.01), undefined);
+  p.setOutside(29.995); // the bill knows more than our sums: a card waited between sentences
+  assert.equal(p.refuse(Q, 0.01), 'day-limit');
+  assert.ok(p.poolLeft() < 0.001);
+  p.set('pool.extra', '10'); // donations added on the operator page
+  assert.equal(p.refuse(Q, 0.01), undefined);
+  assert.ok(p.report().pool!.left > 0.2);
+  p.set('pool.free', '0');
+  p.set('pool.extra', '0');
+  assert.equal(p.refuse(Q), 'no-access'); // without a pool, codes as before
+  p.close();
+});
 test('sums survive a restart', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-')),
     f = path.join(dir, 'purse.db');

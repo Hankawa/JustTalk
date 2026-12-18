@@ -197,9 +197,16 @@ export function CloudService({ close }: { close?: () => void }) {
       )}
       {s.set.cloud && c?.up && c.no !== 'no-access' && (
         <div className="field">
-          <span>{t('cloud.left')}</span>
+          <span>{t(c.pool !== undefined ? 'cloud.left.day' : 'cloud.left')}</span>
           <progress value={c.left} max={1} />
           <small>{c.no ? t('cloud.no.' + c.no) : t(c.hear && c.speak ? 'cloud.ok' : 'cloud.part')}</small>
+        </div>
+      )}
+      {s.set.cloud && c?.up && c.pool !== undefined && (
+        <div className="field">
+          <span>{t('cloud.pool')}</span>
+          <progress value={c.pool} max={1} />
+          <small>{t('cloud.pool.d')}</small>
         </div>
       )}
     </>

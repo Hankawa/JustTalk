@@ -17,3 +17,4 @@ native/vcrt/
 resources/licenses/
 promo/out/
 JustChat-R2.env.r2.local
+*.env.local

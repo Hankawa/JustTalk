@@ -41,7 +41,10 @@ parts.push($('section',{},$('h2',{textContent:'Knowledge curator (DeepSeek)'}),$
  $('p',{},$('small',{textContent:'Only public words and pages go to DeepSeek. Calls stop for the day or month when a limit is reached; 0 stops them.'}))))}
 if(c){const lim=k=>{const i=$('input',{type:'number',min:0,step:'0.01',value:c.limits[k]});i.onchange=()=>call('limit',{k,v:+i.value}).then(show);return i};
 const label=$('input',{placeholder:'for whom'}),amount=$('input',{type:'number',value:1,min:0,step:'0.1'}),uses=$('input',{type:'number',value:1,min:1});
-parts.push($('h2',{textContent:'Paid service'}),
+const P=c.pool,pin=(k,v)=>{const i=$('input',{type:'number',min:0,step:'1',value:v});i.onchange=()=>call('pool',{[k]:+i.value}).then(show);return i};
+parts.push($('h2',{textContent:'Cloud service'}),
+$('section',{},$('h3',{textContent:'Community pool, this month'}),P?$('div',{className:'row'},big(usd(P.billed),'billed by the provider'+(P.billedAt?' ('+new Date(P.billedAt).toLocaleTimeString()+')':'')),big(Math.round(P.left*100)+' %','left for everybody'),big(usd(P.dayLimit),'may be spent today'),$('label',{},'free credits $ ',pin('free',P.free)),$('label',{},'added (donations) $ ',pin('extra',P.extra))):$('div',{className:'row'},$('label',{},'free credits $ ',pin('free',0)),$('label',{},'added (donations) $ ',pin('extra',0))),
+ $('p',{},$('small',{textContent:'With a pool, everybody may use the service without a code, up to the limit per person and day; what is left is spread over the days left. The provider bill is read every 5 minutes. The hard stop against charges is the spend limit in the provider dashboard (Modal: $0).'}))),
 $('section',{className:'row'},big(usd(c.today),'today'),big(usd(c.month),'this month'),big(c.open,'connected'),big(c.errors,'provider errors'),act(c.on?'Turn the service off':'Turn the service on',()=>call('on',{on:!c.on}))),
 $('section',{},$('h3',{textContent:'Limits in dollars'}),$('div',{className:'row'},$('label',{},'per day ',lim('day')),$('label',{},'per month ',lim('month')),$('label',{},'per person and day ',lim('personDay')))),
 $('section',{},$('h3',{textContent:'What it was spent on'}),table(['stage','model','dollars','seconds or tokens','calls'],c.models.map(m=>[m.stage,m.model,usd(m.usd),Math.round(m.units),m.calls]))),
@@ -84,6 +87,13 @@ export function admin(
       return { code: need(g).purse.makeCode(String(b.label ?? '').slice(0, 60), usd, uses) };
     },
     block: b => need(g).purse.block(String(b.pk), !!b.yes),
+    pool: b => {
+      for (const k of ['free', 'extra'])
+        if (b[k] !== undefined) {
+          if (!(Number(b[k]) >= 0 && Number(b[k]) <= 10000)) throw new Error('pool');
+          need(g).purse.set('pool.' + k, String(Number(b[k])));
+        }
+    },
     curator: b => {
       if (!o.curator || !(Number(b.day) >= 0) || !(Number(b.month) >= 0)) throw new Error('curator');
       o.curator.limit({ day: Number(b.day), month: Number(b.month) });

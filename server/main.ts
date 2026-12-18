@@ -261,6 +261,7 @@ export { Purse } from './cloud/purse.ts';
 export { Chat } from './cloud/chat.ts';
 export { AlibabaEar, AlibabaMouth } from './cloud/alibaba.ts';
 export { SonioxEar, SonioxMouth } from './cloud/soniox.ts';
+export { OwnEar, OwnMind, OwnMouth } from './cloud/own.ts';
 if (process.env.JT_SERVER) {
   const s = await start(fromEnv(process.env));
   for (const sig of ['SIGTERM', 'SIGINT'] as const)

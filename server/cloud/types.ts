@@ -1,4 +1,6 @@
 // Three replaceable parts. Adding a provider means writing one of these and a price.
+import type { Ask } from './chat.ts';
+
 export interface EarOpts {
   /** languages the person is likely to speak, most likely first */ langs: string[];
   /** nicknames and words of the conversation */ words: string[];
@@ -20,12 +22,17 @@ export interface EarTask {
 export interface Ear {
   readonly model: string;
   /** somebody is about to speak: connect now */ warm(): void;
+  /** the most an utterance of this length may cost, for a provider that is not priced per token (prices.ts) */ estimate?(
+    sec: number,
+  ): number;
   begin(o: EarOpts, on: EarEvents): EarTask;
   close(): void;
 }
 export interface Mind {
   readonly model: string;
   estimate(system: string, user: string): number;
+  /** a translator that writes its own instruction from the parts (our engine) instead of taking a finished prompt */
+  ask?(a: Ask, signal: AbortSignal): Promise<{ text: string; usd: number; tokens: number }>;
   write(system: string, user: string, signal: AbortSignal): Promise<{ text: string; usd: number; tokens: number }>;
 }
 export interface SpeakOpts {
