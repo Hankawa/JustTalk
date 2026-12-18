@@ -1,5 +1,7 @@
 // The desktop program, for download and as the update feed of installed programs (electron-updater, generic provider).
 // The files lie in one folder that scripts/deploy.mjs fills: JustChat-Setup-<version>.exe, its .blockmap and latest.yml. They are sent from disk,
+// The installer itself also lies on R2 (models.justchat.party), where it comes faster for most people, from mainland China too: latest.yml then names it
+// there, and /download/direct/ is the same feed with everything from this server (latest-direct.yml), for programs that cannot reach R2.
 // never held in memory (the installer is ~300 MB and the service may use 512 MB), and a download that broke off can go on where it stopped.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -9,7 +11,10 @@ import { once } from 'node:events';
 
 const NAME = /^[A-Za-z0-9][\w.-]*$/;
 /** what a page in each language says; the language comes from the browser's Accept-Language */
-const TEXT: Record<string, [title: string, get: string, info: string, check: string, web: string, none: string]> = {
+const TEXT: Record<
+  string,
+  [title: string, get: string, info: string, check: string, web: string, none: string, other: string]
+> = {
   zh: [
     '下载 JustChat',
     '下载 Windows 版',
@@ -17,6 +22,7 @@ const TEXT: Record<string, [title: string, get: string, info: string, check: str
     '校验值（SHA-256）',
     '不想安装？直接在浏览器里使用',
     '暂时没有可下载的版本。',
+    '下载不了？从另一个地址下载',
   ],
   en: [
     'Download JustChat',
@@ -25,6 +31,7 @@ const TEXT: Record<string, [title: string, get: string, info: string, check: str
     'Checksum (SHA-256)',
     'Rather not install anything? Use it in your browser',
     'Nothing to download yet.',
+    'Not working? Download from another address',
   ],
   ja: [
     'JustChat のダウンロード',
@@ -33,6 +40,7 @@ const TEXT: Record<string, [title: string, get: string, info: string, check: str
     'チェックサム（SHA-256）',
     'インストールせずにブラウザーで使う',
     'ダウンロードできるバージョンはまだありません。',
+    'ダウンロードできないときは別のアドレスから',
   ],
   ko: [
     'JustChat 다운로드',
@@ -41,6 +49,7 @@ const TEXT: Record<string, [title: string, get: string, info: string, check: str
     '체크섬(SHA-256)',
     '설치하지 않고 브라우저에서 쓰기',
     '아직 내려받을 수 있는 버전이 없습니다.',
+    '다운로드가 안 되나요? 다른 주소에서 받기',
   ],
   ru: [
     'Скачать JustChat',
@@ -49,6 +58,7 @@ const TEXT: Record<string, [title: string, get: string, info: string, check: str
     'Контрольная сумма (SHA-256)',
     'Не хотите ничего устанавливать? Откройте в браузере',
     'Пока нечего скачивать.',
+    'Не скачивается? Скачать с другого адреса',
   ],
   id: [
     'Unduh JustChat',
@@ -57,6 +67,7 @@ const TEXT: Record<string, [title: string, get: string, info: string, check: str
     'Checksum (SHA-256)',
     'Tidak ingin memasang apa pun? Pakai di browser',
     'Belum ada yang bisa diunduh.',
+    'Tidak bisa? Unduh dari alamat lain',
   ],
   th: [
     'ดาวน์โหลด JustChat',
@@ -65,6 +76,7 @@ const TEXT: Record<string, [title: string, get: string, info: string, check: str
     'ค่าตรวจสอบ (SHA-256)',
     'ไม่อยากติดตั้ง? ใช้ในเบราว์เซอร์ได้เลย',
     'ยังไม่มีเวอร์ชันให้ดาวน์โหลด',
+    'ดาวน์โหลดไม่ได้? ดาวน์โหลดจากที่อยู่อื่น',
   ],
   vi: [
     'Tải JustChat',
@@ -73,6 +85,7 @@ const TEXT: Record<string, [title: string, get: string, info: string, check: str
     'Mã kiểm tra (SHA-256)',
     'Không muốn cài? Dùng ngay trên trình duyệt',
     'Chưa có phiên bản để tải.',
+    'Không tải được? Tải từ địa chỉ khác',
   ],
 };
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -91,12 +104,19 @@ export class Downloads {
       r.writeHead(301, { location: '/download/' });
       return (void r.end(), true);
     }
-    const name = p.slice('/download/'.length);
+    let name = p.slice('/download/'.length);
     if (!name) return (this.count('download.page'), void this.page(q, r), true);
-    const f = path.join(this.dir, name);
+    // everything from this server, not from R2: the feed new programs fall back to, and the page's other address
+    const direct = name.startsWith('direct/');
+    if (direct) name = name.slice('direct/'.length);
+    const disk =
+      direct && name === 'latest.yml' && fs.existsSync(path.join(this.dir, 'latest-direct.yml'))
+        ? 'latest-direct.yml'
+        : name;
+    const f = path.join(this.dir, disk);
     let st: fs.Stats | undefined;
     try {
-      st = NAME.test(name) ? fs.statSync(f) : undefined;
+      st = NAME.test(disk) ? fs.statSync(f) : undefined;
     } catch {
       /* not there */
     }
@@ -176,8 +196,17 @@ export class Downloads {
         file = /^path:\s*(\S+)/m.exec(y)?.[1],
         date = /^releaseDate:\s*'?([^'\n]+)/m.exec(y)?.[1];
       if (!v || !file || !NAME.test(file)) return undefined;
-      const st = fs.statSync(path.join(this.dir, file));
-      return { v, file, size: st.size, date: date?.slice(0, 10), key: `${file}:${st.size}:${st.mtimeMs}` };
+      const st = fs.statSync(path.join(this.dir, file)),
+        far = /^\s*-?\s*url:\s*(https:\/\/[^\s/]+\/[^\s]*?)([^/\s]+)\s*$/m.exec(y);
+      return {
+        v,
+        file,
+        size: st.size,
+        date: date?.slice(0, 10),
+        key: `${file}:${st.size}:${st.mtimeMs}`,
+        // the same installer on R2, fetched there in several parts at once (resources/get.html)
+        fast: far && far[2] === file ? `${far[1]}get.html#${file}` : undefined,
+      };
     } catch {
       return undefined;
     }
@@ -204,13 +233,14 @@ export class Downloads {
         .split(',')
         .map(x => x.trim().slice(0, 2)),
       lang = want.find(l => TEXT[l]) ?? 'en',
-      [title, get, info, check, web, none] = TEXT[lang],
+      [title, get, info, check, web, none, other] = TEXT[lang],
       l = this.latest(),
       sum = l ? await this.sha256(l.file, l.key).catch(() => '') : '';
     const body = l
-      ? `<a class="get" href="/download/${esc(l.file)}">${esc(get)}</a>
+      ? `<a class="get" href="${esc(l.fast ?? '/download/' + l.file)}">${esc(get)}</a>
 <p class="sub">JustChat ${esc(l.v)} · ${Math.round(l.size / 1048576)} MB${l.date ? ' · ' + esc(l.date) : ''}</p>
 <p>${esc(info)}</p>
+${l.fast ? `<p><a href="/download/direct/${esc(l.file)}">${esc(other)}</a></p>` : ''}
 ${sum ? `<p class="sum">${esc(check)}<br><code>${sum}</code></p>` : ''}`
       : `<p>${esc(none)}</p>`;
     const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

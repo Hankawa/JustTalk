@@ -86,6 +86,26 @@ test('the desktop program can be downloaded, resumed and checked', async () => {
 
     r = await fetch(u + '/download/latest.yml');
     assert.equal(r.headers.get('cache-control'), 'no-cache', 'what is current is always asked for again');
+
+    // with the installer on R2: the feed names it there, /download/direct/ is the same feed from this server, the page's button goes to R2
+    fs.writeFileSync(path.join(dir, 'latest-direct.yml'), fs.readFileSync(path.join(dir, 'latest.yml')));
+    fs.writeFileSync(
+      path.join(dir, 'latest.yml'),
+      "version: 9.9.9\nfiles:\n  - url: https://models.justchat.party/download/JustChat-Setup-9.9.9.exe\npath: JustChat-Setup-9.9.9.exe\nreleaseDate: '2026-12-17T10:00:00.000Z'\n",
+    );
+    r = await fetch(u + '/download/direct/latest.yml');
+    assert.match(await r.text(), /url: JustChat-Setup-9\.9\.9\.exe/, 'the direct feed keeps everything here');
+    r = await fetch(u + '/download/direct/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=0-1' } });
+    assert.equal(await r.text(), 'MZ');
+    r = await fetch(u + '/download/', { headers: { 'accept-language': 'en' } });
+    const p2 = await r.text();
+    assert.ok(
+      p2.includes('href="https://models.justchat.party/download/get.html#JustChat-Setup-9.9.9.exe"'),
+      'the button leads to R2',
+    );
+    assert.ok(p2.includes('href="/download/direct/JustChat-Setup-9.9.9.exe"'), 'and the other address stays here');
+    r = await fetch(u + '/download/direct/..%2Fsecret-env');
+    assert.equal(r.status, 404);
     for (const bad of [
       '/download/..%2Fsecret-env',
       '/download/.hidden',

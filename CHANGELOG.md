@@ -2,6 +2,21 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.13 – 2026-12-18
+
+### Added
+- Downloads and updates from Cloudflare R2 (`models.justchat.party`), docs/research/22-china-downloads.md:
+  - the download page's button opens `get.html` on R2, which fetches the installer in six parts at once (4 MB each, retried when they break off), checks it against latest.yml's SHA-512 and saves it; anything that fails leads to plain links;
+  - installed programs (0.4.13) look on R2 first and fall back to `https://justchat.party/download/direct/` when R2 does not answer or a download breaks off;
+  - programs from 0.4.0 on are led to R2 by justchat.party's latest.yml, which names the installer there; R2 answers several ranges at once, so updates stay differential;
+  - `deploy.mjs --installer` puts everything on R2 by itself (`scripts/r2.mjs`, S3 signature, keys only in the git-ignored `JustChat-R2.env.r2.local`): earlier blockmaps that are missing, the installer, its blockmap and the page, checked by size and ETag, then the feed; keeps three installers and eight blockmaps within the free storage
+- `test/e2e/feeds.mjs`: the packaged program with the first place broken while checking and while downloading
+
+### Changed
+- The updater ignores its error event while checking or downloading; the promise decides, and may still go on at the next place
+
+0.4.12 was tagged but not published; its changes come with this version.
+
 ## 0.4.12 – 2026-12-18
 
 ### Added

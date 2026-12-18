@@ -6,11 +6,14 @@
 //   node scripts/deploy.mjs <ssh host> --status
 //   node scripts/deploy.mjs <ssh host> --installer  the desktop program from release/ (npm run dist): https://<site>/download/, also the update feed of
 //                                                   installed programs. Publishing it is releasing it: every installed program is offered it.
+//                                                   With JustChat-R2.env.r2.local the installer goes to R2 first (scripts/r2.mjs) and is
+//                                                   downloaded from there; this server keeps it too, as /download/direct/.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { del, list, put, r2Config } from './r2.mjs';
 
 const [host, ...flags] = process.argv.slice(2),
   on = f => flags.includes('--' + f);
@@ -63,18 +66,36 @@ if (on('installer')) {
   if (!fs.readFileSync(files[2], 'utf8').includes(`version: ${version}`))
     throw new Error('release/latest.yml is from another version');
   const sum = (b => createHash('sha256').update(b).digest('hex'))(fs.readFileSync(files[0]));
+  const feed = fs.readFileSync(files[2], 'utf8'),
+    c = r2Config();
+  // this server's latest.yml names the installer on R2; latest-direct.yml is the same feed with everything from here (server/downloads.ts)
+  fs.writeFileSync(path.join('release', 'latest-direct.yml'), feed);
+  if (c) {
+    await toR2(c, version, exe, files);
+    fs.writeFileSync(
+      files[2],
+      feed.replace(/^(\s*-?\s*url:\s*)(JustChat-Setup-\S+\.exe)\s*$/m, `$1${c.public}/download/$2`),
+    );
+  }
   ssh(`mkdir -p ${DIR}/download/.new`);
   execFileSync(
     'scp',
-    ['-q', '-o', 'BatchMode=yes', ...files.map(f => f.replaceAll('\\', '/')), `${host}:${DIR}/download/.new/`],
+    [
+      '-q',
+      '-o',
+      'BatchMode=yes',
+      ...[...files, path.join('release', 'latest-direct.yml')].map(f => f.replaceAll('\\', '/')),
+      `${host}:${DIR}/download/.new/`,
+    ],
     {
       stdio: 'inherit',
     },
   );
+  fs.writeFileSync(files[2], feed); // release/ keeps what electron-builder wrote
   console.log(
     ssh(`cd ${DIR}/download
 [ "$(sha256sum .new/${exe} | cut -c1-64)" = "${sum}" ] || { echo "the upload is damaged" >&2; rm -rf .new; exit 1; }
-mv .new/${exe} .new/${exe}.blockmap . && mv .new/latest.yml latest.yml.new && mv latest.yml.new latest.yml && rmdir .new
+mv .new/${exe} .new/${exe}.blockmap .new/latest-direct.yml . && mv .new/latest.yml latest.yml.new && mv latest.yml.new latest.yml && rmdir .new
 ls -1t JustChat-Setup-*.exe | tail -n +3 | xargs -r rm --
 ls -1t JustChat-Setup-*.blockmap | tail -n +4 | xargs -r rm --
 ls -l; curl -fsS -m 3 -o /dev/null -w "page %{http_code}\n" http://127.0.0.1:${PORT}/download/`),
@@ -238,3 +259,54 @@ systemctl --user restart justtalk-web`);
   for (let i = 0; i < 20 && !address(); i++) execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},1500)']);
 }
 status();
+
+/** The installer on R2: earlier blockmaps that are still missing there (updates from those versions need them), the new files and the fast download
+ *  page, checked; then the feed; then old versions go, within the free storage (three installers, eight blockmaps). */
+async function toR2(c, version, exe, files) {
+  const md5 = f => createHash('md5').update(fs.readFileSync(f)).digest('hex'),
+    have = new Set((await list(c, 'download/')).map(o => o.key)),
+    forever = 'public, max-age=31536000, immutable';
+  const tags = execFileSync('git', ['tag', '--list', 'v*', '--sort=-v:refname'], { encoding: 'utf8' })
+    .split('\n')
+    .map(t => t.trim().slice(1))
+    .filter(v => /^\d+\.\d+\.\d+$/.test(v) && v !== version)
+    .slice(0, 6);
+  for (const v of tags) {
+    const name = `JustChat-Setup-${v}.exe.blockmap`;
+    if (have.has('download/' + name)) continue;
+    const r = await fetch(`https://justchat.party/download/${name}`);
+    if (!r.ok) continue;
+    const tmp = path.join(os.tmpdir(), name);
+    fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
+    await put(c, 'download/' + name, tmp, 'application/octet-stream', forever);
+    fs.rmSync(tmp);
+    console.log('R2: earlier', name);
+  }
+  for (const [f, type, cache] of [
+    [files[0], 'application/vnd.microsoft.portable-executable', forever],
+    [files[1], 'application/octet-stream', forever],
+    ['resources/get.html', 'text/html; charset=utf-8', 'public, max-age=300'],
+    ['resources/get.js', 'text/javascript; charset=utf-8', 'public, max-age=300'],
+  ]) {
+    const n = await put(c, 'download/' + path.basename(f), f, type, cache);
+    console.log('R2:', path.basename(f), Math.round(n / 1048576), 'MB');
+  }
+  const h = await fetch(`${c.public}/download/${exe}`, { method: 'HEAD' });
+  const tag = (h.headers.get('etag') ?? '').replace(/"/g, '');
+  if (!h.ok || +(h.headers.get('content-length') ?? 0) !== fs.statSync(files[0]).size || (tag && tag !== md5(files[0])))
+    throw new Error(
+      `R2 does not give back the installer that went up (${h.status}, ${h.headers.get('content-length')}, ${tag})`,
+    );
+  await put(c, 'download/latest.yml', files[2], 'text/yaml; charset=utf-8', 'no-cache');
+  console.log('R2: latest.yml', version);
+  const all = await list(c, 'download/JustChat-Setup-'),
+    old = (ext, keep) =>
+      all
+        .filter(o => o.key.endsWith(ext))
+        .sort((a, b) => b.at - a.at)
+        .slice(keep);
+  for (const o of [...old('.exe', 3), ...old('.blockmap', 8)]) {
+    await del(c, o.key);
+    console.log('R2: removed', o.key);
+  }
+}

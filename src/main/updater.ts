@@ -1,4 +1,6 @@
-// New versions come from https://justchat.party/download/ (electron-builder.yml). Nothing is downloaded or installed unless the user asks for it.
+// New versions come from R2 (models.justchat.party), where they arrive faster for most people, from mainland China too; when that fails, from
+// https://justchat.party/download/direct/, everything from our own server (docs/research/22-china-downloads.md). Nothing is downloaded or installed
+// unless the user asks for it.
 //
 // electron-builder publishes latest.yml next to the installer; it holds the version, the size and the SHA-512 of the installer. A download that does not
 // match is thrown away. AI models are separate files in the user's data folder and are never part of an update.
@@ -12,6 +14,8 @@ import type { UpdateState } from '../shared/update.ts';
 const { autoUpdater } = electronUpdater;
 const FIRST_CHECK = 20_000;
 const EVERY = 6 * 3600_000;
+/** where to look, in this order; a failure moves on to the next one for the rest of the run */
+const FEEDS = ['https://models.justchat.party/download/', 'https://justchat.party/download/direct/'];
 
 export class Updater {
   state: UpdateState = { state: 'idle' };
@@ -21,14 +25,17 @@ export class Updater {
   private notes = '';
   private bytes = 0;
   private must = false;
-  /** `feed`: test rigs only. */
+  private feeds: string[];
+  private feed = 0;
+  /** `feed`: test rigs only, one address or several separated by commas. */
   constructor(send: (s: UpdateState) => void, feed?: string) {
     this.send = send;
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false; // see `installOnQuit`: the AI servers must be gone first
     autoUpdater.disableWebInstaller = true;
     autoUpdater.logger = this.log();
-    if (feed) autoUpdater.setFeedURL({ provider: 'generic', url: feed });
+    this.feeds = feed ? feed.split(',') : FEEDS;
+    autoUpdater.setFeedURL({ provider: 'generic', url: this.feeds[0] });
     autoUpdater.on('update-available', i => {
       const notes = Array.isArray(i.releaseNotes) ? i.releaseNotes.map(n => n.note ?? '').join('\n') : i.releaseNotes;
       this.notes = (notes ?? '').slice(0, 20_000);
@@ -46,7 +53,10 @@ export class Updater {
     autoUpdater.on('update-downloaded', i =>
       this.set({ state: 'ready', version: i.version, notes: this.notes, must: this.must }),
     );
-    autoUpdater.on('error', e => this.failed(e));
+    // while checking or downloading, the promise says it too, after this event: there it may still go on at the next place
+    autoUpdater.on('error', e => {
+      if (this.state.state !== 'checking' && this.state.state !== 'downloading') this.failed(e);
+    });
   }
   private log() {
     const write = (l: string) => (m?: unknown) => {
@@ -96,9 +106,22 @@ export class Updater {
     }
     this.quiet = quiet;
     this.set({ state: 'checking' });
-    await autoUpdater.checkForUpdates().catch(e => {
-      if (this.state.state === 'checking') this.failed(e);
+    await autoUpdater.checkForUpdates().catch(async e => {
+      if (this.state.state !== 'checking') return;
+      if (!this.nextFeed(e)) return this.failed(e);
+      await autoUpdater.checkForUpdates().catch(e2 => {
+        if (this.state.state === 'checking') this.failed(e2);
+      });
     });
+  }
+  /** The next place to look, when the one in use did not answer or broke off. False when there is none left. */
+  private nextFeed(e: unknown) {
+    if (this.feed + 1 >= this.feeds.length) return false;
+    this.log().warn(
+      `${this.feeds[this.feed]} failed (${String((e as Error)?.message ?? e).slice(0, 200)}), trying ${this.feeds[this.feed + 1]}`,
+    );
+    autoUpdater.setFeedURL({ provider: 'generic', url: this.feeds[++this.feed] });
+    return true;
   }
   auto(on: boolean) {
     clearTimeout(this.timer);
@@ -120,8 +143,20 @@ export class Updater {
     }
     if (this.state.state !== 'available') return;
     this.set({ ...this.state, state: 'downloading', percent: 0, bps: 0 });
-    await autoUpdater.downloadUpdate().catch(e => {
-      if (this.state.state === 'downloading') this.failed(e);
+    await autoUpdater.downloadUpdate().catch(async e => {
+      if (this.state.state !== 'downloading') return;
+      // a damaged file is no question of where it came from; anything else may go better from the other place
+      if (/sha512|checksum|ENOSPC/i.test(String((e as Error)?.message ?? e)) || !this.nextFeed(e))
+        return this.failed(e);
+      const s = this.state;
+      try {
+        await autoUpdater.checkForUpdates();
+        this.set({ ...s });
+        await autoUpdater.downloadUpdate();
+      } catch (e2) {
+        const now: string = this.state.state; // the check in between may have set it to 'available'
+        if (now === 'downloading' || now === 'available') this.failed(e2 as Error);
+      }
     });
   }
   get ready() {

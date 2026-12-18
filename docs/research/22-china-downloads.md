@@ -64,3 +64,35 @@
 1. 请几位大陆朋友用不同的网络（电信、联通、移动、手机流量）打开测速页。
 2. 如果 CNB 明显快，由主人用大陆手机号实名注册 CNB，建一个公开仓库放安装包。程序和下载页按“大陆时区先用 CNB，失败再回到 justchat.party”自动选择，用户不需要任何操作。
 3. 海外用户可以把 justchat.party 的下载换到 R2，减轻家里主机的负担。这部分不急。
+
+## 用 R2 分发（0.4.13）
+
+主人为 JustChat 开了专用的 R2（Bucket `justchat-models`，公开域名 `models.justchat.party`），凭据只放在本机被 git 忽略的 `JustChat-R2.env.r2.local` 里。参考 MBTIWORLD 的大陆实测（`R2_Mainland_Download_20261215.md`）：
+
+- 大陆电信、联通、移动约 91% 的节点能完整读到 R2 上的小文件。
+- 大文件单个连接在开头一段的速度，中位数约 0.2 MB/s（0.05–0.5 MB/s）。
+
+所以 R2 在大陆至少能连上，单个连接慢，要靠多个连接并行才能跑满带宽。
+
+### 做法
+
+| 环节 | 现在 |
+|---|---|
+| 首次下载 | 下载页的按钮打开 R2 上的 `get.html`。它和安装包在同一个域名下，不需要跨域权限。分 6 个连接并行，每段 4 MB，断了自动重试；下完用 `latest.yml` 里的 SHA-512 校验，通过后才保存。任何一步失败，就给出 R2 的直接链接和 justchat.party 的直接链接 |
+| 应用内更新（0.4.13 起） | 先查 R2（`models.justchat.party/download/`），连不上或下载失败，自动改用 `justchat.party/download/direct/`，那里的文件全部来自自己的服务器。只有一处可选时（测试）照旧 |
+| 0.4.0–0.4.12 已安装的程序 | 它们只认 justchat.party。那里的 `latest.yml` 现在把安装包指向 R2，所以它们也从 R2 下载，差分更新的块索引也在 R2 |
+| 差分更新 | R2 经过 Cloudflare 支持一次请求多个范围（`multipart/byteranges`，已用 MBTIWORLD 的域名验证），和 justchat.party 一样，只下载变化的 1–3 MB |
+| 发布 | `deploy.mjs --installer` 自动完成：先补上 R2 缺少的旧版本块索引，再上传安装包、块索引和下载页，核对大小和 ETag（MD5），最后上传 R2 的 `latest.yml`。服务器上先放 `latest-direct.yml`，再放指向 R2 的 `latest.yml` |
+| 免费额度 | 只保留 3 个安装包和 8 个块索引（约 0.5 GB，额度 10 GB）。安装包缓存一年；`latest.yml` 每次都重新取 |
+
+### 验证
+
+- `test/e2e/feeds.mjs` 5/5：用打包好的 0.4.13，第一处故意坏掉时，检查和下载都会换到第二处，并写进 `update.log`。
+- `get.html` 在本地真实浏览器中，用一个模仿 R2、支持单段范围请求、每 10 段故意断开 1 段的服务器测试：最多 5 个连接同时下载，断开的段自动重下，SHA-512 校验通过。
+- 用凭据在 R2 上传、公开读取、删除都成功。这个 Token 不能读写 Bucket 的 CORS 设置，所以下载页放在 R2 自己的域名下。
+- `server/downloads.ts` 的单元测试：`/download/direct/` 和下载页按钮的去向。
+
+### 没有验证的
+
+- 大陆用户实际的下载速度，要等真实用户来看。
+- 旧版本（0.4.0–0.4.12）从 R2 做差分更新：用的是同一个 electron-updater，R2 也支持多段范围，但没有用真实的旧版本走一遍。
