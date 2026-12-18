@@ -2,6 +2,22 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.11 – 2026-12-18
+
+### Added
+- Sign in on another device with one click (`src/net/handoff.ts`): Settings › Account makes a link that leads another device to this account, valid for 30 minutes. The account travels as an identity card with a password made for this once, in pieces of 12 000 bytes mailed to a key made for this once; the link carries both, after `#` or in a `justchat://` link, so no server sees them. The other device asks before anything changes, as with a card file. In a browser on Windows the link opens the desktop program directly; the desktop program opens it in the browser; anywhere it can be copied. Browsers clear it from the address bar once read. A browser's "Download" hint turns into "Open in the desktop app" after the download (`test/e2e/handoff.mjs`)
+- An account page: picture, name, an account ID (the first 12 hex digits of the key, the same on every device), how many devices are signed in, and in browsers whether an identity card was saved. The identity card is still there, as the backup that needs no network. "Account" is also in the menu of one's own picture
+
+### Changed
+- "Identity" is called "Account" in the interface, and its explanation says where the account lives instead of "JustChat has no accounts"
+- The start page and the desktop program's first screen say how to bring an account from another device
+
+### Fixed
+- A card whose owner never chose a colour showed a face without colour when it was opened
+
+### Checked
+- `test/e2e/handoff.mjs` 9/9 (desktop → fresh browser, that browser → fresh desktop by app link, same key and group, the first device sees both); `scripts/verify.mjs --only=identity,people,move,web,invite` 10/10, with 0.4.0 and 0.3.1 and in Firefox. Links between real networks and with relays that keep no mail are not tested
+
 ## 0.4.10 – 2026-12-18
 
 ### Changed

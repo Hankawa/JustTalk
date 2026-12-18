@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('jt', {
   cardLoad: call('card:load'),
   cardPick: call('card:pick'),
   cardSave: call('card:save'),
+  cardMake: call('card:make'),
   cardOpen: call('card:open'),
   cardApply: call('card:apply'),
   cardForget: call('card:forget'),

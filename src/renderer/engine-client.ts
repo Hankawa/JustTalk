@@ -102,6 +102,8 @@ export interface Bridge {
     code: string;
     name: string;
   }): Promise<{ path: string } | { error: string } | undefined>;
+  /** an identity card as bytes, for signing in on another device (net/handoff.ts); not a backup, so not counted as one */
+  cardMake(o: { png: Uint8Array; password: string; talks: boolean }): Promise<Uint8Array | { error: string }>;
   cardOpen(password: string): Promise<CardOwner | { error: string }>;
   cardApply(): Promise<true | { error: string }>;
   cardForget(): Promise<void>;

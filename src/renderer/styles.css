@@ -3014,6 +3014,24 @@ dialog .idcard {
   }
 }
 
+/* my account, at the top of its page */
+.account {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 2px 0 8px;
+}
+.account .txt {
+  display: grid;
+  gap: 2px;
+}
+.account b {
+  font-size: 18px;
+}
+.account small {
+  color: var(--dim);
+}
+
 /* the devices that use my identity */
 .devs {
   list-style: none;

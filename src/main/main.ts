@@ -151,6 +151,18 @@ ipcMain.handle(
       return { path: to };
     }),
 );
+ipcMain.handle('card:make', (_e, o: { png: Uint8Array; password: string; talks: boolean }) =>
+  answer(async () => {
+    const db = pack(store.all(), !!o.talks),
+      out = await makeIdentityCard(
+        new Uint8Array(o.png),
+        { app: app.getVersion(), db, pictures: usePictures(db, store.pictures()) },
+        String(o.password),
+      );
+    if ((await openIdentityCard(out, String(o.password))).db.sk !== db.sk) throw new CardError('damaged');
+    return out;
+  }),
+);
 ipcMain.handle('card:open', (_e, password: string) =>
   answer(async () => {
     if (!card) throw new CardError('not-a-card');

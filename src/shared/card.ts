@@ -253,7 +253,7 @@ export function usePictures(db: Db, all: Record<string, string>): Record<string,
 export const owner = (j: any, here: Db, pk: string) => ({
   name: String(j.db.name ?? ''),
   pk,
-  hue: j.db.hue,
+  hue: typeof j.db.hue === 'number' ? j.db.hue : parseInt(pk.slice(0, 6), 16) % 360, // as the app picks it when none was chosen
   face: j.db.face,
   picture: j.db.av ? (j.pictures?.[j.db.av] as string | undefined) : undefined,
   friends: list(j.db.friends).length,

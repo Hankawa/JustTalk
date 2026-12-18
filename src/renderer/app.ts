@@ -9,6 +9,17 @@ import { Interpreter, type Line, type WirePiece } from '../net/interpreter.ts';
 import { assignee, duties, type Member, type VoiceShare } from '../net/plan.ts';
 import { Mesh, type PeerStats } from '../net/mesh.ts';
 import { DEFAULT_RELAYS, Signal, type Envelope, type RelayState } from '../net/signal.ts';
+import {
+  appLogin,
+  HANDOFF_MIN,
+  handoffPk,
+  newHandoff,
+  parseLogin,
+  pieces,
+  receive,
+  webLogin,
+  type Handoff,
+} from '../net/handoff.ts';
 import { merge as mergeCard } from '../shared/card.ts';
 import {
   bytesToHex,
@@ -306,7 +317,10 @@ export interface State {
   cloud?: CloudState & { /** at work in this call */ busy?: boolean };
   lending?: { for: string; names: string[]; since: number };
   /** an identity card waiting for its password */
-  cardIn?: Extract<CardInfo, { kind: 'identity' }>;
+  cardIn?: Extract<CardInfo, { kind: 'identity' }> & {
+    /** came by a sign-in link: its password, nothing to type */ pw?: string;
+  };
+  /** a sign-in link was opened: the account is on its way from the other device */ handoffIn?: boolean;
   /** the same identity is in use on another computer, which took over later */
   elsewhere?: boolean;
   /** other devices with this identity: id -> what it is and when it was last seen */
@@ -753,6 +767,11 @@ export class App {
   }
   /** What a link asks for: a room, or a friend. */
   private follow(l: string | undefined): Pick<State, 'invite' | 'adding'> {
+    const h = l ? parseLogin(l) : undefined;
+    if (h) {
+      setTimeout(() => this.takeHandoff(h));
+      return { invite: undefined, adding: undefined };
+    }
     const invite = l ? parseInvite(l) : undefined;
     return { invite, adding: !invite && l && parseFriendCode(l) ? friendCode(parseFriendCode(l)!) : undefined };
   }
@@ -3013,6 +3032,47 @@ export class App {
   }
   cardSaved() {
     this.up({ cardAt: Date.now() });
+  }
+  // ---- signing in on another device with one click (net/handoff.ts) ------------------------------------------------------------------
+  /** Leaves this account, as an identity card with a password made for this once, in the mailboxes; the links lead another device to it. */
+  async giveHandoff(png: Uint8Array, talks: boolean): Promise<{ web: string; app: string } | { error: string }> {
+    const h = newHandoff(),
+      card = await jt.cardMake({ png, password: h.pw, talks });
+    if (!(card instanceof Uint8Array)) return { error: 'ho.failed' };
+    const to = handoffPk(h);
+    let all;
+    try {
+      all = pieces(card);
+    } catch {
+      return { error: 'ho.big' };
+    }
+    for (const p of all) this.signal.mail(to, p, undefined, { days: HANDOFF_MIN / 1440 });
+    return { web: webLogin(h, jt.web?.base ?? WEB_HOME), app: appLogin(h) };
+  }
+  private handoffWait?: { stop: () => void };
+  /** A sign-in link was opened here: fetch the card, then ask, exactly as with a card file. */
+  private takeHandoff(h: Handoff) {
+    this.handoffWait?.stop();
+    this.up({ handoffIn: true });
+    this.handoffWait = receive(h, this.relayUrls(), this.mailboxes(), {
+      done: async card => {
+        this.handoffWait = undefined;
+        const info = await jt.cardLoad(card);
+        this.up({ handoffIn: undefined });
+        if ('error' in info || info.kind !== 'identity') return this.toast('ho.bad', 'bad');
+        this.up({ cardIn: { ...info, pw: h.pw } });
+      },
+      fail: () => {
+        this.handoffWait = undefined;
+        this.up({ handoffIn: undefined });
+        this.toast('ho.none', 'bad');
+      },
+    });
+  }
+  stopHandoff() {
+    this.handoffWait?.stop();
+    this.handoffWait = undefined;
+    this.up({ handoffIn: undefined });
   }
   dismissInvite() {
     this.up({ invite: undefined });

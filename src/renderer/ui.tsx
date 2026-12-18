@@ -11,7 +11,7 @@ import { chatOf } from '../net/place.ts';
 import { SettingsView } from './ui/settings.tsx';
 import { Onboarding } from './ui/onboarding.tsx';
 import { AddFriend, CallInvite, Incoming, Invited, JoinRoom, NewGroup } from './ui/dialogs.tsx';
-import { CardDialog, Elsewhere } from './ui/card.tsx';
+import { CardDialog, Elsewhere, HandoffDialog, HandoffWait } from './ui/card.tsx';
 import { Download, GiveModels, Helping, progress, Upgrade, VoiceNotes } from './ui/models.tsx';
 import { KeepSafe, Start } from './ui/web.tsx';
 import './styles.css';
@@ -159,6 +159,8 @@ function Root() {
       {dlg?.startsWith('settings') && <SettingsView tab={dlg.split(':')[1] ?? 'me'} close={close} />}
       {dlg?.startsWith('records') && <RecordsDialog id={dlg.split(':')[1]} close={close} />}
       {dlg === 'research' && <ResearchAsk close={close} />}
+      {dlg === 'handoff' && <HandoffDialog close={close} />}
+      {s.handoffIn && !s.cardIn && <HandoffWait />}
       {s.cardIn && <CardDialog info={s.cardIn} />}
       {s.invite && s.onboarded && <Invited />}
       {s.incoming && <Incoming key={s.incoming.secret} />}

@@ -17,7 +17,7 @@ No account, nothing to install to join: open an invitation link, type a name, an
 
 ![A call between four people who speak English, Korean, Japanese and Chinese](docs/images/call.webp)
 
-JustChat is a voice and text chat app for Windows and the browser: friends, groups, rooms, direct messages. Speech recognition, translation and voices run on the participants' own computers. There is no account. The Windows program works without any server of ours; the browser version at [justchat.party](https://justchat.party) gets its page and help with connecting from there.
+JustChat is a voice and text chat app for Windows and the browser: friends, groups, rooms, direct messages. Speech recognition, translation and voices run on the participants' own computers. There is no sign-up: your account is a key that stays on your own devices. The Windows program works without any server of ours; the browser version at [justchat.party](https://justchat.party) gets its page and help with connecting from there.
 
 ## How it works
 
@@ -31,7 +31,8 @@ Each person speaks their own language. A computer with JustChat installed listen
 - **Channels**: groups can have text channels and voice channels that are always open
 - **Screen sharing**: show a window or a screen with its sound, several people at once; translated and original voices have their own volume
 - **Profiles** with pictures, group chat that catches up after being offline, do not disturb
-- **Identity card**: an encrypted picture that brings your identity, friends and chats to a new computer
+- **Sign in on another device**: a link, valid for 30 minutes, brings your account, friends and groups to the browser, the desktop app or another computer
+- **Identity card**: an encrypted picture that brings your account, friends and chats to a new computer without any network
 - **Friends help out**: if your computer can't translate in time, another one in the call does it for you
 - **Messages wait**: a direct message to somebody who is offline arrives when they come back (up to 21 days), sealed so that the server can't read it
 - **Several devices**: use the same identity on a computer and a phone at once; a call moves to whichever device joins

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { app } from '../app.ts';
 import { jt, type CardInfo, type CardOwner } from '../engine-client.ts';
 import { LANG } from '../../shared/langs.ts';
+import { WEB_HOME } from '../../net/crypto.ts';
 import { CopyBtn, Dialog, I, Spin, Sure, Switch, useApp, useT } from './common.tsx';
 import { Character, Face } from './face.tsx';
 
@@ -158,18 +159,46 @@ const ago = (at: number, ui: string) => {
       ? f.format(-Math.round(m / 60), 'hour')
       : f.format(-Math.round(m / 1440), 'day');
 };
+/** The same few letters on every device of one account, to see that it is the same one. */
+export const accountId = (pk: string) =>
+  pk
+    .slice(0, 12)
+    .toUpperCase()
+    .replace(/(.{4})(?=.)/g, '$1 ');
 export function Identity() {
   const s = useApp(),
     t = useT(),
-    [dlg, setDlg] = useState<'save' | 'renew' | 'rc'>(),
+    [dlg, setDlg] = useState<'save' | 'renew' | 'rc' | 'handoff'>(),
     [code, setCode] = useState(''),
     name = useRef<HTMLCanvasElement>(null);
   return (
     <>
+      <div className="account">
+        <Face p={s.me} size={64} />
+        <span className="txt">
+          <b>{s.me.name}</b>
+          <small>{t('acc.id', { a: accountId(s.me.pk) })}</small>
+          <small>{t('acc.devices', { a: Object.keys(s.devices).length + 1 })}</small>
+        </span>
+      </div>
       <p className="sub">{t('id.d')}</p>
+      <div className="acts">
+        <button className="btn main" onClick={() => setDlg('handoff')}>
+          <I n="link" s={17} />
+          {t('ho.go')}
+        </button>
+      </div>
+      {jt.web && (
+        <p className={s.cardAt ? 'sub' : 'warn'}>
+          {s.cardAt
+            ? t('acc.backup.at', { a: new Date(s.cardAt).toLocaleDateString(s.set.ui, { dateStyle: 'medium' }) })
+            : t('acc.backup.no')}
+        </p>
+      )}
+      <h3>{t('card.identity')}</h3>
       <CardView kind="identity" />
       <div className="acts">
-        <button className="btn main" onClick={() => setDlg('save')}>
+        <button className="btn soft" onClick={() => setDlg('save')}>
           <I n="down" s={17} />
           {t('id.save')}
         </button>
@@ -255,6 +284,7 @@ export function Identity() {
       </div>
       {dlg === 'save' && <SaveCard close={() => setDlg(undefined)} />}
       {dlg === 'rc' && <MakeRecovery close={() => setDlg(undefined)} />}
+      {dlg === 'handoff' && <HandoffDialog close={() => setDlg(undefined)} />}
     </>
   );
 }
@@ -282,6 +312,100 @@ function MakeRecovery({ close }: { close: () => void }) {
             }}
           >
             {t('done')}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+/** Sign in on another device: a link made here, valid for a while, opened there. */
+export function HandoffDialog({ close }: { close: () => void }) {
+  const t = useT(),
+    c = useRef<HTMLCanvasElement>(null),
+    [talks, setTalks] = useState(true),
+    [busy, setBusy] = useState(false),
+    [err, setErr] = useState(''),
+    [links, setLinks] = useState<{ web: string; app: string }>();
+  return (
+    <Dialog title={t('ho.go')} onClose={close}>
+      <div className="stack">
+        <p>{t('ho.d')}</p>
+        {!links ? (
+          <>
+            <span hidden>
+              <CardView kind="identity" at={c} />
+            </span>
+            <Switch label={t('id.talks')} on={talks} set={setTalks} />
+            {err && <p className="warn">{t(err)}</p>}
+            <div className="acts end">
+              <button
+                className="btn main"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  const l = await app.giveHandoff(await bytes(c.current!), talks).catch(() => ({ error: 'ho.failed' }));
+                  setBusy(false);
+                  if ('error' in l) setErr(l.error);
+                  else setLinks(l);
+                }}
+              >
+                {busy && <Spin />}
+                {t('ho.make')}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <input
+              className="code holink"
+              readOnly
+              value={links.web}
+              aria-label={t('ho.copy')}
+              onFocus={e => e.currentTarget.select()}
+            />
+            <div className="acts">
+              {jt.web ? (
+                jt.web.desktop && (
+                  <button className="btn main" onClick={() => (location.href = links.app)}>
+                    <I n="popout" s={17} />
+                    {t('ho.app')}
+                  </button>
+                )
+              ) : (
+                <button className="btn main" onClick={() => jt.openExternal(links.web)}>
+                  <I n="globe" s={17} />
+                  {t('ho.browser')}
+                </button>
+              )}
+              <CopyBtn text={links.web} label={t('ho.copy')} />
+            </div>
+            {jt.web?.desktop && (
+              <p className="sub">
+                {t('ho.noapp')}{' '}
+                <button className="btn text" onClick={() => jt.openExternal(WEB_HOME + 'download/')}>
+                  {t('about.download')}
+                </button>
+              </p>
+            )}
+            <p className="warn">{t('ho.note', { a: 30 })}</p>
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+/** A sign-in link was opened here and the account is on its way. */
+export function HandoffWait() {
+  const t = useT();
+  return (
+    <Dialog title={t('ho.go')} onClose={() => app.stopHandoff()}>
+      <div className="stack">
+        <p>
+          <Spin /> {t('ho.wait')}
+        </p>
+        <div className="acts end">
+          <button className="btn soft" onClick={() => app.stopHandoff()}>
+            {t('cancel')}
           </button>
         </div>
       </div>
@@ -358,7 +482,7 @@ function SaveCard({ close }: { close: () => void }) {
   );
 }
 /** A card was chosen or dropped onto the window. */
-export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity' }> }) {
+export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity' }> & { pw?: string } }) {
   const s = useApp(),
     t = useT(),
     [pw, setPw] = useState(''),
@@ -369,9 +493,20 @@ export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity
     void jt.cardForget();
     app.gotCard(undefined);
   };
+  // a sign-in link carries the password: straight to "who is this"
+  useEffect(() => {
+    if (!info.pw) return;
+    void jt.cardOpen(info.pw).then(r => ('error' in r ? setErr('card.e.' + r.error) : setWho(r)));
+  }, [info.pw]);
+  if (info.pw && !who)
+    return (
+      <Dialog title={t('ho.use')} onClose={close}>
+        <div className="stack">{err ? <p className="warn">{t(err)}</p> : <Spin />}</div>
+      </Dialog>
+    );
   if (who)
     return (
-      <Dialog title={t('id.restore')} onClose={close}>
+      <Dialog title={t(info.pw ? 'ho.use' : 'id.restore')} onClose={close}>
         <div className="stack">
           <div className="item">
             {who.picture ? (
@@ -409,7 +544,7 @@ export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity
                 if (r !== true) setErr('card.failed');
               }}
             >
-              {t('id.use')}
+              {t(info.pw ? 'ho.signin' : 'id.use')}
             </button>
           </div>
         </div>

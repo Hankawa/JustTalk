@@ -1,4 +1,5 @@
 // The first screen: who is here, and the four things one can do about it.
+import { useState } from 'react';
 import { roomOf } from '../../net/place.ts';
 import { app } from '../app.ts';
 import { LANG } from '../../shared/langs.ts';
@@ -49,9 +50,10 @@ export function Tiles({ ask }: { ask: Ask }) {
 }
 
 /** In a browser on a Windows computer: the desktop program translates on this computer, free and faster. Once, quietly, and gone for good with one click. */
-export function AppHint() {
+export function AppHint({ ask }: { ask?: (d: string) => void }) {
   const s = useApp(),
-    t = useT();
+    t = useT(),
+    [got, setGot] = useState(false);
   if (!jt.web?.desktop || !s.set.appHint) return null;
   return (
     <div className="apphint">
@@ -60,10 +62,23 @@ export function AppHint() {
         <b>{t('app.hint')}</b>
         <small>{t('app.hint.d')}</small>
       </span>
-      <button className="btn soft" onClick={() => jt.openExternal(WEB_HOME + 'download/')}>
-        <I n="down" s={18} />
-        {t('about.download')}
-      </button>
+      {got && ask ? (
+        <button className="btn main" onClick={() => ask('handoff')}>
+          <I n="popout" s={18} />
+          {t('ho.app')}
+        </button>
+      ) : (
+        <button
+          className="btn soft"
+          onClick={() => {
+            jt.openExternal(WEB_HOME + 'download/');
+            setGot(true);
+          }}
+        >
+          <I n="down" s={18} />
+          {t('about.download')}
+        </button>
+      )}
       <IconBtn n="x" label={t('app.hint.hide')} onClick={() => app.setSetting({ appHint: false })} />
     </div>
   );
@@ -87,7 +102,7 @@ export function Home({ ask }: { ask: Ask }) {
   return (
     <section className="page home">
       <Tiles ask={ask} />
-      <AppHint />
+      <AppHint ask={ask} />
       {!!live.length && (
         <>
           <h2>{t('home.live')}</h2>

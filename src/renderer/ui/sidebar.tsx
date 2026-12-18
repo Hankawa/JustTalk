@@ -292,6 +292,15 @@ function Me({ ask }: { ask: Ask }) {
             <I n="user" />
             {t('set.me')}
           </button>
+          <button
+            onClick={() => {
+              setOpen(false);
+              ask('settings:id');
+            }}
+          >
+            <I n="idcard" />
+            {t('set.id')}
+          </button>
           <hr />
           {[false, true].map(d => (
             <button

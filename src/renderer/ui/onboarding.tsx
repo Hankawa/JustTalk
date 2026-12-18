@@ -84,6 +84,7 @@ export function Onboarding() {
         <I n="idcard" s={18} />
         {t('ob.card')}
       </button>
+      <small className="sub">{t('ho.hint')}</small>
     </>,
     <>
       <h1>{t('lang.hear')}</h1>

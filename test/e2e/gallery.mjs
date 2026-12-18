@@ -188,7 +188,14 @@ if (!only.length || only.some(o => o.startsWith('set-'))) {
   await set({ update: { state: 'idle' } });
   await p.locator('.settings nav button').nth(1).click();
   await sleep(200);
-  await shot('card-save', () => p.locator('.settings .btn.main').first().click());
+  await shot('handoff', async () => {
+    await p.locator('.settings .btn.main').first().click();
+    await p.locator('dialog[open] .btn.main').last().click();
+    await p.locator('dialog[open] input.holink').waitFor({ timeout: 15000 });
+  });
+  await esc();
+  await sleep(200);
+  await shot('card-save', () => p.locator('.settings .acts .btn.soft').first().click());
   await esc();
   await sleep(200);
   await esc();

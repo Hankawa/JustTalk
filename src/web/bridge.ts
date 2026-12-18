@@ -38,7 +38,7 @@ const answer = async <T>(f: () => Promise<T> | T): Promise<T | { error: string }
 const taken = () => {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 };
-const linkHere = () => (/^#(join|add)\//.test(location.hash) ? location.href : undefined);
+const linkHere = () => (/^#(join|add|login)\//.test(location.hash) ? location.href : undefined);
 
 // ---- files ----------------------------------------------------------------------------------------------------------------------
 function pick(accept: string): Promise<File | undefined> {
@@ -219,6 +219,17 @@ const bridge: Bridge = {
       give(name, out);
       return { path: name };
     }),
+  cardMake: o =>
+    answer(async () => {
+      const db = pack(await data.all(), !!o.talks),
+        out = await makeIdentityCard(
+          o.png,
+          { app: __VERSION__, db, pictures: usePictures(db, await pictures.all()) },
+          o.password,
+        );
+      if ((await openIdentityCard(out, o.password)).db.sk !== db.sk) throw new CardError('damaged');
+      return out;
+    }) as Promise<Uint8Array | { error: string }>,
   cardOpen: password =>
     answer(async () => {
       if (!card) throw new CardError('not-a-card');

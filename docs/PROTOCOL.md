@@ -48,7 +48,7 @@ Compatible changes may be released in any order.
 |---|---|
 | Relays, sealed for one person (NIP-44, kind 25050, tag `p`) | finding each other, friends, direct messages, ringing, connection set-up |
 | Relays, sealed for a group (tag `r`, key from the group's secret) | who is there, group messages, channels |
-| Mailboxes: our own relays keep kind 1059 for 21 days, or less as its `expiration` says; tag `push` (`msg`, `call`) also sends it to the recipient's browsers as a web push (0.4.1) | an envelope of kind 25050 exactly as it was sent live, sealed again for the recipient and signed with a key used once: the relay sees for whom, not from whom. Only `dm`, `dmok`, `mine` and `sync` count when they come out of a mailbox |
+| Mailboxes: our own relays keep kind 1059 for 21 days, or less as its `expiration` says; tag `push` (`msg`, `call`) also sends it to the recipient's browsers as a web push (0.4.1) | an envelope of kind 25050 exactly as it was sent live, sealed again for the recipient and signed with a key used once: the relay sees for whom, not from whom. Only `dm`, `dmok`, `mine`, `sync` and `ho` count when they come out of a mailbox |
 | Data channel `ctl` between two people in a call | everything during a call, as JSON |
 | Data channel `bulk` | translated speech as Opus |
 | Connections of their own | pictures and sound of a shared screen |
@@ -75,6 +75,8 @@ Unless noted, messages exist since 0.2.0.
 | `trq` `tra` | please translate this message of yours; translation | 0.3.0 |
 | `lend?` `lend` | may we use your computer for this call; no | 0.3.0 |
 | `group` | invitation; `f`: founder, `was`: replaces this group, sent by its founder (0.3.0) | |
+
+**Signing in on another device** (0.4.11, `src/net/handoff.ts`). The device that has the identity makes a key `x` and a password `pw` for this once, writes an identity card with `pw` (the same format as a card file) and mails it in pieces `{t: 'ho', i, n, d}` (12 000 bytes each, base 64) to the public half of `x`, with an `expiration` of 30 minutes. The link is `https://justchat.party/#login/<x>/<pw>` or `justchat://login/<x>/<pw>`; the part after `#` or `login/` never reaches a server. The device that opens it listens as `x`, puts the pieces together, opens the card with `pw` and asks before it changes anything, exactly as with a card file. Earlier versions do not know these links: a web link opens the start page, an app link does nothing.
 
 ### In a group
 

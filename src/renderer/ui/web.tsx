@@ -72,6 +72,7 @@ export function Start() {
             <I n="idcard" s={18} />
             {t('ob.card')}
           </button>
+          <small className="sub">{t('ho.hint')}</small>
         </div>
         <footer>
           <UiLangSelect />
