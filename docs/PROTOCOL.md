@@ -110,7 +110,7 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 | `heard` | to the speaker: this is what was understood | 0.3.0 |
 | `fix` `huh` | corrected; not understood | |
 | `rx` | to somebody who records the call for research (`ra`), unless I sent `nr`: a line as it reached me, with its translation and how long the text and the voice took after the line was final. Only the recorder keeps it | 0.4.10 |
-| `mute` `chat` `lore` | `chat` from somebody outside the group or the friendship the call belongs to (a guest who came by a link, who has no key to sign a group message) is shown in the call and kept nowhere else (0.5.2; earlier desktops in such a call received it but did not show it) | |
+| `mute` `chat` `lore` | `chat` from somebody outside the group or the friendship the call belongs to (a guest who came by a link, who has no key to sign a group message) is shown in the call and kept nowhere else (0.5.2; earlier desktops in such a call received it but did not show it). A guest shows the picture of a group message in `chat` (`m.p`) when the sender wrote it, and asks the sender for it (0.5.3) | |
 | `typ` | I am writing in this call (`on` as `typ` between friends) | 0.5.2 |
 | `shr` | I show something, or no longer | 0.3.0 |
 | `swant` | I want to see it at this size, or not at the moment, or no longer; `pre`: connect now without pictures or sound, so that watching starts at once (0.4.7, ignored before) | 0.3.0 |

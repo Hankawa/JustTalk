@@ -104,6 +104,19 @@ try {
     'and the answer reaches the guest',
     await until(() => b.page.locator('.talk .msg', { hasText: '欢迎' }).isVisible()),
   );
+  await d.page.evaluate(async () => {
+    const c = Object.assign(document.createElement('canvas'), { width: 64, height: 48 }),
+      x = c.getContext('2d');
+    x.fillStyle = '#e86';
+    x.fillRect(0, 0, 64, 48);
+    const b = await new Promise(r => c.toBlob(r, 'image/webp', 0.8));
+    window.__jt.sendChat('', new Uint8Array(await b.arrayBuffer()));
+  });
+  ok(
+    'a picture sent in the group’s call reaches the guest',
+    await until(() => b.page.locator('.talk .msg img').isVisible(), 20000),
+  );
+  await b.shot('typ-guest-pic');
   ok(
     'the guest’s words stay out of the group’s history',
     !(await d.state(s => (s.gmsgs[Object.keys(s.gmsgs)[0]] ?? []).some(m => m.text === 'こんにちは'))),

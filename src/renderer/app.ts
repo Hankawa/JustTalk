@@ -253,6 +253,8 @@ export interface ChatMsg {
   system?: boolean;
   /** typed by somebody who came by a link and is not in the group or the friendship this call belongs to: it lives in the call only */
   aside?: boolean;
+  /** a picture, by its hash: in a group's message that reached a guest, who asks its author for it */
+  p?: string;
 }
 export interface Call {
   /** the friend this call belongs to */ with?: string;
@@ -2484,14 +2486,19 @@ export class App {
   }
   private picTry = 0;
   /** A picture in a group message that has not arrived: its author first, then, every time it is still missing, somebody else from there. */
-  fetchPicture(secret: string, m: { who: string; p?: string }) {
-    const g = this.group(secret);
-    if (!m.p || this.state.pics[m.p] || !g) return;
+  fetchPicture(secret: string | undefined, m: { who: string; p?: string }) {
+    const g = secret ? this.group(secret) : undefined;
+    if (!m.p || this.state.pics[m.p]) return;
+    // a guest in a group's call: only the author, who is here
+    if (!g)
+      return void (
+        this.state.call?.people.some(p => p.id === m.who) && this.pictures.want(m.who, m.p, undefined, true)
+      );
     const me = this.state.me.pk,
       from = [
         ...new Set([m.who, ...(this.state.call?.people.map(p => p.id) ?? []), ...g.members.map(x => x.pk)]),
       ].filter(pk => pk !== me);
-    if (from.length) this.pictures.want(from[this.picTry++ % from.length], m.p, groupProof(secret), true);
+    if (from.length) this.pictures.want(from[this.picTry++ % from.length], m.p, groupProof(g.secret), true);
   }
   private async translateGroup(secret: string, m: GroupMsg) {
     if (!m.text || !this.foreign(m.text)) return;
@@ -3843,7 +3850,15 @@ export class App {
     this.setLore(s, { words: [...b.words.filter(x => x !== had), w].slice(-80) });
     this.toast('toast.learned');
   }
-  private putChat(m: { id: string; who: string; text: string; at: number; mine: boolean; aside?: boolean }) {
+  private putChat(m: {
+    id: string;
+    who: string;
+    text: string;
+    at: number;
+    mine: boolean;
+    aside?: boolean;
+    p?: string;
+  }) {
     const c = this.state.call;
     if (!c || c.chat.some(x => x.id === m.id)) return false;
     if (!m.mine) this.heardTyping('call', m.who, false);
@@ -4197,8 +4212,12 @@ export class App {
           break;
         }
         // a guest who came by a link writes without the group's key, or into somebody else's friendship: shown in the call all the same
-        const aside = !!this.group(c.group) || (!!c.with && c.with !== id);
-        if (!text || !this.putChat({ id: mid, who: id, text, at: Date.now(), mine: false, aside })) break;
+        const aside = !!this.group(c.group) || (!!c.with && c.with !== id),
+          // and as a guest I cannot check a group's message, but a picture in it is its author's, who is here and hands it over
+          p = m.m && m.m.who === id && isPicture(m.m.p) ? (m.m.p as string) : undefined;
+        if ((!text && !p) || !this.putChat({ id: mid, who: id, text, at: Date.now(), mine: false, aside, p })) break;
+        if (p) this.pictures.want(id, p, undefined, true);
+        if (!text) break;
         const dm = c.with === id && this.putDm(id, { id: mid, mine: false, text, at: Date.now() });
         void this.translateText(text).then(out => {
           if (!out) return this.askOut(id, mid, text);

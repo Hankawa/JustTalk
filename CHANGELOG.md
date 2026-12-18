@@ -2,6 +2,11 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.5.3 – 2026-12-19
+
+### Fixed
+- A guest in a group's call (by link, not a member) dropped a group message with a picture and no text: it cannot check the group's signature. The picture of such a `chat` is now taken when the sender is its author (`m.m.who`), shown in the call, and asked of the author without a group proof (`pic?`); authors have handed their own pictures to anybody in a call with them since 0.4.7, so the sender needs no update. The picture view retries with the author when there is no group (`fetchPicture`)
+
 ## 0.5.2 – 2026-12-19
 
 ### Fixed

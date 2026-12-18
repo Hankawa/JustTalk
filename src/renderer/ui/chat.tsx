@@ -50,9 +50,9 @@ function Picture({ h, g, who }: { h: string; g?: Group; who: string }) {
     [big, setBig] = useState(false),
     src = s.pics[h];
   useEffect(() => {
-    if (src || !g) return;
-    app.fetchPicture(g.secret, { who, p: h });
-    const k = setInterval(() => app.fetchPicture(g.secret, { who, p: h }), 46e3);
+    if (src) return;
+    app.fetchPicture(g?.secret, { who, p: h });
+    const k = setInterval(() => app.fetchPicture(g?.secret, { who, p: h }), 46e3);
     return () => clearInterval(k);
   }, [src, g, who, h]);
   useEffect(() => {
