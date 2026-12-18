@@ -41,10 +41,11 @@ parts.push($('section',{},$('h2',{textContent:'Knowledge curator (DeepSeek)'}),$
  $('p',{},$('small',{textContent:'Only public words and pages go to DeepSeek. Calls stop for the day or month when a limit is reached; 0 stops them.'}))))}
 if(c){const lim=k=>{const i=$('input',{type:'number',min:0,step:'0.01',value:c.limits[k]});i.onchange=()=>call('limit',{k,v:+i.value}).then(show);return i};
 const label=$('input',{placeholder:'for whom'}),amount=$('input',{type:'number',value:1,min:0,step:'0.1'}),uses=$('input',{type:'number',value:1,min:1});
+const K=s.supporters;if(K)parts.push($('section',{},$('h2',{textContent:'Supporters (Ko-fi)'}),$('div',{className:'row'},big(K.supporters,'with a badge'),big(K.unclaimed,'gifts not linked to anybody')),table(['month','currency','amount','gifts'],K.months.map(m=>[m.month,m.currency,m.amount.toFixed(2),m.gifts])),$('p',{},$('small',{textContent:'Kept: when, how much, which currency, a hash of the transaction number, and the identity once claimed. Never names, e-mail or messages. Whatever goes into the community cloud is set above as "added (donations)".'}))));
 const P=c.pool,pin=(k,v)=>{const i=$('input',{type:'number',min:0,step:'1',value:v});i.onchange=()=>call('pool',{[k]:+i.value}).then(show);return i};
 parts.push($('h2',{textContent:'Cloud service'}),
-$('section',{},$('h3',{textContent:'Community pool, this month'}),P?$('div',{className:'row'},big(usd(P.billed),'billed by the provider'+(P.billedAt?' ('+new Date(P.billedAt).toLocaleTimeString()+')':'')),big(Math.round(P.left*100)+' %','left for everybody'),big(usd(P.dayLimit),'may be spent today'),$('label',{},'free credits $ ',pin('free',P.free)),$('label',{},'added (donations) $ ',pin('extra',P.extra))):$('div',{className:'row'},$('label',{},'free credits $ ',pin('free',0)),$('label',{},'added (donations) $ ',pin('extra',0))),
- $('p',{},$('small',{textContent:'With a pool, everybody may use the service without a code, up to the limit per person and day; what is left is spread over the days left. The provider bill is read every 5 minutes. The hard stop against charges is the spend limit in the provider dashboard (Modal: $0).'}))),
+$('section',{},$('h3',{textContent:'Community pool, this month'}),P?$('div',{className:'row'},big(usd(P.billed),'billed by the provider'+(P.billedAt?' ('+new Date(P.billedAt).toLocaleTimeString()+')':'')),big(Math.round(P.left*100)+' %','left for everybody'),big(usd(P.dayLimit),'may be spent today'),act(P.open?'Open to everybody: close (codes only)':'Codes only: open to everybody',()=>call('pool',{open:!P.open})),$('label',{},'free credits $ ',pin('free',P.free)),$('label',{},'added (donations) $ ',pin('extra',P.extra))):$('div',{className:'row'},$('label',{},'free credits $ ',pin('free',0)),$('label',{},'added (donations) $ ',pin('extra',0))),
+ $('p',{},$('small',{textContent:'With a pool open to everybody, nobody needs a code (closed: only people with a code), up to the limit per person and day; what is left is spread over the days left. The provider bill is read every 5 minutes. The hard stop against charges is the spend limit in the provider dashboard (Modal: $0).'}))),
 $('section',{className:'row'},big(usd(c.today),'today'),big(usd(c.month),'this month'),big(c.open,'connected'),big(c.errors,'provider errors'),act(c.on?'Turn the service off':'Turn the service on',()=>call('on',{on:!c.on}))),
 $('section',{},$('h3',{textContent:'Limits in dollars'}),$('div',{className:'row'},$('label',{},'per day ',lim('day')),$('label',{},'per month ',lim('month')),$('label',{},'per person and day ',lim('personDay')))),
 $('section',{},$('h3',{textContent:'What it was spent on'}),table(['stage','model','dollars','seconds or tokens','calls'],c.models.map(m=>[m.stage,m.model,usd(m.usd),Math.round(m.units),m.calls]))),
@@ -62,6 +63,7 @@ export function admin(
     usage: () => unknown;
     /** the knowledge collector's language model (lexicon/deepseek.ts): what it spent, and its limits */
     curator?: { report: () => unknown; limit: (l: { day: number; month: number }) => void };
+    /** gifts on Ko-fi, never who gave them (supporters.ts) */ supporters?: () => unknown;
   },
 ) {
   const g = o.gateway;
@@ -73,6 +75,7 @@ export function admin(
     stats: () => ({
       usage: o.usage(),
       ...(o.curator ? { curator: o.curator.report() } : {}),
+      ...(o.supporters ? { supporters: o.supporters() } : {}),
       ...(g ? { cloud: { ...g.purse.report(), open: g.open, errors: g.stats.errors } } : {}),
     }),
     on: b => need(g).purse.set('on', b.on ? '1' : '0'),
@@ -88,6 +91,7 @@ export function admin(
     },
     block: b => need(g).purse.block(String(b.pk), !!b.yes),
     pool: b => {
+      if (typeof b.open === 'boolean') need(g).purse.set('pool.open', b.open ? '1' : '0');
       for (const k of ['free', 'extra'])
         if (b[k] !== undefined) {
           if (!(Number(b[k]) >= 0 && Number(b[k]) <= 10000)) throw new Error('pool');

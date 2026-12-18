@@ -1,5 +1,5 @@
 // What only the browser version shows: one page instead of a set-up, a reminder to keep the identity safe, and the second tab.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { app } from '../app.ts';
 import { jt } from '../engine-client.ts';
 import { LANGS } from '../../shared/langs.ts';
@@ -141,25 +141,31 @@ export function WhoTranslates() {
 export function CloudService({ close }: { close?: () => void }) {
   const s = useApp(),
     t = useT(),
-    by = jt.web!.cloud()!.by,
+    by = app.cloudInfo()?.by ?? '',
     c = s.cloud,
+    /** the browser asks only when nobody else can; the desktop program uses it instead of its own engine, by choice */
+    key = jt.web ? 'cloud' : 'cloudSelf',
+    on = s.set[key],
     [code, setCode] = useState(''),
     [bad, setBad] = useState(''),
     [busy, setBusy] = useState(false);
-  const need = s.set.cloud && c?.up && c.no === 'no-access';
+  const need = on && c?.up && c.no === 'no-access';
   return (
     <>
       <Switch
-        label={t('cloud.use')}
-        hint={t('cloud.use.d')}
-        on={s.set.cloud}
+        label={t(jt.web ? 'cloud.use' : 'cloud.self')}
+        hint={t(jt.web ? 'cloud.use.d' : 'cloud.self.d')}
+        on={on}
         set={v => {
-          app.setSetting({ cloud: v });
+          app.setSetting({ [key]: v });
           setBad('');
         }}
       />
-      <p className="note">{t('cloud.who', { a: by })}</p>
-      {s.set.cloud && !c?.up && (
+      <p className="note">
+        {t('cloud.who', { a: by })}
+        {app.cloudInfo()?.ours && ' ' + t('cloud.who.ours')}
+      </p>
+      {on && !c?.up && (
         <p className="busy">
           <Spin />
           {t('link.connecting')}
@@ -195,14 +201,14 @@ export function CloudService({ close }: { close?: () => void }) {
           {bad && <p className="warn">{t(bad)}</p>}
         </form>
       )}
-      {s.set.cloud && c?.up && c.no !== 'no-access' && (
+      {on && c?.up && c.no !== 'no-access' && (
         <div className="field">
           <span>{t(c.pool !== undefined ? 'cloud.left.day' : 'cloud.left')}</span>
           <progress value={c.left} max={1} />
           <small>{c.no ? t('cloud.no.' + c.no) : t(c.hear && c.speak ? 'cloud.ok' : 'cloud.part')}</small>
         </div>
       )}
-      {s.set.cloud && c?.up && c.pool !== undefined && (
+      {on && c?.up && c.pool !== undefined && (
         <div className="field">
           <span>{t('cloud.pool')}</span>
           <progress value={c.pool} max={1} />
@@ -236,21 +242,7 @@ export function CloudDialog({ close }: { close: () => void }) {
 /** One's own voice without models on the device: friends' computers learn it by listening, or a recording is stored with the paid service. */
 export function WebVoice() {
   const s = useApp(),
-    t = useT(),
-    c = jt.web?.cloud(),
-    [st, setSt] = useState<'idle' | 'agree' | 'rec' | 'work'>('idle'),
-    [err, setErr] = useState('');
-  const run = async (f: () => Promise<void>) => {
-    setSt('work');
-    setErr('');
-    try {
-      await f();
-    } catch (e) {
-      const m = (e as Error).message;
-      setErr(/^(voice-|mic\.)/.test(m) ? m : 'cloud.voice.fail');
-    }
-    setSt('idle');
-  };
+    t = useT();
   return (
     <>
       <p className="sub">{t('voice.friends')}</p>
@@ -265,55 +257,97 @@ export function WebVoice() {
           </button>
         </div>
       )}
-      {c?.voices && s.set.cloud && s.cloud?.up && !s.cloud.no && (
+      <CloudVoice />
+    </>
+  );
+}
+/** A voice of one's own in the cloud: made from a recording only after the person has read who receives it and what is kept. */
+export function CloudVoice() {
+  const s = useApp(),
+    t = useT(),
+    c = app.cloudInfo(),
+    on = jt.web ? s.set.cloud : s.set.cloudSelf,
+    [st, setSt] = useState<'idle' | 'agree' | 'rec' | 'work'>('idle'),
+    [err, setErr] = useState('');
+  const run = async (f: () => Promise<void>) => {
+    setSt('work');
+    setErr('');
+    try {
+      await f();
+    } catch (e) {
+      const m = (e as Error).message;
+      setErr(/^(voice-|mic\.)/.test(m) ? m : 'cloud.voice.fail');
+    }
+    setSt('idle');
+  };
+  if (!c?.voices || !on || !s.cloud?.up || s.cloud.no) return null;
+  return (
+    <>
+      <h3>{t('cloud.voice')}</h3>
+      {st === 'rec' ? (
+        <Record
+          done={x => void run(() => app.makeCloudVoice(x))}
+          failed={m => {
+            setErr(m);
+            setSt('idle');
+          }}
+        />
+      ) : st === 'work' ? (
+        <p className="busy">
+          <Spin />
+          {t('voice.work')}
+        </p>
+      ) : s.cloud.voice ? (
+        <div className="acts">
+          <span className="good">
+            <I n="check" s={17} />
+            {t('cloud.voice.on')}
+          </span>
+          <button className="btn text bad" onClick={() => void run(() => app.dropCloudVoice())}>
+            {t('voice.delete')}
+          </button>
+        </div>
+      ) : st === 'agree' ? (
+        <div className="note">
+          <p>{t(c.ours ? 'cloud.voice.agree.ours' : 'cloud.voice.agree', { a: c.by })}</p>
+          <div className="acts">
+            <button className="btn main" onClick={() => setSt('rec')}>
+              {t('cloud.voice.yes')}
+            </button>
+            <button className="btn text" onClick={() => setSt('idle')}>
+              {t('cancel')}
+            </button>
+          </div>
+        </div>
+      ) : (
         <>
-          <h3>{t('cloud.voice')}</h3>
-          {st === 'rec' ? (
-            <Record
-              done={x => void run(() => app.makeCloudVoice(x))}
-              failed={m => {
-                setErr(m);
-                setSt('idle');
-              }}
-            />
-          ) : st === 'work' ? (
-            <p className="busy">
-              <Spin />
-              {t('voice.work')}
-            </p>
-          ) : s.cloud.voice ? (
-            <div className="acts">
-              <span className="good">
-                <I n="check" s={17} />
-                {t('cloud.voice.on')}
-              </span>
-              <button className="btn text bad" onClick={() => void run(() => app.dropCloudVoice())}>
-                {t('voice.delete')}
-              </button>
-            </div>
-          ) : st === 'agree' ? (
-            <div className="note">
-              <p>{t(c.ours ? 'cloud.voice.agree.ours' : 'cloud.voice.agree', { a: c.by })}</p>
-              <div className="acts">
-                <button className="btn main" onClick={() => setSt('rec')}>
-                  {t('cloud.voice.yes')}
-                </button>
-                <button className="btn text" onClick={() => setSt('idle')}>
-                  {t('cancel')}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <p className="sub">{t('cloud.voice.d')}</p>
-              <button className="btn soft" onClick={() => setSt('agree')}>
-                <I n="mic" s={18} />
-                {t('voice.rec')}
-              </button>
-            </>
-          )}
-          {err && <p className="warn">{t(err)}</p>}
+          <p className="sub">{t('cloud.voice.d')}</p>
+          <button className="btn soft" onClick={() => setSt('agree')}>
+            <I n="mic" s={18} />
+            {t('voice.rec')}
+          </button>
         </>
+      )}
+      {err && <p className="warn">{t(err)}</p>}
+    </>
+  );
+}
+/** Desktop: the community cloud as a choice, never by itself. The computer's own engine stays the default. */
+export function DesktopCloud() {
+  const s = useApp(),
+    t = useT(),
+    c = app.cloudInfo();
+  useEffect(() => void app.lookCloud(), []);
+  return (
+    <>
+      <h3>{t('cloud.self.t')}</h3>
+      {c ? (
+        <>
+          <CloudService />
+          {s.set.cloudSelf && <CloudVoice />}
+        </>
+      ) : (
+        <p className="sub">{t(s.set.cloudSelf ? 'link.connecting' : 'cloud.self.none')}</p>
       )}
     </>
   );

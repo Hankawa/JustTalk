@@ -14,6 +14,7 @@ export interface Limits {
 export interface Pool {
   free: number;
   extra: number;
+  /** everybody, or only people with a code (for trying it among friends before it is open to the public) */ open?: boolean;
 }
 export type Refusal = 'off' | 'no-access' | 'person-limit' | 'person-day' | 'day-limit' | 'month-limit';
 export type Stage = 'hear' | 'translate' | 'speak' | 'voice';
@@ -82,9 +83,9 @@ export class Purse {
     const p = { free: n('free'), extra: n('extra') };
     return p.free + p.extra > 0 ? p : undefined;
   }
-  /** With a pool, nobody needs a code. */
+  /** With a pool open to everybody, nobody needs a code. Closed, the pool is only the month's money and codes decide who may use it. */
   get open() {
-    return !!this.pool;
+    return !!this.pool && (this.setting('pool.open') ?? (this.defaults.open ? '1' : '0')) === '1';
   }
   /** From the provider's bill (pool.ts). Only ever raises what counts as spent: our own sums may be ahead of a bill that lags. */
   setOutside(usd: number) {
@@ -244,6 +245,7 @@ export class Purse {
       pool: this.pool
         ? {
             ...this.pool,
+            open: this.open,
             billed: this.outside / 1e6,
             billedAt: this.outsideAt,
             left: this.poolLeft(),

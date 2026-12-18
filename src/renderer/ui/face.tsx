@@ -82,6 +82,11 @@ export function Face({ p, size = 36, dot, mine }: { p: Who; size?: number; dot?:
     <span className={'face' + (mine ? ' mine' : '')} style={{ ...hue(p.hue), '--s': size + 'px' } as CSSProperties}>
       <span className="pic">{src ? <img src={src} alt="" draggable={false} /> : <Character pk={pk} look={p} />}</span>
       {dot && <i className={'dot ' + dot} />}
+      {app.state.badges[pk] && (
+        <svg className="thanks" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 14s-5.5-3.4-5.5-7.3A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 2.1C13.5 10.6 8 14 8 14z" />
+        </svg>
+      )}
     </span>
   );
 }

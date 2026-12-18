@@ -75,7 +75,7 @@ export function providers(e: NodeJS.ProcessEnv): Providers | undefined {
     mouth,
     names: [
       ...new Set([
-        own && 'JustChat community cloud (Modal)',
+        own && 'JustChat community cloud',
         ali && `Alibaba Cloud (${region})`,
         son && `Soniox (${new SonioxMouth(son).place})`,
         e.OPENAI_KEY && 'OpenAI',
@@ -98,6 +98,7 @@ export function cloud(e: NodeJS.ProcessEnv, p = providers(e)): Gateway | undefin
     personDay: usd('CLOUD_PERSON_DAY_USD', 0.2),
     free: usd('CLOUD_POOL_FREE_USD', 0),
     extra: usd('CLOUD_POOL_EXTRA_USD', 0),
+    open: e.CLOUD_POOL_OPEN === '1',
   });
   watchBill(purse, e);
   return new Gateway(purse, p);

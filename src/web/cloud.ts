@@ -70,6 +70,7 @@ export class Cloud {
         );
         ws.send(JSON.stringify({ t: 'hi', event }));
       } else if (m.t === 'state') {
+        if (!this.state.up && this.warmed) this.send({ t: 'warm' }); // after connecting again
         this.tries = 0;
         this.set({
           up: true,
@@ -115,6 +116,12 @@ export class Cloud {
   }
   stop(i: number) {
     this.send({ t: 'stop', i });
+  }
+  /** A call that needs the service has begun: a card that sleeps starts now rather than at the first sentence. */
+  private warmed = false;
+  warm(on: boolean) {
+    if (on && !this.warmed) this.send({ t: 'warm' });
+    this.warmed = on;
   }
   // ---- one utterance ---------------------------------------------------------------------------------------------------------------
   listen(o: { langs: string[]; words: string[]; before: string }, on: (m: Text | undefined) => void) {

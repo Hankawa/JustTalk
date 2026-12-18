@@ -134,6 +134,8 @@ type Ev = {
 /** Typed client for the engine process. Survives engine restarts: pending calls fail fast and `link` fires when a new engine is attached. */
 export class EngineClient {
   private port?: MessagePort;
+  /** the computer's own engine, kept while the community cloud stands in for it */
+  private own?: MessagePort;
   private n = 0;
   private wait = new Map<number, { ok: (v: any) => void; no: (e: Error) => void; pcm?: (p: Int16Array) => void }>();
   private subs = new Map<string, Set<(d: any) => void>>();
@@ -145,15 +147,41 @@ export class EngineClient {
     });
     window.addEventListener('message', e => {
       if (e.source !== window || e.data !== 'jt:engine-port') return;
-      this.port?.close();
-      for (const w of this.wait.values()) w.no(new Error('engine-restarted'));
-      this.wait.clear();
-      this.port = e.ports[0];
-      this.port.onmessage = m => this.got(m.data);
-      this.mark();
-      this.fire('link', null);
+      if (this.own) {
+        // the engine process started again while the cloud stands in: keep the new one for later
+        this.own.close();
+        this.own = e.ports[0];
+        return;
+      }
+      this.attach(e.ports[0], true);
     });
     void jt.engineLink();
+  }
+  private attach(p: MessagePort, close: boolean) {
+    if (close) this.port?.close();
+    for (const w of this.wait.values()) w.no(new Error('engine-restarted'));
+    this.wait.clear();
+    this.port = p;
+    this.port.onmessage = m => this.got(m.data);
+    this.mark();
+    this.fire('link', null);
+  }
+  /** Desktop only: the community cloud does this computer's work (`port` of a WebEngine), or the computer's own engine again (no port). */
+  async useCloud(port?: MessagePort) {
+    if (port && !this.own) {
+      await this.linked;
+      await this.call('stop').catch(() => {}); // frees the graphics card
+      this.own = this.port;
+      this.own!.onmessage = null;
+      this.attach(port, false);
+    } else if (!port && this.own) {
+      const p = this.own;
+      this.own = undefined;
+      this.attach(p, true);
+    }
+  }
+  get onCloud() {
+    return !!this.own;
   }
   private got(m: any) {
     if (m.ev) return this.fire(m.ev, m.d);

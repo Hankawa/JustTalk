@@ -69,12 +69,12 @@ const S = await import(pathToFileURL(path.join(ROOT, 'dist-server/server.mjs')).
 const purseFile = path.join(LAB, 'e2e', 'purse-own.db');
 for (const x of ['', '-wal', '-shm']) fs.rmSync(purseFile + x, { force: true });
 const own = { url: env.JT_CLOUD_URL, token: env.JT_CLOUD_TOKEN, usdPerSec: 0.9 / 3600 },
-  purse = new S.Purse(purseFile, { day: 1, month: 0, personDay: 0.5, free: 30, extra: 0 }),
+  purse = new S.Purse(purseFile, { day: 1, month: 0, personDay: 0.5, free: 30, extra: 0, open: true }),
   g = new S.Gateway(purse, {
     ear: () => new S.OwnEar(own),
     minds: [new S.OwnMind(own)],
     mouth: new S.OwnMouth(own),
-    names: 'JustChat community cloud (Modal)',
+    names: 'JustChat community cloud',
   }),
   srv = await serve({ relays: [url], cloud: g });
 let a, b;

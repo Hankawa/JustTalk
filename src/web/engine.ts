@@ -46,8 +46,11 @@ export class WebEngine {
   private lore = new Lore(() => Promise.resolve(undefined));
   private memo = new Map<string, Promise<string>>();
   private speaking = new Map<string, number>();
-  constructor(base: string) {
+  private key?: () => Uint8Array | undefined;
+  /** `key`: the identity, when it is not the browser's own storage (the desktop program using the community cloud) */
+  constructor(base: string, key?: () => Uint8Array | undefined) {
     this.base = base;
+    this.key = key;
   }
   serve(port: MessagePort) {
     this.port?.close();
@@ -145,9 +148,11 @@ export class WebEngine {
     const was = JSON.stringify(this.caps());
     this.full = on && full;
     if (on && !this.cloud) {
-      const sk = (await data.all()).sk;
-      if (typeof sk !== 'string' || this.cloud) return;
-      this.cloud = new Cloud(this.base.replace(/^http/, 'ws') + 'cloud', hexToBytes(sk));
+      const sk = this.key
+        ? this.key()
+        : await data.all().then(d => (typeof d.sk === 'string' ? hexToBytes(d.sk) : undefined));
+      if (!sk || this.cloud) return;
+      this.cloud = new Cloud(this.base.replace(/^http/, 'ws') + 'cloud', sk);
       this.cloud.onState = (s: CloudState) => {
         this.fire('cloud', s);
         this.fire('status', this.status());
@@ -156,6 +161,7 @@ export class WebEngine {
       this.cloud.close();
       this.cloud = undefined;
     }
+    this.cloud?.warm(this.full);
     if (JSON.stringify(this.caps()) !== was) this.fire('status', this.status());
   }
   private translate(

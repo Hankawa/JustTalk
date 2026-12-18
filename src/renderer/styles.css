@@ -20,6 +20,8 @@
   --bad: oklch(52% 0.19 22);
   --bad-soft: oklch(94.5% 0.03 22);
   --on: oklch(68% 0.16 155);
+  /* the small mark of somebody who supported JustChat: warm, quiet, never coral */
+  --thanks: oklch(74% 0.13 78);
   --shadow: 0 1px 2px oklch(25% 0.04 300 / 0.06), 0 8px 28px oklch(25% 0.04 300 / 0.12);
   --face-l: 78%;
   --face-c: 0.12;
@@ -58,6 +60,7 @@
   --good: oklch(76% 0.13 160);
   --warn: oklch(80% 0.13 80);
   --warn-soft: oklch(31% 0.045 75);
+  --thanks: oklch(82% 0.12 82);
   --bad: oklch(73% 0.15 22);
   --bad-soft: oklch(31% 0.06 22);
   --shadow: 0 1px 2px oklch(0% 0 0 / 0.3), 0 10px 32px oklch(0% 0 0 / 0.45);
@@ -308,6 +311,18 @@ a {
   width: max(10px, calc(var(--s) * 0.22));
   height: max(10px, calc(var(--s) * 0.22));
   outline: 2.5px solid var(--ring, var(--bg));
+}
+.face > .thanks {
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  width: max(10px, calc(var(--s) * 0.3));
+  height: max(10px, calc(var(--s) * 0.3));
+  fill: var(--thanks);
+  stroke: var(--ring, var(--bg));
+  stroke-width: 2px;
+  paint-order: stroke;
+  pointer-events: none;
 }
 .face > .dot.off {
   background: var(--ring, var(--bg));

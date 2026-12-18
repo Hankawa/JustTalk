@@ -326,8 +326,6 @@ class Session {
     this.pk = e.pubkey;
     this.g.enter(this.pk, this);
     this.state();
-    // somebody who may speak soon: a card that sleeps needs a while to wake, so it starts now rather than at the first sentence
-    if (!this.g.purse.refuse(this.pk)) (this.ear ??= this.g.ear())?.warm();
   }
   state() {
     if (!this.pk) return;
@@ -347,7 +345,10 @@ class Session {
   private told(m: any) {
     const u = Number(m.u);
     if (m.t === 'ear') this.begin(u, m);
-    else if (m.t === 'end' && this.task?.u === u) {
+    // a call that needs the service has begun: a card that sleeps needs a while to wake, so it starts now rather than at the first sentence
+    else if (m.t === 'warm') {
+      if (!this.g.purse.refuse(this.pk)) (this.ear ??= this.g.ear())?.warm();
+    } else if (m.t === 'end' && this.task?.u === u) {
       this.task.over = true;
       this.task.t.commit();
     } else if (m.t === 'drop' && this.task?.u === u) this.end();

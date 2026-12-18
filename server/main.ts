@@ -18,6 +18,7 @@ import { Push } from './push.ts';
 import { Usage } from './usage.ts';
 import { limiter, log } from './util.ts';
 import { lexicon } from './lexicon/serve.ts';
+import { Supporters } from './supporters.ts';
 import { setLimits, spending } from './lexicon/deepseek.ts';
 
 export interface Options {
@@ -34,6 +35,10 @@ export interface Options {
   /** web push (push.ts): its keys and subscriptions live here */ pushDir?: string;
   /** counts for the operator (usage.ts); none: nothing is counted */ usageDir?: string;
   /** public language knowledge made by lexicon/collect.ts, handed out under /k/ */ lexicon?: string;
+  /** thanks for gifts on Ko-fi (supporters.ts): where they are kept, and the token Ko-fi's webhook carries */ supporters?: {
+    dir: string;
+    kofiToken: string;
+  };
 }
 export async function start(o: Options) {
   const files = new Files(o.root),
@@ -41,6 +46,7 @@ export async function start(o: Options) {
     count = (k: string) => usage?.count(k),
     downloads = o.downloads ? new Downloads(o.downloads, count) : undefined,
     push = o.pushDir ? new Push(o.pushDir) : undefined,
+    supporters = o.supporters ? new Supporters(o.supporters.dir, o.supporters.kofiToken) : undefined,
     relay = createRelay({
       maxConnections: 3000,
       mailbox: o.mailbox,
@@ -57,6 +63,7 @@ export async function start(o: Options) {
     manage = o.adminToken
       ? admin(o.adminToken, {
           gateway: o.cloud,
+          ...(supporters ? { supporters: () => supporters.report() } : {}),
           ...(o.lexicon
             ? {
                 curator: {
@@ -134,6 +141,36 @@ export async function start(o: Options) {
       } catch {
         return json(r, 400, { ok: false });
       }
+    }
+    if (p === '/api/kofi' && q.method === 'POST' && supporters) {
+      let body = '';
+      for await (const c of q) {
+        body += c;
+        if (body.length > 32768) return json(r, 413, {});
+      }
+      return json(r, supporters.kofi(body) ? 200 : 403, {});
+    }
+    if (p === '/api/supporter' && q.method === 'POST' && supporters) {
+      r.setHeader('access-control-allow-origin', '*'); // the desktop program asks too, from a page without an origin
+      if (!ask(address(q))) return json(r, 429, { ok: false, why: 'slow-down' });
+      let body = '';
+      for await (const c of q) {
+        body += c;
+        if (body.length > 4096) return json(r, 413, {});
+      }
+      try {
+        const res = supporters.ask(JSON.parse(body));
+        return json(r, res.ok ? 200 : 400, res);
+      } catch {
+        return json(r, 400, { ok: false });
+      }
+    }
+    if (p === '/api/badges' && q.method === 'GET') {
+      r.setHeader('access-control-allow-origin', '*');
+      if (!visits(address(q))) return json(r, 429, []);
+      const pks = (new URL(q.url ?? '/', 'http://x').searchParams.get('pk') ?? '').split(',');
+      r.setHeader('cache-control', 'public, max-age=600');
+      return json(r, 200, supporters ? supporters.badges(pks) : []);
     }
     if (p === '/api/stat' && q.method === 'POST') {
       // a call ended: how long, how many, which languages, how much was translated by another computer. No identity, no names, no words.
@@ -254,6 +291,9 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
         }
       : {}),
     ...(e.TURN_SECRET && e.TURN_URLS ? { turn: { urls: list(e.TURN_URLS), secret: e.TURN_SECRET } } : {}),
+    ...(e.DATA_DIR && (e.KOFI_VERIFICATION_TOKEN ?? '').length >= 8
+      ? { supporters: { dir: path.resolve(e.DATA_DIR), kofiToken: e.KOFI_VERIFICATION_TOKEN! } }
+      : {}),
   };
 }
 export { Gateway } from './cloud/gateway.ts';

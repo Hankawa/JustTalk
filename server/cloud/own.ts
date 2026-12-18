@@ -125,7 +125,7 @@ export class OwnMind implements Mind {
 export class OwnMouth implements Mouth {
   readonly model = MODEL;
   readonly provider = 'justchat';
-  readonly place = 'JustChat community cloud (Modal)';
+  readonly place = 'JustChat community cloud';
   private o: OwnOpts;
   constructor(o: OwnOpts) {
     this.o = o;

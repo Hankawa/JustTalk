@@ -75,7 +75,9 @@ test('every limit holds, also for calls that are still running', () => {
 test('the community pool: open to everybody, rigid for the month, flexible for the day, and the provider bill counts', () => {
   let now = Date.parse('2026-12-20T10:00:00Z');
   const p = new Purse(':memory:', { day: 0.1, month: 0, personDay: 0.5, free: 30, extra: 0 }, () => now);
-  assert.equal(p.refuse(PK), undefined); // no code needed
+  assert.equal(p.refuse(PK), 'no-access'); // closed by default: among friends with codes first
+  p.set('pool.open', '1');
+  assert.equal(p.refuse(PK), undefined); // open: no code needed
   assert.equal(p.limits.month, 30);
   // 12 days left: twice the even share, 2 * 30 / 12 = 5 today
   assert.ok(Math.abs(p.dayLimit() - 5) < 1e-6);

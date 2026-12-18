@@ -146,6 +146,8 @@ export interface Settings {
   /** people I don't want to hear from; only this computer knows */ blocked: string[];
   /** browsers only: the person has agreed that a paid service may recognise and translate for them */
   cloud: boolean;
+  /** desktop only: the community cloud does this computer's recognition, translation and voice, by choice (a game needs the card, or it is slow) */
+  cloudSelf: boolean;
   /** the voice gets better from ordinary talk; stays on this computer */
   learnVoice: boolean;
   /** the user has decided who may use their voice. A voice that was only learned is shared with nobody before that. */
@@ -308,6 +310,10 @@ export interface State {
   live: Record<string, Record<string, Presence>>;
   /** picture hash -> data URL */
   pics: Record<string, string>;
+  /** people who supported JustChat on Ko-fi and show it: a small badge, nothing else (server/supporters.ts) */ badges: Record<
+    string,
+    1
+  >;
   update: UpdateState;
   /** models being fetched in this round */
   fetching?: string[];
@@ -441,6 +447,7 @@ const DEF: Settings = {
   appHint: true,
   push: false,
   cloud: false,
+  cloudSelf: false,
   dub: 1,
   duck: true,
   showMode: 'motion',
@@ -578,6 +585,7 @@ export class App {
       live: {},
       records: [],
       pics: {},
+      badges: {},
       update: { state: 'idle' },
       set: DEF,
       friends: [],
@@ -748,6 +756,8 @@ export class App {
     this.ai.on('fault', f => console.warn('engine:', f));
     setTimeout(() => void this.prefetchKnown(), 20e3);
     this.ai.on('link', () => {
+      // chosen before: the computer's own models are not started at all
+      if (!jt.web && this.state.set.cloudSelf && !this.ai.onCloud) return void this.toCloud(true);
       this.knownKey = ''; // a new engine knows nothing yet
       this.lend?.close();
       this.useCloud();
@@ -755,6 +765,8 @@ export class App {
     });
     this.bindSpeech();
     setInterval(() => this.presence(false), 40e3);
+    setTimeout(() => void this.lookBadges(), 8000);
+    setInterval(() => void this.lookBadges(), 60e3);
     for (const ms of [900, 5000]) setTimeout(() => this.claim(), ms);
     if (jt.web && this.state.set.push && Notification.permission === 'granted')
       setTimeout(() => void this.setPush(true), 8000);
@@ -946,6 +958,7 @@ export class App {
       this.useCloud();
       this.lostSoon();
     }
+    if (p.cloudSelf !== undefined && !jt.web) void this.toCloud(p.cloudSelf);
     if (p.lend) {
       this.resting = 0;
       this.announceSoon();
@@ -1917,6 +1930,49 @@ export class App {
     this.hangup();
     await jt.cardRenew(bytesToHex(generateSecretKey()));
   }
+  // ---- thanks for supporting JustChat on Ko-fi ----------------------------------------------------------------------------------
+  private get ourServer() {
+    return jt.web && typeof location !== 'undefined' ? location.origin + '/' : WEB_HOME;
+  }
+  /** My own badge: the thank-you code to write on Ko-fi, whether a gift has arrived, whether the badge shows. Signed by my identity. */
+  async support(a: { a: 'state' } | { a: 'claim'; tx: string } | { a: 'show'; show: boolean }) {
+    const e = finalizeEvent(
+      { kind: 25057, created_at: Math.floor(Date.now() / 1000), tags: [], content: JSON.stringify(a) },
+      this.sk,
+    );
+    const r = await fetch(this.ourServer + 'api/supporter', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(e),
+    });
+    const j: { ok: boolean; why?: string; code?: string; supporter?: boolean; show?: boolean } = await r.json();
+    if (!j.ok) throw new Error(j.why ?? 'failed');
+    if (j.supporter !== undefined) this.badgeAt.delete(this.state.me.pk);
+    void this.lookBadges();
+    return j;
+  }
+  private badgeAt = new Map<string, number>();
+  /** Who of the people I see shows a supporter badge. Asked of our server for at most 100 people at a time, each again after six hours. */
+  private async lookBadges() {
+    const now = Date.now(),
+      pks = [
+        this.state.me.pk,
+        ...this.state.friends.map(f => f.pk),
+        ...(this.state.call?.people.map(p => p.id) ?? []),
+      ].filter(
+        (pk, i, l) =>
+          /^[0-9a-f]{64}$/.test(pk) && l.indexOf(pk) === i && now - (this.badgeAt.get(pk) ?? 0) > 6 * 3600e3,
+      );
+    if (!pks.length) return;
+    for (const pk of pks.slice(0, 100)) this.badgeAt.set(pk, now);
+    const got: string[] = await fetch(this.ourServer + 'api/badges?pk=' + pks.slice(0, 100).join(','))
+      .then(r => (r.ok ? r.json() : []))
+      .catch(() => []);
+    const b = { ...this.state.badges };
+    for (const pk of pks.slice(0, 100)) delete b[pk];
+    for (const pk of Array.isArray(got) ? got : []) if (typeof pk === 'string') b[pk] = 1;
+    if (JSON.stringify(b) !== JSON.stringify(this.state.badges)) this.up({ badges: b });
+  }
   /** Pushes to this browser while the page is closed, or no longer. */
   async setPush(on: boolean) {
     const sign = (endpoint: string) =>
@@ -2606,9 +2662,47 @@ export class App {
       p => p !== i && ((apart(p, i) && !assignee(p, i, free)?.audio) || (apart(i, p) && !assignee(i, p, free)?.audio)),
     );
   }
+  /** The community cloud of our server, as the browser version and the desktop program know it. */
+  private desktopCloud?: { by: string; voices: boolean; ours?: boolean };
+  cloudInfo() {
+    return jt.web ? jt.web.cloud() : this.desktopCloud;
+  }
+  /** Desktop: asks our server what its community cloud offers, for the settings. Only our own server, and only when it is looked at. */
+  async lookCloud() {
+    if (jt.web || this.desktopCloud) return;
+    const c = await fetch(WEB_HOME + 'config.json')
+      .then(r => r.json())
+      .then(j => j?.cloud)
+      .catch(() => undefined);
+    if (c && typeof c.by === 'string') {
+      this.desktopCloud = { by: c.by, voices: !!c.voices, ...(c.ours ? { ours: true } : {}) };
+      this.up({});
+    }
+  }
+  private stand?: import('../web/engine.ts').WebEngine;
+  /** Desktop: the community cloud stands in for this computer's engine, or the engine comes back. Never switched by itself (AGENTS.md 6). */
+  private async toCloud(on: boolean) {
+    if (on === this.ai.onCloud) return;
+    if (on) {
+      const { WebEngine } = await import('../web/engine.ts');
+      this.stand ??= new WebEngine(WEB_HOME, () => this.sk);
+      const ch = new MessageChannel();
+      this.stand.serve(ch.port1);
+      await this.ai.useCloud(ch.port2);
+    } else await this.ai.useCloud();
+    void this.lookCloud();
+  }
   /** Starts at once, stops only after a while: somebody may just be reconnecting. */
   private useCloud(full = false) {
-    if (!jt.web) return;
+    if (!jt.web) {
+      // chosen on this computer: it works whenever there is a call, like the computer's own engine would
+      if (this.ai.onCloud) {
+        const f = !!this.state.call;
+        if (!!this.state.cloud?.busy !== f && this.state.cloud) this.up({ cloud: { ...this.state.cloud, busy: f } });
+        void this.ai.call('cloud', { on: true, full: f }).catch(() => {});
+      }
+      return;
+    }
     const on = this.state.set.cloud && !!jt.web.cloud(),
       go = (f: boolean) => {
         clearTimeout(this.cloudTimer);
@@ -2620,7 +2714,7 @@ export class App {
     this.cloudTimer ??= setTimeout(() => go(false), 10e3);
   }
   async redeem(code: string) {
-    this.setSetting({ cloud: true });
+    this.setSetting(jt.web ? { cloud: true } : { cloudSelf: true });
     for (let i = 0; i < 50 && !this.state.cloud?.up; i++) await new Promise(r => setTimeout(r, 100));
     return this.ai.call<boolean>('redeem', { code });
   }

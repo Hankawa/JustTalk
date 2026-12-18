@@ -1,5 +1,5 @@
 import { WEB_HOME } from '../../net/crypto.ts';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { reportText, type NetReport } from '../../net/netcheck.ts';
 import { app, type Settings } from '../app.ts';
 import { jt } from '../engine-client.ts';
@@ -13,7 +13,7 @@ import { LangChips, ProfileEditor } from './profile.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
 import { GENERIC } from '../../shared/voices.ts';
 import { Identity } from './card.tsx';
-import { WebVoice, WhoTranslates } from './web.tsx';
+import { DesktopCloud, WebVoice, WhoTranslates } from './web.tsx';
 import { bytesOf, canWorld, Download, needsWorld, progress, usePack } from './models.tsx';
 
 export const UiLangSelect = () => {
@@ -253,7 +253,27 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
         {!jt.web && <Switch label={t('tray')} hint={t('tray.d')} on={x.tray} set={v => put({ tray: v })} />}
       </>
     ),
-    ai: () => (jt.web ? <WhoTranslates /> : <Engine />),
+    ai: () =>
+      jt.web ? (
+        <WhoTranslates />
+      ) : (
+        <>
+          {s.set.cloudSelf ? (
+            // this computer stays the place to come back to: said first, one press away
+            <div className="note">
+              <p>{t('cloud.self.on')}</p>
+              <div className="acts">
+                <button className="btn soft" onClick={() => app.setSetting({ cloudSelf: false })}>
+                  {t('cloud.self.back')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <Engine />
+          )}
+          <DesktopCloud />
+        </>
+      ),
     net: () => <Network />,
     priv: () => (
       <>
@@ -688,6 +708,83 @@ function About() {
           </button>
         )}
       </div>
+      <Support />
+    </>
+  );
+}
+
+/** Supporting JustChat on Ko-fi: voluntary, it buys nothing, and the thanks is a small badge the supporter may hide (server/supporters.ts). */
+function Support() {
+  const t = useT(),
+    [st, setSt] = useState<{ code?: string; supporter?: boolean; show?: boolean }>(),
+    [tx, setTx] = useState(''),
+    [err, setErr] = useState(''),
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    app.support({ a: 'state' }).then(setSt, () => setSt({}));
+  }, []);
+  const run = async (a: Parameters<typeof app.support>[0]) => {
+    setBusy(true);
+    setErr('');
+    try {
+      setSt(await app.support(a));
+      setTx('');
+    } catch (e) {
+      setErr((e as Error).message === 'unknown' ? 'sup.tx.bad' : 'sup.fail');
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <h3>{t('sup.t')}</h3>
+      <p className="sub">{t('sup.d')}</p>
+      {st?.supporter ? (
+        <>
+          <p className="good">
+            <I n="check" s={17} />
+            {t('sup.thanks')}
+          </p>
+          <Switch label={t('sup.show')} on={!!st.show} set={v => void run({ a: 'show', show: v })} />
+        </>
+      ) : (
+        <>
+          <div className="acts">
+            <button className="btn main" onClick={() => jt.openExternal('https://ko-fi.com/hankawa')}>
+              {t('sup.go')}
+            </button>
+          </div>
+          {st?.code && (
+            <div className="field">
+              <span>{t('sup.code')}</span>
+              <b className="num">{st.code}</b>
+              <small>{t('sup.code.d')}</small>
+            </div>
+          )}
+          {st?.code && (
+            <form
+              className="stack"
+              onSubmit={e => {
+                e.preventDefault();
+                void run({ a: 'claim', tx: tx.trim() });
+              }}
+            >
+              <label className="field">
+                <span>{t('sup.tx')}</span>
+                <span className="pair">
+                  <input value={tx} spellCheck={false} autoCapitalize="none" onChange={e => setTx(e.target.value)} />
+                  <button className="btn soft" disabled={!tx.trim() || busy}>
+                    {t('sup.tx.go')}
+                  </button>
+                </span>
+              </label>
+            </form>
+          )}
+        </>
+      )}
+      {err && <p className="warn">{t(err)}</p>}
+      <p className="note">
+        <small>{t('sup.private')}</small>
+      </p>
     </>
   );
 }
