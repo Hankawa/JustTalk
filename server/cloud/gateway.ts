@@ -83,7 +83,12 @@ export class Gateway {
   }
   /** What the page may know before anybody signs in. */
   get public() {
-    return { by: this.p.names, voices: !!this.p.mouth };
+    // `ours`: the voice is our own engine's, which keeps a description of the voice and never the recording
+    return {
+      by: this.p.names,
+      voices: !!this.p.mouth,
+      ...(this.p.mouth?.provider === 'justchat' ? { ours: true } : {}),
+    };
   }
   get open() {
     let n = 0;

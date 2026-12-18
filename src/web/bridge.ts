@@ -21,7 +21,7 @@ declare const __VERSION__: string;
 interface Config {
   relays?: string[];
   ice?: boolean;
-  cloud?: { by: string; voices: boolean };
+  cloud?: { by: string; voices: boolean; ours?: boolean };
   /** the server's public key for web push, when it offers it */ push?: string;
 }
 const base = new URL('./', location.href.split('#')[0]).href;

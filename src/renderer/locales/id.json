@@ -466,6 +466,7 @@
   "cloud.voice": "Suaraku di terjemahan online",
   "cloud.voice.d": "Saat komputer teman tidak tersedia dan terjemahan disuarakan secara online, suaranya juga bisa mirip suaramu. Kamu perlu merekam diri saat membaca teks.",
   "cloud.voice.agree": "Rekaman dikirim ke {a}. Di sana dibuat profil suara yang disimpan untuk menyuarakan terjemahanmu. Orang dalam panggilan akan mendengar terjemahan dengan suaramu. Kamu bisa menghapusnya kapan saja, dan profil terhapus otomatis setelah 60 hari tidak dipakai; perusahaan itu mungkin menyimpannya sedikit lebih lama sesuai aturannya.",
+  "cloud.voice.agree.ours": "Rekaman dikirim ke {a}. Di sana dibuat ciri suara Anda, lalu rekamannya langsung dihapus dan tidak disimpan. Ciri suara disimpan di server JustChat untuk mengucapkan terjemahan Anda; orang dalam panggilan mendengarnya dengan suara Anda. Anda bisa menghapusnya kapan saja, dan terhapus sendiri setelah 60 hari tidak dipakai.",
   "cloud.voice.yes": "Setuju dan rekam",
   "cloud.voice.on": "Aktif",
   "cloud.voice.fail": "Belum berhasil. Coba lagi nanti.",

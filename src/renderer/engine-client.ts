@@ -24,7 +24,7 @@ export interface WebInfo {
   /** where this page lives, with a slash at the end; links for other people start with it */ base: string;
   /** what the server offers; known after `load` */ relays(): string[];
   /** the paid service of this server, if it has one: which companies do the work, and where voices would be stored */
-  cloud(): { by: string; voices: boolean } | undefined;
+  cloud(): { by: string; voices: boolean; ours?: boolean } | undefined;
   ice(): Promise<RTCIceServer[]>;
   /** messages can be translated by the paid service */ canText(): boolean;
   /** a Windows computer without a touch screen: the desktop program would run here */ desktop: boolean;

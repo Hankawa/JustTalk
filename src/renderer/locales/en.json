@@ -466,6 +466,7 @@
   "cloud.voice": "My voice in online translation",
   "cloud.voice.d": "When no friend's computer is available, translations made online can sound like you as well. This needs a recording of you reading a text.",
   "cloud.voice.agree": "The recording is sent to {a}, where a voice profile is made from it and kept to speak your translations. People in your calls hear translations in your voice. You can delete it at any time, and it is deleted after 60 days without use; the company may keep it somewhat longer under its own rules.",
+  "cloud.voice.agree.ours": "The recording is sent to {a}. A description of your voice is made from it there and the recording is deleted at once. The description is kept on the JustChat server to speak your translations; people in your calls hear them in your voice. You can delete it at any time, and it is deleted after 60 days without use.",
   "cloud.voice.yes": "Agree and record",
   "cloud.voice.on": "Active",
   "cloud.voice.fail": "That didn't work. Please try again later.",

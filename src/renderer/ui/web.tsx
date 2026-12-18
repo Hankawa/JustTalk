@@ -293,7 +293,7 @@ export function WebVoice() {
             </div>
           ) : st === 'agree' ? (
             <div className="note">
-              <p>{t('cloud.voice.agree', { a: c.by })}</p>
+              <p>{t(c.ours ? 'cloud.voice.agree.ours' : 'cloud.voice.agree', { a: c.by })}</p>
               <div className="acts">
                 <button className="btn main" onClick={() => setSt('rec')}>
                   {t('cloud.voice.yes')}

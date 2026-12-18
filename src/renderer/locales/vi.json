@@ -466,6 +466,7 @@
   "cloud.voice": "Giọng của tôi khi dịch trực tuyến",
   "cloud.voice.d": "Khi không có máy tính của bạn bè và lời dịch được đọc trực tuyến, giọng đọc vẫn có thể giống bạn. Cần ghi âm bạn đọc một đoạn văn.",
   "cloud.voice.agree": "Bản ghi âm được gửi đến {a}. Tại đó, hồ sơ giọng nói được tạo và lưu lại để đọc lời dịch của bạn. Mọi người trong cuộc gọi sẽ nghe lời dịch bằng giọng của bạn. Bạn có thể xóa bất cứ lúc nào, và hồ sơ tự xóa sau 60 ngày không dùng; công ty đó có thể giữ lại thêm một thời gian theo quy định của họ.",
+  "cloud.voice.agree.ours": "Bản ghi được gửi đến {a}, tại đó tạo ra đặc điểm giọng nói của bạn rồi xóa bản ghi ngay, không lưu lại. Đặc điểm giọng được lưu trên máy chủ JustChat để đọc bản dịch của bạn; người trong cuộc gọi sẽ nghe bản dịch bằng giọng của bạn. Bạn có thể xóa bất cứ lúc nào, và nó tự xóa sau 60 ngày không dùng.",
   "cloud.voice.yes": "Đồng ý và ghi âm",
   "cloud.voice.on": "Đang dùng",
   "cloud.voice.fail": "Chưa thực hiện được. Vui lòng thử lại sau.",
