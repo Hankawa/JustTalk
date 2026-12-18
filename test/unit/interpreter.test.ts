@@ -156,18 +156,31 @@ test('before anything of their voice is known, a generic voice about as high as 
   assert.match(a.voice.id, /^gen-g[56]$/, 'high: one of the two high ones');
   assert.equal(b.voice.id, a.voice.id, 'chosen once: no change in the middle of a call');
 });
-test('a learned voice that comes out an octave away from the person gives way to a generic one', async () => {
+test('a learned voice that comes out an octave away twice in a row gives way to a generic one; once is not enough', async () => {
   const { pack } = await import('../../src/shared/voicebank.ts');
   const v = pack(Float32Array.from({ length: 1024 }, (_, i) => Math.sin(i) + 0.1));
   const { x, log } = rig('B', [M('A', ['zh']), M('B', ['ja'])], { came: { seconds: 2, f0: 16 } });
-  x.piece('A', P(1, '今天我们随便聊聊吧', 'zh', { spk: v, sec: 3, f0: 3 }));
+  for (const [i, t] of ['今天我们随便聊聊吧', '最近过得怎么样', '我也挺好的'].entries()) {
+    x.piece('A', P(i + 1, t, 'zh', { spk: v, sec: 3, f0: 3 }));
+    await sleep(40);
+  }
+  const [a, b, c] = log.speak.filter((r: any) => typeof r === 'object');
+  assert.equal(a.voice.id, 'heard');
+  assert.equal(b.voice.id, 'heard', 'one sentence far off is no proof');
+  assert.match(c.voice.id, /^gen-g[12]$/, 'two in a row are: a low generic voice for a low speaker');
+  assert.equal(c.spk, undefined);
+});
+test('nothing voiced coming out at all is enough at once', async () => {
+  const { pack } = await import('../../src/shared/voicebank.ts');
+  const v = pack(Float32Array.from({ length: 1024 }, (_, i) => Math.sin(i) + 0.1));
+  const { x, log } = rig('B', [M('A', ['zh']), M('B', ['ja'])], { came: { seconds: 2, mute: true } });
+  x.piece('A', P(1, '今天我们随便聊聊吧', 'zh', { spk: v, sec: 3, f0: 14 }));
   await sleep(40);
-  x.piece('A', P(2, '最近过得怎么样', 'zh', { spk: v, sec: 3, f0: 3 }));
+  x.piece('A', P(2, '最近过得怎么样', 'zh', { spk: v, sec: 3, f0: 14 }));
   await sleep(40);
   const [a, b] = log.speak.filter((r: any) => typeof r === 'object');
   assert.equal(a.voice.id, 'heard');
-  assert.match(b.voice.id, /^gen-g[12]$/, 'a low generic voice for a low speaker');
-  assert.equal(b.spk, undefined);
+  assert.match(b.voice.id, /^gen-g[56]$/);
 });
 test('captions-only computers still translate text', () => {
   const ms = [M('A', ['zh'], { caps: C({ speak: false }) }), M('B', ['ja'], { caps: C({ speak: false, power: 1 }) })];

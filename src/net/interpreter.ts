@@ -97,6 +97,8 @@ export class Interpreter {
   private standIn = new Map<string, string>();
   /** people whose voice learned in this call came out clearly unlike them: a generic voice from now on */
   private offVoice = new Set<string>();
+  /** how many sentences in a row came out far from the person: one alone says little, one sentence's pitch varies by 7 semitones */
+  private offBy = new Map<string, number>();
   constructor(me: string, ai: Ai, io: Io) {
     this.me = me;
     this.ai = ai;
@@ -540,15 +542,15 @@ export class Interpreter {
           for (const o of others) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
         },
       );
-      // a voice learned in the call that came out an octave away from the person, or as nothing voiced: a generic one from now on
-      if (
-        voice?.id === 'heard' &&
-        said.seconds > 1.5 &&
-        p.f0 !== undefined &&
-        (said.mute || (said.f0 !== undefined && Math.abs(said.f0 - p.f0) > 7))
-      ) {
-        this.offVoice.add(s.id);
-        this.io.trace?.({ ev: 'voice-off', s: s.id, f0: p.f0, out: said.f0, mute: said.mute });
+      // a voice learned in the call that came out nothing voiced, or twice in a row an octave away from the person: a generic one from now on
+      if (voice?.id === 'heard' && said.seconds > 1.5 && p.f0 !== undefined) {
+        const far = said.f0 !== undefined && Math.abs(said.f0 - p.f0) > 7,
+          n = far ? (this.offBy.get(s.id) ?? 0) + 1 : 0;
+        this.offBy.set(s.id, n);
+        if (said.mute || n >= 2) {
+          this.offVoice.add(s.id);
+          this.io.trace?.({ ev: 'voice-off', s: s.id, f0: p.f0, out: said.f0, mute: said.mute });
+        }
       }
     } catch {
       // the caption is there; only its voice is missing

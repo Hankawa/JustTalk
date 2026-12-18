@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## Unreleased
+
+### Fixed
+- A learned voice gives way to a generic one only after two sentences in a row came out more than 7 semitones away from the person (or at once when nothing voiced came out). One sentence's pitch varies by up to 7 semitones with the same voice, and a single one switched a browser user's voice at the end of a real-model call test (docs/research/21-default-voice.md)
+
+### Checked
+- `test/e2e/huh.mjs` with real models: three runs 7/7; it now records which voice the desktop used for each sentence of the browser user and checks that it stays the same
+
 ## 0.4.13 – 2026-12-18
 
 ### Added

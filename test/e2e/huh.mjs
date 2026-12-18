@@ -61,6 +61,18 @@ try {
   await b.page.evaluate(`window.__jt.join('${secret}','Lang','room')`);
   await Promise.all([joined(d, 1), joined(b, 1)]);
   await sleep(1500);
+  // which voice the desktop gives each person (0.4.12: generic voices, research 21)
+  await d.page.evaluate(() => {
+    const ai = window.__jt.ai,
+      speak = ai.speak.bind(ai);
+    window.__voices = [];
+    ai.speak = (r, f) => {
+      if (r.id === 'c') return speak(r, f);
+      const x = { v: r.voice?.id ?? 'none', live: !!r.spk, lang: r.lang, t: r.text.slice(0, 12) };
+      window.__voices.push(x);
+      return speak(r, f).then(o => ((x.f0 = o?.f0), (x.mute = o?.mute), (x.sec = o?.seconds?.toFixed(1)), o));
+    };
+  });
   const dpk = await d.state(s => s.me.pk),
     bpk = await b.state(s => s.me.pk);
   /** One sentence into somebody's microphone; waits until the other side has its translation. */
@@ -120,6 +132,15 @@ try {
     KO.slice(4).every(x => onDesk.some(l => l.o && l.t.replace(/\s/g, '').includes(x.replace(/\s/g, '').slice(0, 5)))),
   );
   ok('the browser still sees its own words', ownWeb.length >= KO.length);
+  const used = await d.page.evaluate(() => window.__voices),
+    toZh = used.filter(x => x.lang === 'zh').map(x => x.v);
+  console.log('     voices the desktop used for the browser user:', toZh.join(' '));
+  for (const x of used.filter(x => x.lang === 'zh')) console.log('      ', JSON.stringify(x));
+  ok(
+    'the browser user keeps one voice through the call (at most one change)',
+    toZh.length > 0 && toZh.filter((v, i) => i && v !== toZh[i - 1]).length <= 1,
+    `${toZh.length} sentences`,
+  );
   ok(
     'translations do not get slower',
     Math.max(...after) < Math.max(...before) + 3000,
