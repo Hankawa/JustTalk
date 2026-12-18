@@ -333,7 +333,7 @@ function startEngine() {
         vadModel: res('silero_vad.onnx'),
         proxied,
         offline: E2E && arg('no-sites') === '1',
-        device: dev === 'auto' || dev === 'cpu' ? dev : +dev,
+        device: dev === 'auto' || dev === 'cpu' || dev === 'lean' ? dev : +dev,
       },
     });
   });

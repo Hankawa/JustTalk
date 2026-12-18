@@ -33,13 +33,34 @@ export async function listGpus(llamaDir: string): Promise<Gpu[]> {
       timeout: 20000,
       windowsHide: true,
     });
-    return [...(stdout + stderr).matchAll(/Vulkan(\d+):\s*(.+?)\s*\((\d+) MiB, (\d+) MiB free\)/g)].map(m => ({
+    const gpus = [...(stdout + stderr).matchAll(/Vulkan(\d+):\s*(.+?)\s*\((\d+) MiB, (\d+) MiB free\)/g)].map(m => ({
       index: +m[1],
       name: m[2],
       totalMB: +m[3],
       freeMB: +m[4],
       integrated: isIntegrated(m[2]),
     }));
+    // Vulkan's "free" leaves out what other programs hold through Direct3D, a game for example (15 GB "free" beside a game holding 11).
+    // NVIDIA's driver tool counts everybody; other cards keep Vulkan's number. docs/research/24-small-and-light.md
+    if (gpus.some(g => /NVIDIA/i.test(g.name)))
+      try {
+        const { stdout: q } = await run(
+          'nvidia-smi',
+          ['--query-gpu=name,memory.total,memory.used', '--format=csv,noheader,nounits'],
+          {
+            timeout: 8000,
+            windowsHide: true,
+          },
+        );
+        for (const l of q.trim().split(/\r?\n/)) {
+          const [name, total, used] = l.split(',').map(x => x.trim());
+          const g = gpus.find(x => x.name.includes(name) || name.includes(x.name.replace(/^NVIDIA\s+/, '')));
+          if (g && +total > 0) g.freeMB = Math.min(g.freeMB, +total - +used);
+        }
+      } catch {
+        /* no nvidia-smi: keep Vulkan's number */
+      }
+    return gpus;
   } catch {
     return [];
   }

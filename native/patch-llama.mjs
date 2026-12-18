@@ -85,4 +85,12 @@ edit('tools/server/server-context.cpp', [
   ],
   ['        if (spec && batch.has_embd()) {\n', '        if (spec && model_dft && batch.has_embd()) {\n'],
 ]);
+// JustTalk: the speech encoder reserves its working memory for the longest sound it could get (30 s: 554 MB with Qwen3-ASR). JustChat sends at
+// most 18 s; JT_AUDIO_WARMUP_FRAMES (10 ms each) lowers the reservation, and the buffer still grows if a longer sound ever comes (docs/research/24).
+edit('tools/mtmd/mtmd-subcontext.cpp', [
+  [
+    '        img.set_size({hparams.warmup_audio_size, hparams.n_mel_bins}, false, false);\n',
+    '        int32_t n_warm = hparams.warmup_audio_size;\n        if (const char * w = getenv("JT_AUDIO_WARMUP_FRAMES")) {\n            n_warm = std::max(100, std::min(n_warm, atoi(w)));\n        }\n        img.set_size({n_warm, hparams.n_mel_bins}, false, false);\n',
+  ],
+]);
 console.log('patched', root);

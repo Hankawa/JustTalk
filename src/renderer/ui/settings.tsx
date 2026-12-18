@@ -461,9 +461,13 @@ function Engine() {
               {g.name}
             </option>
           ))}
+          {!!e?.gpus.some(g => !g.integrated) && <option value="lean">{t('ai.lean')}</option>}
           <option value="cpu">{t('ai.cpu')}</option>
         </select>
       </label>
+      {!!e?.cpuStages?.length && (
+        <p className="sub">{t('ai.oncpu', { a: e.cpuStages.map(g => t('st.' + g)).join(t('ai.and')) })}</p>
+      )}
       <div className="field">
         <span>{t('ai.folder')}</span>
         <div className="row">

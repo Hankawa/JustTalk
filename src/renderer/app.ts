@@ -955,7 +955,9 @@ export class App {
       jt.setDevice(p.device);
       this.up({ busy: 'engine' });
       void this.ai
-        .call('device', { device: p.device === 'auto' || p.device === 'cpu' ? p.device : +p.device })
+        .call('device', {
+          device: p.device === 'auto' || p.device === 'cpu' || p.device === 'lean' ? p.device : +p.device,
+        })
         .then(() => this.probe())
         .catch(() => {})
         .finally(() => this.up({ busy: undefined }));

@@ -26,7 +26,8 @@ export interface EngineOpts {
   logDir: string;
   vadModel: string;
   store?: ConstructorParameters<typeof ModelStore>[2];
-  device?: 'auto' | 'cpu' | number;
+  /** 'lean': the graphics card, but translation on the processor, to leave graphics memory to a game */ device?:
+    'auto' | 'cpu' | 'lean' | number;
   attach?: Record<'ear' | 'mind' | 'mouth', { port: number; token: string }>;
 }
 /** Validates and normalises an enrolment recording (trim by relative level, gentle gain to -22 dBFS). Throws a user-facing reason code. */
@@ -99,6 +100,7 @@ export class Engine extends EventEmitter {
       world: st(this.extra),
       device: this.gpu ? this.gpu.name : 'CPU',
       onGpu: !!this.gpu,
+      cpuStages: this.gpu ? [...this.cpuStages] : [],
       gpus: this.gpus,
       errors: [this.ear, this.mind, this.mouth, this.extra].flatMap(s => (s?.state === 'failed' ? [s.lastError] : [])),
       slow: this.slow.first || this.slow.world,
@@ -133,7 +135,7 @@ export class Engine extends EventEmitter {
           : [...this.gpus].filter(g => !g.integrated && g.totalMB >= 3500).sort((a, b) => b.totalMB - a.totalMB)[0];
     return this.gpus;
   }
-  setDevice(d: 'auto' | 'cpu' | number) {
+  setDevice(d: 'auto' | 'cpu' | 'lean' | number) {
     this.o.device = d;
   }
   /** Starts every stage whose model files are present. Stages start in parallel and are useful independently. */
@@ -149,9 +151,13 @@ export class Engine extends EventEmitter {
     const threads =
       process.env.JT_THREADS ??
       String(Math.max(2, Math.min(8, Math.floor((await import('node:os')).cpus().length / 2))));
-    const idle = g ? '1' : threads; // with the work on the graphics card, more threads only spin: 1.5 s of processor time per sentence instead of 0.15
     const lite = !this.models.ready(['asr', 'asr-audio']) || (!g && this.models.ready(['asr-lite', 'asr-lite-audio'])),
       [asr, audio] = lite ? ['asr-lite', 'asr-lite-audio'] : ['asr', 'asr-audio'];
+    if (!this.ear && !this.mind && !this.mouth) this.place(lite);
+    // a server on the graphics card gets one thread: more only spin, 1.5 s of processor time per sentence instead of 0.15
+    const ge = this.cpuStages.has('hear') ? undefined : g,
+      gm = this.cpuStages.has('translate') ? undefined : g,
+      gs = this.cpuStages.has('speak') ? undefined : g;
     if (want.includes('hear') && !this.ear && this.models.ready([asr, audio])) {
       this.models.retire();
       this.ear = new NativeServer(
@@ -159,6 +165,8 @@ export class Engine extends EventEmitter {
           name: 'ear',
           exe: path.join(llama, 'llama-server.exe'),
           cwd: llama,
+          // the speech encoder reserved working memory for 30 s of sound (554 MB); 10 s takes 185 MB and it grows by itself for longer passes
+          env: { JT_AUDIO_WARMUP_FRAMES: '1000' },
           args: port => [
             '-m',
             this.models.path(asr),
@@ -184,14 +192,14 @@ export class Engine extends EventEmitter {
             '-ub',
             '256',
             '-t',
-            idle,
+            ge ? '1' : threads,
             '--cache-ram',
             '0',
             '--no-webui',
             '--spec-type', // accepts guesses, see native/patch-llama.mjs
             'ngram-simple',
-            ...(g
-              ? ['-ngl', '99', '--device', `Vulkan${g.index}`]
+            ...(ge
+              ? ['-ngl', '99', '--device', `Vulkan${ge.index}`]
               : ['-ngl', '0', '--device', 'none', '--no-mmproj-offload']),
           ],
         },
@@ -217,7 +225,7 @@ export class Engine extends EventEmitter {
       );
     }
     // the larger translator when it is here and there is a graphics card for it; on the processor it would be too slow
-    const mtId = g && this.models.ready(['mt-large']) ? 'mt-large' : 'mt';
+    const mtId = gm && this.models.ready(['mt-large']) ? 'mt-large' : 'mt';
     if (this.mind && this.mindId !== mtId) {
       await this.mind.stop();
       this.mind = this.mt = undefined;
@@ -236,8 +244,8 @@ export class Engine extends EventEmitter {
             '127.0.0.1',
             '--port',
             String(port),
-            '-c',
-            '4096',
+            '-c', // prompts are under 1000 tokens even with background and four lines of context; 4096 reserved 128 MB more for nothing
+            '2048',
             '-np',
             '2',
             '--kv-unified',
@@ -246,13 +254,13 @@ export class Engine extends EventEmitter {
             '-ub',
             '256',
             '-t',
-            idle,
+            gm ? '1' : threads,
             '--cache-ram',
             '0',
             '--no-webui',
             '--spec-type', // accepts guesses, see native/patch-llama.mjs
             'ngram-simple',
-            ...(g ? ['-ngl', '99', '--device', `Vulkan${g.index}`] : ['-ngl', '0', '--device', 'none']),
+            ...(gm ? ['-ngl', '99', '--device', `Vulkan${gm.index}`] : ['-ngl', '0', '--device', 'none']),
           ],
         },
         this.o.logDir,
@@ -282,9 +290,9 @@ export class Engine extends EventEmitter {
             '--port',
             String(port),
             '--device',
-            g ? `Vulkan${g.index}` : 'CPU',
+            gs ? `Vulkan${gs.index}` : 'CPU',
             '--max-batch',
-            g ? String(TTS_BATCH) : '1',
+            gs ? String(TTS_BATCH) : '1',
           ],
         },
         this.o.logDir,
@@ -305,6 +313,30 @@ export class Engine extends EventEmitter {
     for (const x of r) if (x.status === 'rejected') this.emit('fault', String(x.reason?.message ?? x.reason));
     this.changed();
     return this.status();
+  }
+  /** Stages that run on the processor although there is a graphics card. Decided once, when nothing is running yet, from the graphics
+   *  memory that is free at that moment: recognition first (it gains most), then the voice (the processor cannot dub for several people at
+   *  once), then translation (the processor adds about 0.3 s to it). Never changed while servers run (AGENTS.md 6). docs/research/24 */
+  private cpuStages = new Set<Stage>();
+  private place(lite: boolean) {
+    const g = this.gpu,
+      chosen = new Set<Stage>((process.env.JT_CPU_STAGES ?? '').split(',').filter(Boolean) as Stage[]);
+    if (g && this.o.device === 'lean') chosen.add('translate');
+    if (g && g.freeMB > 0) {
+      // graphics memory each needs, from llama.cpp's own allocations (docs/research/24-small-and-light.md)
+      const need: [Stage, number][] = [
+        ['hear', lite ? 1000 : 1900],
+        ['speak', 1650],
+        ['translate', this.models.ready(['mt-large']) ? 5400 : 1450],
+      ];
+      let room = g.freeMB - 700; // a game or the window may still want some
+      for (const [st, mb] of need) {
+        if (chosen.has(st)) continue;
+        if (mb <= room) room -= mb;
+        else chosen.add(st);
+      }
+    }
+    this.cpuStages = chosen;
   }
   /** Installed and able to run; it is loaded when a conversation needs it. */
   private canWorld() {

@@ -11,7 +11,7 @@ import { LANG, speechUnits, type Lang } from '../../src/shared/langs.ts';
 
 const [name, model, variant = 'now', gpu = '0'] = process.argv.slice(2);
 if (!name || !model) throw new Error('usage: mtstyle.ts <name> <model> <variant>');
-const set = JSON.parse(fs.readFileSync(path.join(LAB, 'mteval/set.json'), 'utf8')) as {
+const set = JSON.parse(fs.readFileSync(path.join(LAB, 'mteval', process.env.SET ?? 'set.json'), 'utf8')) as {
   id: string;
   from: Lang;
   to: Lang;
@@ -37,10 +37,10 @@ const server = spawn(
     '-ub',
     '256',
     '--no-webui',
-    '-ngl',
-    '99',
-    '--device',
-    `Vulkan${gpu}`,
+    ...(process.env.LORA ? ['--lora', path.resolve(process.env.LORA)] : []),
+    ...(gpu === 'cpu'
+      ? ['-ngl', '0', '--device', 'none', '-t', process.env.THREADS ?? '8']
+      : ['-ngl', '99', '--device', `Vulkan${gpu}`]),
   ],
   {
     cwd: path.join(ROOT, 'resources/native/llama'),
@@ -114,7 +114,7 @@ const ask = (x: (typeof set)[number]): string => {
 };
 const sampling =
   process.env.SAMPLE === 'card' ? { temperature: 0.7, top_p: 0.6, top_k: 20 } : { temperature: 0, top_k: 1 };
-const out: Record<string, { out: string; ms: number }> = {};
+const out: Record<string, { out: string; ms: number; inTok?: number; outTok?: number }> = {};
 // warm up, then every line once, the way the app asks
 await fetch(base + '/v1/chat/completions', {
   method: 'POST',
@@ -138,6 +138,8 @@ for (const x of set) {
   out[x.id] = {
     out: cleanOutput(r.choices?.[0]?.message?.content ?? '', x.text),
     ms: Math.round(performance.now() - t0),
+    inTok: r.usage?.prompt_tokens,
+    outTok: r.usage?.completion_tokens,
   };
 }
 server.kill();

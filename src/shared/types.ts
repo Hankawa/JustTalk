@@ -1,3 +1,4 @@
+import type { Stage } from './catalog.ts';
 import type { Lang } from './langs.ts';
 import type { VoiceProfile } from '../engine/tts.ts';
 import type { Gpu } from '../engine/native.ts';
@@ -18,6 +19,7 @@ export interface EngineStatus {
   world: StageState;
   device: string;
   onGpu: boolean;
+  /** stages on the processor although there is a graphics card: too little free graphics memory, or left to a game */ cpuStages?: Stage[];
   gpus: Gpu[];
   errors: string[];
   /** dubbing falls behind at the moment, for example because a game needs the graphics card */ slow?: boolean;
