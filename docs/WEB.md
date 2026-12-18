@@ -218,6 +218,7 @@ node test/e2e/web.mjs "--exe=<JustChat.exe>"          # 单独一项
 | `screenagain.mjs` | 第一次连接失败后自动重连；停止观看、停止共享、换窗口后再看 |
 | `research.mjs` | 研究录音：提示、不录某人的声音、各轨文件和事件 |
 | `records.mjs` | 电脑版和网页版各自保留通话记录、提示对方、退出和重启后查看、删除 |
+| `huh.mjs` | 网页端连续点“没听懂”、修改自己的话以后，双方照常识别和翻译 |
 | `cloud.mjs` | 付费路径、费用、断供、额度用尽、重启（用模拟服务商） |
 | `weblatency.mjs` | 延迟 |
 | `webgallery.mjs` | 手机、平板、桌面的界面截图与越界检查 |

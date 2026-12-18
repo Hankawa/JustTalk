@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.9 – 2026-12-18
+
+### Changed
+- Group members and friends who are not in the call are no longer suggested to the recogniser (`LoreInput.people[].away`); the translator still gets their names. In a real call one of them came out of a short Korean "아…" from a browser user (docs/research/19-web-friend.md). Lent computers only ever had the people in the call
+
+### Checked
+- `test/e2e/huh.mjs`: a browser presses "didn't get that" three times and corrects its own words twice; everything said afterwards is still recognised and translated, no line stays half done (6/6). Joining a line with its neighbours makes them disappear from the screen, which may be what looked broken
+
 ## 0.4.8 – 2026-12-18
 
 ### Added

@@ -68,7 +68,8 @@ export interface Background {
   at: number;
 }
 export interface LoreInput {
-  people: { name: string; lang: Lang; aka: string[] }[];
+  /** `away`: not in this call (a member of the place, a friend); the translator knows the name, the recogniser is not told it */
+  people: { name: string; lang: Lang; aka: string[]; away?: boolean }[];
   words: { w: string; aka: string[] }[];
   about: string;
   /** languages heard and spoken here */ langs: Lang[];

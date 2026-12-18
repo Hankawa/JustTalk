@@ -1,6 +1,6 @@
 # 当前状态
 
-版本 0.4.8，2026-12-18。产品名改为 JustChat；内部名称（程序标识、数据目录、`justtalk://`、仓库）保持不变，以免丢失数据和旧链接。面向维护者，普通用户请看 [README](../README.zh.md)。
+版本 0.4.9，2026-12-18。产品名改为 JustChat；内部名称（程序标识、数据目录、`justtalk://`、仓库）保持不变，以免丢失数据和旧链接。面向维护者，普通用户请看 [README](../README.zh.md)。
 
 ## 已实现，并在单机上用自动化测试验证
 
@@ -29,6 +29,7 @@
 | 网页推送 | 2026-12-17 在 justchat.party 上实测：Edge 页面关闭后 1 秒内显示“谁：内容”（Microsoft 推送服务）。Chrome、Firefox、Safari 和手机没有实测 |
 | 群组和频道里的图片（电脑版和网页版互发）；共享画面先列窗口、观看前先连好；由别人电脑翻译时说明原因，`logs/call.log` 记下分工 | `pictures.mjs` 11/11、`screen.mjs` 17/17、`screenfirst.mjs`、`via.mjs` 4/4，见 [研究 17](research/17-shared-real.md) |
 | 屏幕共享连不上时几秒内重连、停止和重新共享后再看、连接过程写进 `call.log`；通话文字记录（两端）；本机优先、帮手不被后来者替换、同地区优先；“翻译时机”（快一些 / 自动 / 等说完整） | `screenagain.mjs` 9/9、`screen.mjs` 17/17、`records.mjs` 12/12、单元测试、`test/engine/pauses.ts`，见 [研究 18](research/18-steady-calls.md)。跨国网络没有实测 |
+| 不在场的群成员和好友不再提示给识别模型（仍交给翻译）；网页端连续“没听懂”和修改后照常识别、翻译 | 单元测试、`huh.mjs` 6/6，见 [研究 19](research/19-web-friend.md)。网页端朋友说的“越来越差”原因没有查清 |
 | 下载器、协作分工（含多台帮手分摊、让出、兼容旧版）、群消息、身份卡格式、声音学习、文案完整性、信箱、推送加密、恢复码等 | 单元测试 137/137 |
 
 数据见本轮实验：[第二次多人通话](research/17-shared-real.md)、[真实的中西通话](research/15-real-talk.md)、[模型之外的语言知识](research/16-lexicon.md)；

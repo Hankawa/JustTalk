@@ -1519,17 +1519,18 @@ export class App {
       me = this.state.me;
     const paid = this.caps.paid,
       people = new Map<string, LoreInput['people'][number]>(),
-      add = (id: string, name: string, lang: Lang | undefined, aka: string[] = []) => {
+      add = (id: string, name: string, lang: Lang | undefined, aka: string[] = [], away = false) => {
         if (name && name !== '…' && !people.has(id))
-          people.set(id, { name, lang: lang ?? scriptLang(name) ?? 'en', aka });
+          people.set(id, { name, lang: lang ?? scriptLang(name) ?? 'en', aka, ...(away ? { away } : {}) });
       };
     add(me.pk, me.name, me.hears[0], me.aka);
     for (const p of c?.people ?? []) add(p.id, p.name, p.hears[0], p.aka);
     // members and mutual friends get mentioned too; a paid service has no business with the names of people who aren't here
-    if (!paid) for (const m of g?.members ?? []) add(m.pk, m.name, m.lang, m.aka);
+    // (as names to translate only: told to the recogniser, an absent friend's name came out of a short Korean "아…", docs/research/19-web-friend.md)
+    if (!paid) for (const m of g?.members ?? []) add(m.pk, m.name, m.lang, m.aka, true);
     if (!paid)
       for (const x of this.state.friends)
-        if (x.state === 'friend') add(x.pk, x.name, x.hears[0], x.note ? [x.note] : []);
+        if (x.state === 'friend') add(x.pk, x.name, x.hears[0], x.note ? [x.note] : [], true);
     return {
       people: [...people.values()],
       words: [

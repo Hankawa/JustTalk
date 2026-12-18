@@ -13,6 +13,7 @@ interface Name {
   name: string;
   owner: Lang;
   aka: string[];
+  /** not in the call: translated, never suggested to the recogniser */ away?: boolean;
   forms: Partial<Record<Lang, string>>;
   voices: Partial<Record<Lang, string>>;
   /** every spelling a recogniser may produce */ heard: Partial<Record<Lang, string[]>>;
@@ -145,6 +146,7 @@ export class Lore {
       this.people.push({
         name,
         owner: p.lang,
+        ...(p.away ? { away: true } : {}),
         aka: p.aka
           .map(a => clean(a, 24))
           .filter(a => a.length > 1)
@@ -220,6 +222,7 @@ export class Lore {
     /* langs[0]: the language mostly spoken */
     const out = new Set<string>();
     for (const p of this.people) {
+      if (p.away) continue;
       out.add(p.name);
       for (const l of langs) for (const f of p.heard[l] ?? []) out.add(f);
       for (const a of p.aka) out.add(a);
