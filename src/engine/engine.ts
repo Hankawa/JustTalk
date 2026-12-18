@@ -224,8 +224,7 @@ export class Engine extends EventEmitter {
         ),
       );
     }
-    // the larger translator when it is here and there is a graphics card for it; on the processor it would be too slow
-    const mtId = gm && this.models.ready(['mt-large']) ? 'mt-large' : 'mt';
+    const mtId = 'mt';
     if (this.mind && this.mindId !== mtId) {
       await this.mind.stop();
       this.mind = this.mt = undefined;
@@ -327,7 +326,7 @@ export class Engine extends EventEmitter {
       const need: [Stage, number][] = [
         ['hear', lite ? 1000 : 1900],
         ['speak', 1650],
-        ['translate', this.models.ready(['mt-large']) ? 5400 : 1450],
+        ['translate', 1450],
       ];
       let room = g.freeMB - 700; // a game or the window may still want some
       for (const [st, mb] of need) {

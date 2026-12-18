@@ -41,7 +41,6 @@ They come from the sites below, or, with consent on both sides, from a friend's 
 |---|---|---|
 | Qwen3-ASR 1.7B and 0.6B (Alibaba Qwen), GGUF conversion by mradermacher | Apache-2.0 | huggingface.co/Qwen/Qwen3-ASR-1.7B, huggingface.co/mradermacher/Qwen3-ASR-1.7B-GGUF |
 | Hy-MT3 1.8B (Tencent Hunyuan) | Apache-2.0 | huggingface.co/tencent/Hy-MT3-1.8B |
-| Hy-MT3 7B (Tencent Hunyuan), optional | Apache-2.0 | huggingface.co/tencent/Hy-MT3-7B |
 | Qwen3-TTS 12Hz 0.6B Base and tokenizer (Alibaba Qwen) | Apache-2.0 | huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base |
 | VoxCPM2 (OpenBMB), GGUF conversion by audio-cpp; optional | Apache-2.0 | huggingface.co/openbmb/VoxCPM2, huggingface.co/audio-cpp/audio.cpp-gguf |
 

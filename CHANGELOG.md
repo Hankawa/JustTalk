@@ -2,20 +2,27 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
-## Unreleased
+## 0.4.14 – 2026-12-19
+
+### Changed
+- Where each part runs is decided at each fresh start from the graphics memory that is really free (`engine.ts` `place()`): recognition, then the voice, then translation go on the graphics card while they fit with 0.7 GB to spare; the rest runs on the processor. Never changed while servers run. Free memory comes from nvidia-smi on NVIDIA cards, because Vulkan's figure leaves out what games hold through Direct3D (15.2 GB "free" beside a game holding 11 GB); other cards keep Vulkan's figure, not verified (docs/research/24-small-and-light.md)
+- About 0.5 GB less graphics memory: the speech encoder reserves working memory for 10 s of sound instead of 30 s (554 → 185 MB; `JT_AUDIO_WARMUP_FRAMES` in our llama.cpp build, `native/patch-llama.mjs`; the buffer grows when a longer pass comes), and the translator's context is 2048 instead of 4096 tokens (256 → 128 MB). Same transcripts, same speed
 
 ### Added
-- "More natural translation": Tencent Hy-MT3 7B (Q4_K_M, 5.1 GB) as an optional download in Settings → translation engine, offered on graphics cards with 16 GB. When it is present and a graphics card is used, the engine starts it instead of the 1.8B model; deleting it goes back. The whole engine then takes 10.7 GB of graphics memory instead of 6.8 GB, about 70 ms more per sentence on an RTX 5080. Nothing changes for anyone who does not download it (docs/research/23-how-it-sounds.md)
+- Settings → Translation engine → Runs on: "Graphics card, translation on the processor" (`device: 'lean'`), 1.5 GB more for a game; the engine page lists the parts on the processor (`cpuStages` in the engine status)
+- `test/engine/budget.ts`: graphics memory, memory and speed of each stage
 - `test/engine/mtstyle.ts`: runs a private set of real sentences through a translation model and prompt the way the app does, for comparing them
-
-### Unchanged on purpose
-- The prompts: asking the 1.8B model for tone, register or speech acts (Hy-MT3's style and personalisation templates, a prompt modelled on Suratify's register rules) made it explain sentences instead of translating them and turned friendly questions hostile; the 7B model needs no extra instruction (docs/research/23-how-it-sounds.md)
 
 ### Fixed
 - A learned voice gives way to a generic one only after two sentences in a row came out more than 7 semitones away from the person (or at once when nothing voiced came out). One sentence's pitch varies by up to 7 semitones with the same voice, and a single one switched a browser user's voice at the end of a real-model call test (docs/research/21-default-voice.md)
 
+### Not in this version
+- The optional 7B translator (docs/research/23-how-it-sounds.md) stays a research reference: the aim is better translation without larger models. Its interface texts remain in the locale files, unused
+
 ### Checked
-- `test/e2e/huh.mjs` with real models: three runs 7/7; it now records which voice the desktop used for each sentence of the browser user and checks that it stays the same
+- Beside a stand-in game holding 11 GB (3.2 GB free) the engine took 1.95 GB and rated itself smooth (translation 275 ms, voice real-time factor 0.57); before, it put about 5 GB on the card
+- `capacity.mjs` with a 90 fps stand-in game: translation on the processor keeps up with two people (slowest tenth 298 / 525 ms); translation and voice on the processor only with one
+- `test/e2e/huh.mjs` with real models 7/7 after these changes
 
 ## 0.4.13 – 2026-12-18
 

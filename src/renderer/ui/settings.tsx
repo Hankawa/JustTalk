@@ -14,7 +14,7 @@ import { Devices, VoiceLab } from './audio.tsx';
 import { GENERIC } from '../../shared/voices.ts';
 import { Identity } from './card.tsx';
 import { WebVoice, WhoTranslates } from './web.tsx';
-import { bytesOf, canPrecise, canWorld, Download, needsWorld, progress, usePack } from './models.tsx';
+import { bytesOf, canWorld, Download, needsWorld, progress, usePack } from './models.tsx';
 
 export const UiLangSelect = () => {
   const { set } = useApp();
@@ -324,11 +324,9 @@ function Engine() {
       'translate',
       'speak',
       ...(needsWorld(s) || app.stageReady('world') ? (['world'] as const) : []),
-      ...(canPrecise(s) || app.stageReady('precise') ? (['precise'] as const) : []),
     ];
   const st = (g: Stage): string => {
     if (!app.stageReady(g)) return 'missing';
-    if (g === 'precise') return e?.onGpu ? st('translate') : 'idle'; // it replaces the small translator, only on a graphics card
     const v = e?.[g];
     if (v === 'ready' || v === 'failed') return v;
     return g === 'world' || s.asleep ? 'idle' : 'starting';
@@ -356,7 +354,6 @@ function Engine() {
           <li key={g}>
             <span className="txt">
               <b>{t('st.' + g)}</b>
-              {g === 'precise' && <small>{t('st.precise.d')}</small>}
               <small>
                 {filesFor([g], app.lite)
                   .filter(m => !/-(audio|codec)$/.test(m.id))
@@ -383,13 +380,11 @@ function Engine() {
                 {t('delete')}
               </button>
             )}
-            {((g === 'world' && canWorld(s)) || (g === 'precise' && canPrecise(s))) &&
-              st(g) === 'missing' &&
-              !progress(s) && (
-                <button className="btn soft" onClick={() => void pack.get([g])}>
-                  {t('download')}
-                </button>
-              )}
+            {g === 'world' && canWorld(s) && st(g) === 'missing' && !progress(s) && (
+              <button className="btn soft" onClick={() => void pack.get([g])}>
+                {t('download')}
+              </button>
+            )}
           </li>
         ))}
       </ul>
