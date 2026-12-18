@@ -2,6 +2,11 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## Server – 2026-12-18 (after 0.4.11, no new program)
+
+### Fixed
+- `/download/` answers several byte ranges in one `multipart/byteranges` response. Installed programs (0.4.0 and later) asked for only the changed parts of a new installer (1.2 MB for 0.4.11, 2.9 MB for 0.4.10), got the whole file back and fell back to downloading all 148 MB, which is very slow from mainland China. Checked against electron-updater's own `DataSplitter` (docs/research/21-default-voice.md §2)
+
 ## 0.4.11 – 2026-12-18
 
 ### Added

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
+import { once } from 'node:events';
 
 const NAME = /^[A-Za-z0-9][\w.-]*$/;
 /** what a page in each language says; the language comes from the browser's Accept-Language */
@@ -116,26 +117,50 @@ export class Downloads {
       r.writeHead(304, head);
       return (void r.end(), true);
     }
-    // one range is sent as asked; several at once get the whole file, which the updater accepts as well
-    const m = /^bytes=(\d*)-(\d*)$/.exec(String(q.headers.range ?? ''));
-    let from = 0,
-      to = st.size - 1,
-      code = 200;
-    if (m && (m[1] || m[2])) {
-      from = m[1] ? +m[1] : Math.max(0, st.size - +m[2]);
-      to = m[1] && m[2] ? Math.min(+m[2], st.size - 1) : st.size - 1;
-      if (from > to || from >= st.size) {
-        r.writeHead(416, { 'content-range': `bytes */${st.size}` });
-        return (void r.end(), true);
-      }
-      code = 206;
-      head['content-range'] = `bytes ${from}-${to}/${st.size}`;
+    // one range is sent as asked (a broken download goes on); several in one answer (multipart/byteranges) are how an installed program fetches
+    // only the parts of a new installer that changed: 1 to 3 MB instead of 150, which matters most where the line to us is slow
+    const ranges = parseRanges(String(q.headers.range ?? ''), st.size);
+    if (ranges === 'bad') {
+      r.writeHead(416, { 'content-range': `bytes */${st.size}` });
+      return (void r.end(), true);
     }
-    head['content-length'] = String(to - from + 1);
-    // installed programs ask for latest.yml when they look for updates; a download is counted where it begins
+    const from = ranges?.[0][0] ?? 0;
+    // installed programs ask for latest.yml when they look for updates; a download is counted where it begins, an update by its parts
     if (name === 'latest.yml') this.count('update.check');
-    else if (name.endsWith('.exe') && from === 0 && q.method !== 'HEAD') this.count('download');
-    r.writeHead(code, head);
+    else if (name.endsWith('.exe') && q.method !== 'HEAD')
+      this.count(ranges && ranges.length > 1 ? 'update.parts' : from === 0 ? 'download' : 'download.resumed');
+    if (ranges && ranges.length > 1) {
+      const b = 'jt' + Math.random().toString(36).slice(2, 14),
+        heads = ranges.map(
+          ([a, z]) =>
+            `--${b}\r\ncontent-type: ${head['content-type']}\r\ncontent-range: bytes ${a}-${z}/${st.size}\r\n\r\n`,
+        ),
+        tail = `--${b}--\r\n`;
+      head['content-type'] = `multipart/byteranges; boundary=${b}`;
+      head['content-length'] = String(
+        ranges.reduce((n, [a, z], i) => n + Buffer.byteLength(heads[i]) + (z - a + 1) + 2, Buffer.byteLength(tail)),
+      );
+      r.writeHead(206, head);
+      if (q.method === 'HEAD') return (void r.end(), true);
+      void (async () => {
+        try {
+          for (const [i, [a, z]] of ranges.entries()) {
+            if (r.destroyed) return;
+            r.write(heads[i]);
+            for await (const c of fs.createReadStream(f, { start: a, end: z })) if (!r.write(c)) await once(r, 'drain');
+            r.write('\r\n');
+          }
+          r.end(tail);
+        } catch {
+          r.destroy();
+        }
+      })();
+      return true;
+    }
+    const to = ranges?.[0][1] ?? st.size - 1;
+    if (ranges) head['content-range'] = `bytes ${from}-${to}/${st.size}`;
+    head['content-length'] = String(to - from + 1);
+    r.writeHead(ranges ? 206 : 200, head);
     if (q.method === 'HEAD') return (void r.end(), true);
     const s = fs.createReadStream(f, { start: from, end: to });
     s.on('error', () => r.destroy());
@@ -213,4 +238,22 @@ ${body}
     });
     r.end(q.method === 'HEAD' ? undefined : html);
   }
+}
+
+/** `Range: bytes=…`: undefined for none or one we do not understand (the whole file), 'bad' for nothing inside the file, else the parts in order.
+ *  At most 400 parts, as the updater asks for (it splits bigger requests); more is answered with the whole file. */
+export function parseRanges(h: string, size: number): [number, number][] | 'bad' | undefined {
+  const m = /^bytes=([\d\s,-]+)$/.exec(h.trim());
+  if (!m) return undefined;
+  const out: [number, number][] = [];
+  for (const p of m[1].split(',')) {
+    const x = /^\s*(\d*)-(\d*)\s*$/.exec(p);
+    if (!x || (!x[1] && !x[2])) return undefined;
+    const a = x[1] ? +x[1] : Math.max(0, size - +x[2]),
+      z = x[1] && x[2] ? Math.min(+x[2], size - 1) : size - 1;
+    if (x[1] && x[2] && +x[2] < +x[1]) return undefined;
+    if (a < size && a <= z) out.push([a, z]);
+  }
+  if (!out.length) return 'bad';
+  return out.length > 400 ? undefined : out;
 }

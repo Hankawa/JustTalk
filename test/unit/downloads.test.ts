@@ -50,8 +50,34 @@ test('the desktop program can be downloaded, resumed and checked', async () => {
     assert.equal(Buffer.from(await r.arrayBuffer()).length, 2);
     r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=400000-' } });
     assert.equal(r.status, 416);
-    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=0-1,5-6' } });
-    assert.equal(r.status, 200, 'several ranges: the whole file');
+    // several ranges in one answer: how an installed program fetches only what changed (it falls back to the whole 150 MB otherwise)
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=0-1,100-104,299998-' } });
+    assert.equal(r.status, 206);
+    const ct = r.headers.get('content-type')!,
+      b = /^multipart\/byteranges; boundary=(\S+)$/.exec(ct)?.[1];
+    assert.ok(b, ct);
+    const body = Buffer.from(await r.arrayBuffer());
+    assert.equal(+r.headers.get('content-length')!, body.length);
+    const parts = body
+      .toString('latin1')
+      .split(`--${b}`)
+      .slice(1, -1)
+      .map(p => {
+        const [h, d] = p.split('\r\n\r\n');
+        return { range: /content-range: bytes (\S+)/.exec(h)![1], d: Buffer.from(d.slice(0, -2), 'latin1') };
+      });
+    assert.deepEqual(
+      parts.map(p => p.range),
+      ['0-1/300000', '100-104/300000', '299998-299999/300000'],
+    );
+    assert.ok(
+      parts[0].d.equals(exe.subarray(0, 2)) &&
+        parts[1].d.equals(exe.subarray(100, 105)) &&
+        parts[2].d.equals(exe.subarray(299998)),
+    );
+    assert.ok(body.toString('latin1').endsWith(`--${b}--\r\n`));
+    r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { range: 'bytes=0-1,x' } });
+    assert.equal(r.status, 200, 'a range we do not understand: the whole file');
     await r.arrayBuffer();
     r = await fetch(u + '/download/JustChat-Setup-9.9.9.exe', { headers: { 'if-none-match': tag } });
     assert.equal(r.status, 304);
