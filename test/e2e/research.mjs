@@ -46,7 +46,7 @@ try {
   await d.wait(s => s.call.research && s.call.rec, 5000);
   await a.wait(s => s.call.people.some(p => p.researching), 8000);
   const told = await a.page.locator('.strip.bad').first().textContent();
-  check(/小林 is recording the voices and text/.test(told ?? ''), `the other one is told: ${JSON.stringify(told)}`);
+  check(/小林 is recording this call/.test(told ?? ''), `the other one is told: ${JSON.stringify(told)}`);
   await d.page.evaluate(
     who =>
       window.__jt.putLine({
@@ -64,14 +64,49 @@ try {
       }),
     apk,
   );
-  await sleep(3000);
+  // a line of mine as it reached the other one: sent back to the one who records (0.4.10)
+  const dpk = await d.state(s => s.me.pk);
+  await a.page.evaluate(
+    who =>
+      window.__jt.putLine({
+        key: 'r2',
+        who,
+        uid: 2,
+        seq: 0,
+        at: Date.now(),
+        text: '你好',
+        lang: 'zh',
+        live: false,
+        sec: 1,
+      }),
+    dpk,
+  );
+  await a.page.evaluate(
+    who =>
+      window.__jt.putLine({
+        key: 'r2',
+        who,
+        uid: 2,
+        seq: 0,
+        at: Date.now(),
+        text: '你好',
+        lang: 'zh',
+        out: 'Hello',
+        outLang: 'en',
+        state: 'done',
+        live: false,
+        sec: 1,
+      }),
+    dpk,
+  );
+  await sleep(9500);
   // keeps their voice out, then lets it in again
-  await a.page.locator('.strip.bad .btn', { hasText: "Don't record my voice" }).click();
+  await a.page.locator('.strip.bad .btn', { hasText: "Don't record me" }).click();
   await d.wait(s => s.call.people.some(p => p.noRec), 5000);
   const mine = await d.page.locator('.strip.bad').first().textContent();
-  check(/不录声音：Ana/.test(mine ?? ''), `the one who records sees who is left out: ${JSON.stringify(mine)}`);
+  check(/不录：Ana/.test(mine ?? ''), `the one who records sees who is left out: ${JSON.stringify(mine)}`);
   await sleep(2500);
-  await a.page.locator('.strip.bad .btn', { hasText: 'You may record my voice' }).click();
+  await a.page.locator('.strip.bad .btn', { hasText: 'You may record me' }).click();
   await d.wait(s => !s.call.people.some(p => p.noRec), 5000);
   await sleep(3000);
   await d.page.evaluate(() => window.__jt.hangup());
@@ -94,6 +129,14 @@ try {
   check(
     ev.some(e => e.ev === 'line' && e.text === 'Can you hear me?' && e.out === '听得到吗？'),
     'lines with their translation and time',
+  );
+  check(
+    ev.some(e => e.ev === 'rx' && e.k === 'r2' && e.out === 'Hello' && e.from === apk && e.tOut >= 0),
+    'what reached the other one comes back, with its time',
+  );
+  check(
+    ev.every(e => typeof e.now === 'number'),
+    'every event has the time it happened',
   );
   const ana = files.filter(f => f.includes(apk.slice(0, 8)));
   check(ana.length === 2, `Ana's voice in two files, before and after she asked to be left out: ${ana.join(', ')}`);

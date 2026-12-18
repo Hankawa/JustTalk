@@ -1,5 +1,6 @@
 // Collects public language knowledge for the translators and writes it as small files (src/shared/lexicon.ts), once a day on the server:
 //   * titles: games, films, series and anime with their names in our languages, from Wikidata (CC0) and the Steam store (what is played and new)
+//   * technology: AI models and chatbots, software, apps, programming languages and the companies behind them, from Wikidata (CC0)
 //   * slang: how words are used in a place or online, explained in English, from Wiktionary (CC BY-SA 4.0)
 // A source that fails or suddenly gives much less keeps yesterday's file. Nothing about people goes in or out.
 //   node lexicon.mjs <dir>
@@ -35,11 +36,24 @@ async function get(
 
 // ---- titles ------------------------------------------------------------------------------------------------------------------
 /** What counts: well known, or recent and known in more than a few languages. */
-const KINDS: { k: Title['k']; cls: string; min: number; recentMin: number }[] = [
+/** `hot`: from this many languages on, a name people in the topic say all the time; the recogniser is told it (docs/research/20) */
+const KINDS: { k: Title['k']; cls: string; min: number; recentMin: number; hot?: number }[] = [
   { k: 'g', cls: 'Q7889', min: 8, recentMin: 3 }, // 8: Dyson Sphere Program has 9 and was missing in a real call
   { k: 'f', cls: 'Q11424', min: 30, recentMin: 8 },
   { k: 't', cls: 'Q5398426', min: 20, recentMin: 6 },
   { k: 'a', cls: 'Q63952888', min: 8, recentMin: 3 },
+  // technology, for people who talk about AI and their computers (docs/research/20): names are what goes wrong there, not the words
+  { k: 'x', cls: 'Q115305900', min: 3, recentMin: 2, hot: 12 }, // large language model
+  { k: 'x', cls: 'Q870780', min: 3, recentMin: 2, hot: 12 }, // chatbot
+  { k: 'x', cls: 'Q9143', min: 25, recentMin: 8 }, // programming language
+  { k: 'x', cls: 'Q9135', min: 15, recentMin: 6 }, // operating system
+  { k: 'x', cls: 'Q6368', min: 10, recentMin: 4 }, // web browser
+  { k: 'x', cls: 'Q193564', min: 6, recentMin: 3 }, // game engine
+  { k: 'x', cls: 'Q620615', min: 15, recentMin: 6 }, // mobile app
+  { k: 'x', cls: 'Q3220391', min: 15, recentMin: 6 }, // social networking service
+  { k: 'x', cls: 'Q7397', min: 30, recentMin: 10 }, // software
+  { k: 'x', cls: 'Q1058914', min: 20, recentMin: 8 }, // software company
+  { k: 'x', cls: 'Q18388277', min: 20, recentMin: 8 }, // technology company
 ];
 async function sparql(q: string): Promise<any[]> {
   const r = await get('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), {
@@ -61,14 +75,16 @@ async function wikidata(): Promise<Map<string, Title>> {
     ];
     say('wikidata', c.k, rows.length);
     for (const r of rows) {
-      const id = r.x.value.split('/').pop();
+      const id = r.x.value.split('/').pop(),
+        sl = +r.sl.value;
+      if (c.hot && sl >= c.hot && out.has(id)) out.get(id)!.hot = 1;
       if (out.has(id)) continue;
-      const sl = +r.sl.value;
       out.set(id, {
         n: {},
         k: c.k,
         p: Math.min(100, Math.round(Math.log2(1 + sl) * 12)),
         ...(r.y ? { y: +r.y.value } : {}),
+        ...(c.hot && sl >= c.hot ? { hot: 1 as const } : {}),
       });
     }
     await sleep(3000);
@@ -205,7 +221,7 @@ function everyday(t: Title): boolean {
   const short = (s: string) => !!s && [...s].length <= 2 && t.p < 60;
   return latin || short(zh) || short(ja);
 }
-async function titles(dir: string): Promise<{ games: Title[]; screen: Title[] }> {
+async function titles(dir: string): Promise<{ games: Title[]; screen: Title[]; tech: Title[] }> {
   const wd = await wikidata(),
     st = await steam(dir);
   const all = [...wd.values()];
@@ -221,7 +237,11 @@ async function titles(dir: string): Promise<{ games: Title[]; screen: Title[] }>
   }
   for (const t of all) if (everyday(t)) t.amb = 1;
   const sort = (x: Title[]) => x.sort((a, b) => b.p - a.p);
-  return { games: sort(all.filter(t => t.k === 'g')), screen: sort(all.filter(t => t.k !== 'g')) };
+  return {
+    games: sort(all.filter(t => t.k === 'g')),
+    screen: sort(all.filter(t => t.k === 'f' || t.k === 't' || t.k === 'a')),
+    tech: sort(all.filter(t => t.k === 'x')),
+  };
 }
 
 // ---- slang ---------------------------------------------------------------------------------------------------------------------
@@ -342,6 +362,7 @@ export async function collect(dir: string, only?: string[]) {
     const src = 'Wikidata (CC0), Steam store names';
     write(dir, { v: 1, id: 'games', made, source: src, titles: t.games }, t.games.length, index);
     write(dir, { v: 1, id: 'screen', made, source: src, titles: t.screen }, t.screen.length, index);
+    write(dir, { v: 1, id: 'tech', made, source: 'Wikidata (CC0)', titles: t.tech }, t.tech.length, index);
     save();
   }
   for (const c of SLANG) {

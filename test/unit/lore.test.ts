@@ -168,3 +168,29 @@ test('asking the model for a name accepts only a usable answer', async () => {
   assert.equal(await askName(async () => 'Hello, my name is Hoshino.', '星野', 'ja', 'en'), 'Hoshino');
   assert.equal(await askName(async () => '저는 작은 물고기예요.', '小鱼', 'zh', 'en'), undefined);
 });
+test('the names a topic cannot do without are suggested while its file is loaded', async () => {
+  const l = await lore({ people: [], words: [], about: '' });
+  const t = (en: string, zh: string, p: number, hot?: 1) => ({
+    n: { en: [en], zh: [zh] },
+    k: 'x' as const,
+    p,
+    ...(hot ? { hot } : {}),
+  });
+  l.setKnown(
+    [
+      {
+        v: 1,
+        id: 'tech',
+        made: '',
+        source: '',
+        titles: [t('ChatGPT', 'ChatGPT', 90, 1), t('Claude', '克劳德', 80, 1), t('Linux', 'Linux', 99)],
+      },
+    ],
+    [],
+  );
+  const h = l.hearing(['zh']);
+  assert.ok(h.names.includes('ChatGPT') && h.names.includes('Claude'), h.names.join());
+  assert.ok(!h.names.includes('克劳德') && !h.names.includes('Linux'), 'brand names in English, only the hot ones');
+  l.setKnown([], []);
+  assert.equal(l.hearing(['zh']).prompt, '');
+});

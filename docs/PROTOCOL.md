@@ -98,13 +98,14 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 
 | `t` | Meaning | Since |
 |---|---|---|
-| `info` | profile, abilities (`caps`), sharing of the voice; `own`: tell me what you understood of me, `words`: what I often say, only sent when somebody else's computer listens for me, `helper`: only translates (0.3.0); `from`: the country the person's way of speaking comes from, ISO 3166 (0.4.3); `rec`: keeps a transcript of this call, shown to everybody (0.4.8, ignored before); `ra`: records this call for research, voices included, shown to everybody (0.4.8); `nr`: please don't record my voice (0.4.8). In `caps` since 0.4.8: `stay` (helpers keep their work, see plan.ts), `zone` (`cn` or `x`, from the time zone), `since` (when it came into the call); while one member lacks `stay`, everybody uses the 0.4.0 rule | |
+| `info` | profile, abilities (`caps`), sharing of the voice; `own`: tell me what you understood of me, `words`: what I often say, only sent when somebody else's computer listens for me, `helper`: only translates (0.3.0); `from`: the country the person's way of speaking comes from, ISO 3166 (0.4.3); `rec`: keeps a transcript of this call, shown to everybody (0.4.8, ignored before); `ra`: records this call for research, voices included, shown to everybody (0.4.8); `nr`: please don't record me, neither my voice nor what reached me (0.4.8; what reached me since 0.4.10); `gn`: the name of the group whose default voice channel this room is, so that somebody who came by a link that only names the room can join the group (0.4.10, ignored before). In `caps` since 0.4.8: `stay` (helpers keep their work, see plan.ts), `zone` (`cn` or `x`, from the time zone), `since` (when it came into the call); while one member lacks `stay`, everybody uses the 0.4.0 rule | |
 | `voice` | description of a voice, or its withdrawal | |
 | `cvoice` | permission to use a voice stored with a paid service | 0.3.0 |
 | `talk` `part` `tent` `piece` `void` | speech being recognised | |
 | `tr` `redo` | translation for somebody; please take over a sentence | |
 | `heard` | to the speaker: this is what was understood | 0.3.0 |
 | `fix` `huh` | corrected; not understood | |
+| `rx` | to somebody who records the call for research (`ra`), unless I sent `nr`: a line as it reached me, with its translation and how long the text and the voice took after the line was final. Only the recorder keeps it | 0.4.10 |
 | `mute` `chat` `lore` | | |
 | `shr` | I show something, or no longer | 0.3.0 |
 | `swant` | I want to see it at this size, or not at the moment, or no longer; `pre`: connect now without pictures or sound, so that watching starts at once (0.4.7, ignored before) | 0.3.0 |

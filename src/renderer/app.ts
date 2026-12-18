@@ -268,6 +268,7 @@ export interface Call {
   /** I record it for research (voices and everything shown); I asked not to be recorded by somebody who does */ research?: boolean;
   noRec?: boolean;
   /** line key -> a word worth remembering after a correction */ learn: Record<string, string>;
+  /** this "room" is the voice channel of a group I am not in (I came by its old link): its name, as the others say it */ offerGroup?: string;
 }
 export interface State {
   booted: boolean;
@@ -674,6 +675,8 @@ export class App {
       offers: (id, h) =>
         h === this.state.me.av ||
         this.state.groups.some(g => g.av === h) ||
+        // my own picture in a group, to whoever was let in above: right after joining, its member list has not arrived yet
+        this.state.groups.some(g => this.state.gmsgs[g.secret]?.some(m => m.p === h && m.who === this.state.me.pk)) ||
         // a picture somebody sent to a group: anybody there who has it hands it on, so it arrives while its author is away
         this.state.groups.some(
           g => g.members.some(m => m.pk === id) && this.state.gmsgs[g.secret]?.some(m => m.p === h),
@@ -3122,11 +3125,13 @@ export class App {
         this.metrics.push({ ...m, at: Date.now() });
         if (this.metrics.length > 500) this.metrics.shift();
       },
+      trace: (e, pcm) => this.researchTrace(e, pcm),
     });
     this.talk.tone = s.tone;
     this.talk.speakAloud = s.aloud;
     this.syncSelf();
     this.clips = new ClipReceiver((h, p) => {
+      this.rxVoice(h.s, h.u, h.q);
       if (this.state.set.aloud && this.state.call?.people.some(x => x.id === h.s && !x.plain))
         this.mixer.play(h.s, `r${h.u}:${h.q}`, p);
     });
@@ -3349,6 +3354,20 @@ export class App {
     }
     this.mesh?.sendAll(this.card());
     void jt.log?.(`research recording ${on ? 'started' : 'stopped'}`).catch(() => {});
+  }
+  private voiced = new Set<string>();
+  /** What this computer made for others, for the recording: every translation, and every voice as it went out (one raw file per language). */
+  private researchTrace(e: Record<string, unknown>, pcm?: Int16Array) {
+    const r = this.research;
+    if (!r) return;
+    if (!pcm) return r.event(e);
+    const file = `out-${String(e.lang).replace(/\W/g, '')}.s16`,
+      at = r.pcm(file, pcm),
+      k = `${e.s}:${e.u}:${e.q}:${e.n}:${e.lang}`;
+    if (!this.voiced.has(k)) {
+      this.voiced.add(k);
+      r.event({ ev: 'voice-file', s: e.s, u: e.u, q: e.q, n: e.n, lang: e.lang, file, byte: at, rate: 24000 });
+    }
   }
   /** I would rather not have my voice recorded by whoever records this call. */
   skipResearch(on: boolean) {
@@ -3641,7 +3660,20 @@ export class App {
       ...(this.state.call?.rec ? { rec: 1 } : {}),
       ...(this.state.call?.research ? { ra: 1 } : {}),
       ...(this.state.call?.noRec ? { nr: 1 } : {}),
+      // the group whose voice channel this is, for those who came by a link that only names the room (0.4.10; earlier versions ignore it)
+      ...(this.state.call?.group && this.state.call.group === this.state.call.secret
+        ? { gn: this.group(this.state.call.group)?.name }
+        : {}),
     };
+  }
+  /** Come by a group's link into its voice channel without being a member: whoever has its secret may join it, and pictures and channels follow. */
+  takeGroup() {
+    const c = this.state.call;
+    if (!c?.offerGroup || c.group) return;
+    if (!this.group(c.secret)) this.addToGroups({ secret: c.secret, name: c.offerGroup, members: [], at: Date.now() });
+    this.patchCall({ kind: 'group', group: c.secret, ch: '', offerGroup: undefined });
+    this.mesh?.sendAll(this.card());
+    this.loreSoon();
   }
   private syncSelf() {
     const m = this.state.me;
@@ -3785,6 +3817,8 @@ export class App {
           this.patchPerson(id, { researching: !!m.ra });
           if (m.ra || person.ready) this.system(m.ra ? 'res.on' : 'res.off', { ...person, name });
         }
+        if (typeof m.gn === 'string' && m.gn.trim() && !c.group && !c.offerGroup && c.kind === 'room')
+          this.patchCall({ offerGroup: m.gn.trim().slice(0, 40) });
         if (!!m.nr !== !!person.noRec) {
           this.patchPerson(id, { noRec: !!m.nr });
           if (m.nr && this.research) this.system('res.skip', { ...person, name });
@@ -3840,6 +3874,25 @@ export class App {
             this.patchCall({ huh });
           }
         }
+        break;
+      case 'rx':
+        // what reached them, for my research recording; only while I record, and only what they chose to send (docs/research/20)
+        if (this.research && typeof m.k === 'string')
+          this.research.event({
+            ev: 'rx',
+            from: id,
+            k: m.k.slice(0, 160),
+            text: String(m.text ?? '').slice(0, 2000),
+            lang: m.lang,
+            out: m.out === undefined ? undefined : String(m.out).slice(0, 4000),
+            outLang: m.outLang,
+            state: m.state,
+            unsure: m.unsure,
+            fixed: m.fixed,
+            tOut: Number(m.tOut) || undefined,
+            tVoice: Number(m.tVoice) || undefined,
+            aloud: m.aloud,
+          });
         break;
       case 'huh': {
         const k = `${this.state.me.pk}:${u}:${q}`,
@@ -4039,9 +4092,52 @@ export class App {
         (p, i, a) => [...p.name].length > 1 && text.includes(p.name) && a.findIndex(x => x.name === p.name) === i,
       );
   }
+  /** when each line was final here, and when its translation and its voice reached me: for whoever records the call for research */
+  private rxSeen = new Map<string, { final: number; out?: number; voice?: number; sent?: boolean }>();
+  private rxTrack(l: Line) {
+    const c = this.state.call;
+    if (!c || c.noRec || l.who === this.state.me.pk || !c.people.some(p => p.researching)) return;
+    const now = Date.now();
+    let x = this.rxSeen.get(l.key);
+    if (!x && !l.live) this.rxSeen.set(l.key, (x = { final: now }));
+    if (!x) return;
+    if (l.out && !x.out) x.out = now;
+    if (l.state === 'speaking' && !x.voice) x.voice = now;
+    if (x.sent || !['done', 'skipped', 'failed'].includes(l.state ?? '')) return; // lines in my own language need nothing
+    x.sent = true;
+    // a moment later, so that a voice still on its way is counted
+    setTimeout(() => {
+      const k = this.state.call;
+      if (!k || k.noRec) return;
+      const v = k.lines.find(y => y.key === l.key) ?? l;
+      for (const p of k.people)
+        if (p.researching)
+          this.mesh?.send(p.id, {
+            t: 'rx',
+            k: v.key,
+            text: v.text,
+            lang: v.lang,
+            out: v.out,
+            outLang: v.outLang,
+            state: v.state,
+            unsure: v.unsure,
+            fixed: v.fixed,
+            tOut: x.out && x.out - x.final,
+            tVoice: x.voice && x.voice - x.final,
+            aloud: this.state.set.aloud,
+          });
+      if (this.rxSeen.size > 400) this.rxSeen.delete(this.rxSeen.keys().next().value!);
+    }, 8000);
+  }
+  /** a translated voice began to arrive for a line */
+  private rxVoice(s: string, u: number, q: number) {
+    const x = this.rxSeen.get(`${s}:${u}:${q % 100}`);
+    if (x && !x.voice) x.voice = Date.now();
+  }
   private putLine(l: Line) {
     const c = this.state.call;
     if (!c) return;
+    this.rxTrack(l);
     this.recLine(l);
     this.research?.event({ ev: 'line', ...l });
     if (l.gone) return this.patchCall({ lines: c.lines.filter(x => x.key !== l.key) });
@@ -4278,6 +4374,21 @@ export class App {
       this.talk?.tentative(who(d.stream), d);
     });
     e.on('piece', p => {
+      this.research?.event({
+        ev: 'asr',
+        stream: p.stream,
+        uid: p.uid,
+        seq: p.seq,
+        text: p.text,
+        lang: p.lang,
+        conf: p.conf,
+        weak: p.weak,
+        asrMs: p.asrMs,
+        lagMs: p.lagMs,
+        sec: +((p.endMs - p.startMs) / 1000).toFixed(2),
+        paused: p.paused,
+        nonverbal: p.nonverbal,
+      });
       if (p.stream.startsWith(LENT)) return this.lend?.piece(p);
       this.markPiece(p.stream, p);
       const w: WirePiece = fromEngine(p);

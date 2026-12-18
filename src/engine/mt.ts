@@ -54,6 +54,23 @@ export const plausible = (out: string, src: string) => {
     b = speechUnits(out);
   return out.length > 0 && b <= 12 + a * 3.2 && !/(.{2,14}?)\1{5,}/.test(out);
 };
+/** The answer translates the conversation around the sentence instead of the sentence: a speaker label the source does not have, or a stretch of an earlier line. */
+export const leaked = (out: string, src: string, context: Turn[] = []) =>
+  (/(?:^|[\s。．.！!？?…])[A-Z][：:]/.test(out) && !/[：:]/.test(src)) ||
+  context.some(c => {
+    const t = c.text.replace(/\s+/g, '');
+    if (src.replace(/\s+/g, '').includes(t)) return false;
+    const o = out.replace(/\s+/g, ''),
+      n = /[\u3040-\u9fff\uac00-\ud7a3]/.test(t) ? 8 : 18; // "I don't know" is in many lines; eight Chinese characters are not
+    for (let i = 0; i + n <= t.length; i++) if (o.includes(t.slice(i, i + n))) return true;
+    return false;
+  });
+/** Two texts that are versions of one sentence: one grew out of the other, or was corrected. */
+const related = (a: string, b: string) => {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  return a.includes(b) || b.includes(a) || (n >= 3 && n >= Math.min(a.length, b.length) * 0.4);
+};
 export class Translator {
   private base: () => string;
   private token: () => string;
@@ -144,7 +161,16 @@ export class Translator {
     const raw = await this.once(buildPrompt(text, to, o), max, this.guess(text, to));
     this.recent = [...this.recent.slice(-7), { text, to, raw }];
     let out = cleanOutput(raw, text);
-    if (!plausible(out, text) && (o.context?.length || o.hints?.notes.length))
+    // the answer may also carry on with the previous answer: a stretch of what was just said in the other language (docs/research/20)
+    const before = this.recent
+      .slice(0, -1)
+      .filter(r => r.to === to && !related(r.text, text))
+      .slice(-3)
+      .map(r => ({ who: '', text: cleanOutput(r.raw, r.text) }));
+    if (
+      (!plausible(out, text) || leaked(out, text, o.context) || (!!o.context?.length && leaked(out, text, before))) &&
+      (o.context?.length || o.hints?.notes.length)
+    )
       out = cleanOutput(await this.once(buildPrompt(text, to, { tone: o.tone }), max), text); // context sometimes leaks into the answer
     if (!plausible(out, text)) throw new Error('translate: implausible output');
     return out;

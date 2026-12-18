@@ -79,7 +79,7 @@ export function InviteDialog({ g, close }: { g: Group; close: () => void }) {
           <p className="sub">{t('invite.nofriends')}</p>
         )}
         <p className="sub">{t('invite.link.d')}</p>
-        <CopyBtn text={app.inviteLink(g.secret, g.name)} label={t('invite.copy')} />
+        <CopyBtn text={app.channelLink(g, '')} label={t('invite.copy')} />
       </div>
     </Dialog>
   );

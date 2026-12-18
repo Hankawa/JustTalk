@@ -70,7 +70,7 @@ export function readAnswer(content: string, probs: Token[] | undefined, given?: 
 }
 
 /** `words` is read at call time: it changes when people join, rename themselves or edit the room's word list. */
-export function recogniser(base: () => string, token: () => string, words: () => string): Hear {
+export function recogniser(base: () => string, token: () => string, words: (o: HearOpts) => string): Hear {
   let marker: Promise<string> | undefined,
     at = '';
   const findMarker = async () => {
@@ -89,7 +89,7 @@ export function recogniser(base: () => string, token: () => string, words: () =>
       throw e;
     });
     const sec = pcm.length / 16000,
-      prompt_string = hearPrompt(await marker, words(), o);
+      prompt_string = hearPrompt(await marker, words(o), o);
     const r = await request(base() + '/completion', {
       headers: { authorization: 'Bearer ' + token() },
       signal: o.signal,
@@ -140,17 +140,18 @@ export function recited(text: string, hints: HearHints): 'list' | 'name' | 'abou
     left = p.join(' ');
   }
   left = left.replace(/\s/g, '');
-  if (n > 1 && left.length <= t.length * 0.25) return 'list';
+  // three names or more rarely come in one breath; a read-back list may carry the model's own additions ("VRChat, virtual reality chat")
+  if ((n > 1 && left.length <= t.length * 0.25) || (n > 2 && left.length <= t.length * 0.5)) return 'list';
   if (n === 1 && !left) return 'name';
   const L = /[\u3040-\u9fff\uac00-\ud7a3]/.test(t) ? 9 : 22;
   for (let i = 0; i + L <= t.length; i++) if (about.includes(t.slice(i, i + L))) return 'about';
   return undefined;
 }
 /** With next to no speech in the sound a model may read its hints aloud. Anything that looks like that is heard again without them. */
-export function unprompted(hear: Hear, bare: Hear, hints: () => HearHints): Hear {
+export function unprompted(hear: Hear, bare: Hear, hints: (o: HearOpts) => HearHints): Hear {
   return async (pcm, o = {}) => {
     const h = await hear(pcm, o),
-      k = recited(h.text, hints());
+      k = recited(h.text, hints(o));
     if (!k) return h;
     const b = await bare(pcm, o);
     return k === 'name' && b.conf >= 0.4 && alike(h.text, b.text) >= 0.5 ? h : b;
@@ -160,6 +161,12 @@ export function unprompted(hear: Hear, bare: Hear, hints: () => HearHints): Hear
 /** "そう" sounds like "so": on little evidence a model may name the wrong language and then even TRANSLATE what follows into it. So when it names anything
  *  but the language this person has mostly been speaking, the same sound is heard again in that language and the more confident reading wins. */
 export function settled(hear: Hear, who: Tongues): Hear {
+  const inner = hear;
+  hear = (pcm, o = {}) => {
+    const main = who.main(),
+      langs = [...new Set([...(main ? [main] : []), ...who.list()])];
+    return inner(pcm, langs.length ? { ...o, langs } : o);
+  };
   return async (pcm, o = {}) => {
     if (o.lang) {
       const h = await hear(pcm, o);

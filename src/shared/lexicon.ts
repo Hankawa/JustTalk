@@ -8,10 +8,11 @@ import { LANG, LANGS } from './langs.ts';
  *  names it, in a sentence about games or films, or when it was used lately. */
 export interface Title {
   n: Partial<Record<Lang, string[]>>;
-  k: 'g' | 'f' | 't' | 'a';
+  /** game, film, series, anime, technology (0.4.10) */ k: 'g' | 'f' | 't' | 'a' | 'x';
   /** how well known, 0-100 */ p: number;
   y?: number;
   amb?: 1;
+  /** said all the time where its topic is talked about (ChatGPT, Claude): the recogniser expects it whenever its file is loaded (0.4.10) */ hot?: 1;
 }
 /** A word as people somewhere use it, explained in English. */
 export interface Slang {
@@ -49,6 +50,7 @@ export interface LexiconIndex {
 const TOPICS: Record<string, RegExp> = {
   games:
     /游戏|遊戲|开黑|開黑|手游|网游|电竞|主机|steam|vrchat|game|gaming|gamer|xbox|playstation|ps5|switch|nintendo|discord|ゲーム|ゲーマー|게임|겜|juego|jugar|jeu|jouer|spiel|zocken|gioco|jogo|игр|เกม|trò chơi|game/i,
+  tech: /\bAI\b|人工智能|大模型|模型|编程|程序|代码|开发|软件|显卡|GPU|ChatGPT|GPT|Claude|Gemini|DeepSeek|Copilot|Codex|LLM|chatbot|coding|programming|developer|software|computer|code|プログラ|ソフト|生成AI|コード|인공지능|코딩|프로그래밍|개발|programación|código|programmation|logiciel|programmier|программ|нейросет|ИИ|โปรแกรม|lập trình|pemrograman/i,
   screen:
     /电影|電影|电视剧|電視劇|追剧|追劇|番剧|動畫|动画|动漫|anime|manga|movie|film|series|netflix|cinema|映画|アニメ|ドラマ|영화|드라마|애니|película|serie|ciné|série|kino|фильм|сериал|аниме|หนัง|ซีรีส์|phim/i,
 };

@@ -20,6 +20,7 @@ export interface SegPiece {
   conf: number;
   weak?: string[];
   asrMs: number;
+  /** how much sound had come in after the piece's end when it was ready: waiting for the end, then recognising */ lagMs?: number;
   /** followed by silence, not sent ahead while the person was still talking */ paused?: boolean;
 }
 export interface SegHandlers {
@@ -501,6 +502,7 @@ export class Segmenter {
         audio,
         conf: +r.conf.toFixed(2),
         asrMs: r.ms,
+        lagMs: Math.round(((this.total - b) / RATE) * 1000),
         paused,
       };
     if (isLaugh(text)) this.h.piece({ ...base, text, lang: lang ?? 'en', nonverbal: true });

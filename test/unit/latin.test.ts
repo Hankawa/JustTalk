@@ -119,6 +119,11 @@ test('hints read back by the model are caught, real mentions are not', async () 
   assert.equal(recited('はると 지우 Maya Maya 小林 小林', H), 'list');
   assert.equal(recited('我们常一起玩VRChat，也聊', H), 'about');
   assert.equal(recited('Maya?', H), 'name');
+  // as in a real call (names invented): the list came back with the model's own expansion of a word
+  const V = { prompt: 'x', names: ['Aiko', 'Teo', 'Bingwen', 'VRChat'], about: '' };
+  assert.equal(recited('Aiko, Teo, Bingwen, VRChat, virtual reality chat.', V), 'list');
+  for (const t of ['Aiko and Teo are playing VRChat tonight with me.', 'Teo先生说的是正确的。'])
+    assert.equal(recited(t, V), undefined, t);
   for (const t of ['はると，你跟小林说了吗？', 'Maya 晚上开黑吗', '我在用 Unity 写脚本。', ''])
     assert.equal(recited(t, H), undefined, t);
   const run = (told: string, bare: string, conf = 0.9) =>
@@ -131,4 +136,13 @@ test('hints read back by the model are caught, real mentions are not', async () 
   assert.equal((await run('小林，はると。', '嗯，好的。')).text, '嗯，好的。');
   assert.equal((await run('はると！', '哈鲁特！')).text, 'はると！', 'calling someone by name still works');
   assert.equal((await run('はると', '')).text, '');
+});
+test("the recogniser's hints are written in the speaker's own language", async () => {
+  const seen: (string[] | undefined)[] = [];
+  const who = new Tongues(['en', 'zh']);
+  await settled(async (_p, o = {}) => {
+    seen.push(o.langs);
+    return { text: 'Yeah.', lang: 'en', conf: 0.9 };
+  }, who)(new Float32Array(1));
+  assert.deepEqual(seen[0], ['en', 'zh']);
 });

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { NativeServer, listGpus, reapStale, type Gpu } from './native.ts';
 import { recogniser, settled, Tongues, unprompted, type Hear } from './asr.ts';
+import type { HearOpts } from './speech.ts';
 import { FAST, SLOW, Segmenter, type Pace } from './segmenter.ts';
 import { Translator, type Tone, type Turn } from './mt.ts';
 import { Speaker, blend, validProfile, type VoiceProfile, WorldSpeaker } from './tts.ts';
@@ -199,9 +200,11 @@ export class Engine extends EventEmitter {
       {
         const at = () => this.ear!.base,
           key = () => this.ear!.token,
-          hints = () => this.lore.hearing(this.heard);
+          // in the speaker's own language first: framed in another one, short English came out as Chinese (docs/research/20)
+          hints = (o: HearOpts) =>
+            this.lore.hearing(o.langs?.length ? [...new Set([...o.langs, ...this.heard])] : this.heard);
         this.hear = unprompted(
-          recogniser(at, key, () => hints().prompt),
+          recogniser(at, key, o => hints(o).prompt),
           recogniser(at, key, () => ''),
           hints,
         );
@@ -495,6 +498,7 @@ export class Engine extends EventEmitter {
             weak: p.weak,
             mood: +mood.toFixed(2),
             asrMs: Math.round(p.asrMs),
+            ...(p.lagMs !== undefined ? { lagMs: p.lagMs } : {}),
             paused: p.paused,
           };
           if (o.expressive && this.tts && this.mouth?.state === 'ready' && !p.nonverbal && dur >= 0.8)

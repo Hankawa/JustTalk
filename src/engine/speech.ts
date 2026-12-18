@@ -15,6 +15,7 @@ export interface HearOpts {
   /** language already settled */ lang?: Lang;
   /** what an earlier pass heard here: the model checks it in one step instead of writing it again. Never changes the answer. */
   guess?: { text: string; lang?: Lang };
+  /** the speaker's languages, the one mostly spoken first: hints are written in it (docs/research/20-three-in-a-channel.md) */ langs?: Lang[];
   signal?: AbortSignal;
 }
 export type Hear = (pcm16k: Float32Array, o?: HearOpts) => Promise<Heard>;

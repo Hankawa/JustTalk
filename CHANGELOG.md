@@ -2,6 +2,23 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.4.10 – 2026-12-18
+
+### Changed
+- The recogniser's hints are written in the speaker's own language (`HearOpts.langs`, filled by `settled` from what that person mostly speaks), not in the first language of the call. Replaying 753 stretches of a real call: with Chinese hints an English speaker's "Yeah/Hmm/Ah" came out as 哎/嗯/啊 and "DCS" as "these"; in his own language most of that is gone (docs/research/20-three-in-a-channel.md, `test/engine/hints.ts`)
+- A read-back hint list is caught when the model adds words of its own: three names or more and at most half of the line besides (`recited`). In a real call the three names in the call, "VRChat" and the model's own "virtual reality chat" went out as speech twice
+- Translation: an answer that carries a speaker label the source does not have, a stretch of a line of the context (`leaked`), or a stretch of a recent unrelated answer is made again without the conversation. Checked on the 407 translations of that call: one hit, no false one
+- The group page copies a link into the group (`/t`) instead of one that only names the room
+- Knowledge: a `tech` shard (language models, chatbots, programming languages, operating systems, browsers, game engines, apps, social networks, software and technology companies, from Wikidata) is loaded when a conversation is about AI, programming or computers. Its `hot` titles (well-known language models and chatbots, recent ones first, at most 10) go into the recogniser's hints in their English spelling while it is loaded. Replayed with five such names: twelve "Cloud" became Claude, about five other words got worse
+- Research recordings (format 2): every event has `now`; `asr` (confidence, unsure words, recognition time, `lagMs` from the end of the speech to the text), `tr`, `voice`, `voice-end` and the voice sent to others (`out-<lang>.s16`, 24 kHz) for everything this computer makes for others; `rx` from everybody who did not ask not to be recorded: each line as it reached them, with its translation and when text and voice arrived. The notices say so; "Don't record my voice" became "Don't record me"
+
+### Fixed
+- Somebody who came by a group's old link into its default voice channel was in the call as in a plain room: no picture button, pictures from others never arrived. The others' card names the group (`gn`), and the call offers "Join group"; after that pictures go both ways (`test/e2e/oldlink.mjs`)
+- My own picture in a group is handed to anybody who proves membership, also before the group's member list has arrived
+
+### Measured
+- From the end of a browser speaker's speech to his translated voice on the desktop that did the work: median 0.58 s, slowest tenth 1.24 s (212 lines of a real call). Most of it is deciding that the sentence is over; not changed
+
 ## 0.4.9 – 2026-12-18
 
 ### Changed

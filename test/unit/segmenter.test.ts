@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FAST, hanging, Segmenter, stableCut, type SegPiece } from '../../src/engine/segmenter.ts';
 import { isFiller, isLaugh, looped, type Heard, type HearOpts } from '../../src/engine/asr.ts';
-import { cleanOutput, plausible, buildPrompt } from '../../src/engine/mt.ts';
+import { cleanOutput, plausible, buildPrompt, leaked, Translator } from '../../src/engine/mt.ts';
 import { Down24to16 } from '../../src/engine/audio.ts';
 const cutAt = (cur: string, prev: string, sec: number, lang: any) =>
   cur.slice(0, stableCut(cur, prev, sec, lang, FAST));
@@ -87,6 +87,17 @@ test('translation output is cleaned and sanity checked', () => {
   assert.ok(!plausible('x '.repeat(200), '你好'));
   assert.ok(!plausible('', '你好'));
   assert.match(buildPrompt('hi', 'ja', { context: [{ who: 'A', text: 'x' }], tone: 'polite' }), /日语/);
+  // a real call: a short line came back as a translation of the conversation before it
+  const ctx = [
+    { who: 'A', text: '到了晚上，那边应该特别安静吧？是不是连车都很少啊？' },
+    { who: 'B', text: 'Oh, the streets are so empty.' },
+  ];
+  const src = 'the shops close very early.';
+  assert.ok(leaked('到了晚上，那边会特别安静吧。 是不是车也很少啊？ B：哦，街上好空啊。', src, ctx));
+  assert.ok(leaked('那边应该特别安静吧，店关得很早。', src, ctx), 'a stretch of an earlier line');
+  assert.ok(!leaked('店关得很早。', src, ctx));
+  assert.ok(!leaked('街上好空啊，店关得很早。', 'The streets are so empty, the shops close early.', ctx));
+  assert.ok(!leaked('A：好的', 'A: okay', ctx), 'labels the source has');
 });
 test('resampler is chunk-size independent and keeps length', () => {
   const x = Float32Array.from({ length: 24000 }, (_, i) => Math.sin(i / 7));
@@ -320,4 +331,34 @@ test('silence counts from the last sound, not from when the detector notices', a
   await drive(seg, 5, t => t < 3);
   assert.equal(at.length, 1);
   assert.ok(at[0] > 3.15 && at[0] < 3.4, 'sent at ' + at[0]);
+});
+test('a translation that carries on with the previous answer is made again without the conversation', async () => {
+  const t = new Translator(
+    () => '',
+    () => '',
+  );
+  const asked: string[] = [];
+  // the model's answers in a real call (docs/research/20): the second one repeats the first one's words
+  const answers: Record<string, string> = {
+    'Right, right. That happens when the bus is late,': '对对。公交晚点的时候就会这样，',
+    "and when it rains it's, it's even.": '而且，而且。公交晚点的时候就会这样，下雨的时候更……',
+  };
+  (t as any).once = async (prompt: string) => {
+    asked.push(prompt);
+    const src = Object.keys(answers).find(k => prompt.endsWith(k))!;
+    return src.startsWith('and') && !prompt.includes('背景信息') ? '下雨的时候更……' : answers[src];
+  };
+  const context = [{ who: 'A', text: 'Right, right. That happens when the bus is late,' }];
+  assert.equal(
+    await t.translate('Right, right. That happens when the bus is late,', 'zh', { context: [] }),
+    answers['Right, right. That happens when the bus is late,'],
+  );
+  assert.equal(await t.translate("and when it rains it's, it's even.", 'zh', { context }), '下雨的时候更……');
+  assert.equal(asked.length, 3);
+  // a sentence that grew is no repetition of itself
+  answers['Right, right. That happens when the bus is late, and it rains.'] = '对对。公交晚点的时候就会这样，还下雨。';
+  assert.equal(
+    await t.translate('Right, right. That happens when the bus is late, and it rains.', 'zh', { context }),
+    '对对。公交晚点的时候就会这样，还下雨。',
+  );
 });

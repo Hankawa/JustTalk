@@ -215,6 +215,13 @@ export class Lore {
     const out = new Set<string>();
     for (const t of [...k.named, ...[...this.lately.keys()].reverse()])
       for (const l of langs) for (const n of (t.n[l] ?? []).slice(0, 1)) if (out.size < 8) out.add(n);
+    // the few names a topic cannot do without, while its file is loaded: "Claude" came out as "Cloud" until it was suggested (docs/research/20)
+    const year = new Date().getFullYear(),
+      score = (t: Title) => t.p + (t.y && t.y >= year - 3 ? 15 : t.y && t.y < year - 8 ? -30 : 0), // what people use now
+      hot = k.shards.flatMap(s => s.titles?.filter(t => t.hot) ?? []).sort((a, b) => score(b) - score(a));
+    for (const t of hot.slice(0, 10))
+      // brand names are said as they are written in English almost everywhere (ChatGPT, not 聊天生成预训练转换器)
+      for (const n of (t.n.en ?? t.n[langs[0]] ?? []).slice(0, 1)) if (out.size < 14 && n.length <= 24) out.add(n);
     return [...out];
   }
   /** Hints for the recogniser: names first (models weigh the beginning most), in the spellings the listeners' own languages would produce. */

@@ -53,6 +53,8 @@ export interface Io {
   send(to: string, m: any): void;
   sendAudio(to: string, head: { s: string; u: number; q: number }, pcm: Int16Array | null): void;
   metric?(m: { who: string; firstAudioMs: number; translateMs: number }): void;
+  /** for a research recording: what this computer made for whom and when; `pcm`: the voice as it went out */
+  trace?(e: Record<string, unknown>, pcm?: Int16Array): void;
 }
 interface Job {
   who: Member;
@@ -458,12 +460,15 @@ export class Interpreter {
         l.state = 'failed';
         this.show(l);
       }
+      this.io.trace?.({ ev: 'tr', s: s.id, u: p.uid, q: p.seq, n: j.n, lang: j.lang, to: j.to, src: p.text, fail: 1 });
       for (const o of others)
         this.io.send(o, { t: 'tr', s: s.id, u: p.uid, q: p.seq, lang: j.lang, fail: 1, src: p.text, sl: p.lang });
       return;
     }
     if (stale()) return;
-    const tMs = performance.now() - j.at;
+    const tMs = performance.now() - j.at,
+      key = { s: s.id, u: p.uid, q: p.seq, n: j.n, lang: j.lang };
+    this.io.trace?.({ ev: 'tr', ...key, to: j.to, src: p.text, text, ms: Math.round(tMs), audio: j.audio });
     for (const o of others)
       this.io.send(o, {
         t: 'tr',
@@ -503,7 +508,14 @@ export class Interpreter {
         if (!first) {
           first = performance.now() - j.at;
           this.io.metric?.({ who: s.id, firstAudioMs: first, translateMs: tMs });
+          this.io.trace?.({
+            ev: 'voice',
+            ...key,
+            to: [...others, ...(playMe ? [this.me] : [])],
+            ms: Math.round(first),
+          });
         }
+        this.io.trace?.({ ev: 'pcm', ...key }, pcm);
         if (playMe) this.io.play(s.id, clip, pcm);
         for (const o of others) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
       });
@@ -512,6 +524,7 @@ export class Interpreter {
     }
     if (playMe) this.io.play(s.id, clip, null);
     for (const o of others) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, null);
+    if (first) this.io.trace?.({ ev: 'voice-end', ...key, ms: Math.round(performance.now() - j.at) });
     if (me && l.state === 'speaking') {
       l.state = 'done';
       this.show(l);

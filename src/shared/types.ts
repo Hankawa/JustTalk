@@ -53,6 +53,7 @@ export interface Piece {
   weak?: string[];
   mood: number;
   asrMs: number;
+  /** from the end of the speech to the text: waiting for silence, then recognising */ lagMs?: number;
   spk?: string;
   paused?: boolean;
 }

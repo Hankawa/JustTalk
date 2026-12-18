@@ -493,6 +493,15 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
             </button>
           </div>
         )}
+        {c.offerGroup && (
+          <div className="strip">
+            <I n="users" s={18} />
+            <span className="txt">{t('call.group.offer', { a: c.offerGroup })}</span>
+            <button className="btn soft" onClick={() => app.takeGroup()}>
+              {t('call.group.join')}
+            </button>
+          </div>
+        )}
         {held && <div className="strip bad">{t('m.held.me')}</div>}
         {c.full && <div className="strip bad">{t('call.full')}</div>}
         {c.lost && <Lost c={c} />}
