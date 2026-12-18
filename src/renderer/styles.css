@@ -1667,6 +1667,24 @@ dialog .mycode code {
   box-shadow: 0 0 0 1px var(--line);
   flex: none;
 }
+/* "Ana is writing…": in the gap above the composer, so nothing moves when it comes and goes */
+.composer {
+  position: relative;
+}
+.composer > .typing {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
 .composer:focus-within {
   box-shadow: 0 0 0 2px var(--brand);
 }

@@ -795,5 +795,8 @@
   "sup.fail": "Không thành công. Vui lòng thử lại sau.",
   "sup.thanks": "Cảm ơn bạn đã ủng hộ JustChat!",
   "sup.show": "Hiện trái tim cạnh tên tôi",
-  "sup.private": "Máy chủ chỉ lưu thời gian, số tiền và loại tiền. Không bao giờ lưu tên, email hay lời nhắn của bạn."
+  "sup.private": "Máy chủ chỉ lưu thời gian, số tiền và loại tiền. Không bao giờ lưu tên, email hay lời nhắn của bạn.",
+  "typing.one": "{a} đang nhập…",
+  "typing.two": "{a} và {b} đang nhập…",
+  "typing.many": "{a} người đang nhập…"
 }

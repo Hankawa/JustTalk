@@ -66,6 +66,7 @@ Unless noted, messages exist since 0.2.0.
 | `freq` `fok` `fdel` | request, accepted, removed. `was`, `proof`: a new key for somebody known (0.2.2); `rv`: the move signed with the recovery code (kind 25054, `content` the old key, tag `p` the new one): friends who know that `rk` accept at once and ignore the old key from then on (0.4.1) | |
 | `pres` | here; `ask`: say so too; `dv`: from which of their devices (0.4.1): ability and busy are the best of the devices heard in the last 100 s | |
 | `dm` `dmok` | message, received | |
+| `typ` | I am writing to you (`on: 1`), or no longer (`on: 0`); live only, never mailed, at most every 3 s while the text changes; forgotten 6.5 s after the last one or when the message comes. Never what is written | 0.5.2 |
 | `ring` `unring` `nope` | call into a room, stopped, declined | |
 | `flore` | notes shared with one friend | |
 | `pic?` `pic` | pictures by their hash | 0.2.1 |
@@ -91,6 +92,7 @@ Unless noted, messages exist since 0.2.0.
 | `gin` | I am in this voice channel; `s`: and show a screen; `m`: with the microphone off, `a`: and said something in the last minute (0.3.1). Also for the voice room every group has since 0.3.1 | 0.3.0 |
 | `gkick` | a signed request (`kick` record) that somebody leaves a voice room; counts only from those who manage the group, for a minute | 0.3.1 |
 | `glore` | background notes | |
+| `gtyp` | I am writing in channel `c` (`on` as `typ` between friends) | 0.5.2 |
 
 A voice channel is a room whose secret is derived from the group's secret and the channel's id. The voice room every group has is the group itself; its written messages carry the channel `voice` (0.3.1). Every voice channel has its own written conversation. What is said in a voice channel is not part of it: it is shown only to those who are there, during the call.
 
@@ -108,7 +110,8 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 | `heard` | to the speaker: this is what was understood | 0.3.0 |
 | `fix` `huh` | corrected; not understood | |
 | `rx` | to somebody who records the call for research (`ra`), unless I sent `nr`: a line as it reached me, with its translation and how long the text and the voice took after the line was final. Only the recorder keeps it | 0.4.10 |
-| `mute` `chat` `lore` | | |
+| `mute` `chat` `lore` | `chat` from somebody outside the group or the friendship the call belongs to (a guest who came by a link, who has no key to sign a group message) is shown in the call and kept nowhere else (0.5.2; earlier desktops in such a call received it but did not show it) | |
+| `typ` | I am writing in this call (`on` as `typ` between friends) | 0.5.2 |
 | `shr` | I show something, or no longer | 0.3.0 |
 | `swant` | I want to see it at this size, or not at the moment, or no longer; `pre`: connect now without pictures or sound, so that watching starts at once (0.4.7, ignored before) | 0.3.0 |
 | `ssdp` `sice` | connection for it; `n`: which attempt, so that answers and addresses of an earlier one are dropped; the sharer makes a new one when it does not come up within seconds (0.4.8, absent before and then accepted as before) | 0.3.0 |

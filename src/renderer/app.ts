@@ -251,6 +251,8 @@ export interface ChatMsg {
   out?: string;
   mine: boolean;
   system?: boolean;
+  /** typed by somebody who came by a link and is not in the group or the friendship this call belongs to: it lives in the call only */
+  aside?: boolean;
 }
 export interface Call {
   /** the friend this call belongs to */ with?: string;
@@ -310,6 +312,8 @@ export interface State {
   live: Record<string, Record<string, Presence>>;
   /** picture hash -> data URL */
   pics: Record<string, string>;
+  /** who is writing something, by place ('call', 'g:<secret>:<channel>', 'd:<pk>'): only that they are, never what */
+  typing: Record<string, string[]>;
   /** people who supported JustChat on Ko-fi and show it: a small badge, nothing else (server/supporters.ts) */ badges: Record<
     string,
     1
@@ -471,6 +475,12 @@ export const spot = (secret: string, ch?: string) => (ch ? secret + ':' + ch : s
 const apart = (s: Member, l: Member) => !!s.hears[0] && !!l.hears[0] && !l.hears.includes(s.hears[0]);
 const pic = (x: unknown) => (isPicture(x) ? x : undefined);
 const GROUP_BEAT = 60e3;
+/** Where somebody may be writing: a call, a channel of a group, a friend. */
+export type Where = { k: 'call' } | { k: 'g'; secret: string; ch: string } | { k: 'd'; pk: string };
+export const placeKey = (p: Where) => (p.k === 'call' ? 'call' : p.k === 'g' ? `g:${p.secret}:${p.ch}` : `d:${p.pk}`);
+/** "is writing" goes out at most this often while the text changes, and is forgotten this long after the last one */
+const TYPING_EVERY = 3000,
+  TYPING_MS = 6500;
 const MOVED = 25052;
 /** signed with the recovery key: the identity `content` is now the one in tag `p` */
 const RECOVERED = 25054;
@@ -586,6 +596,7 @@ export class App {
       records: [],
       pics: {},
       badges: {},
+      typing: {},
       update: { state: 'idle' },
       set: DEF,
       friends: [],
@@ -2072,6 +2083,9 @@ export class App {
     if (f && !f.rk && isPk(d.rk) && (isFriend || f.state === 'out')) this.patchFriend(from, { rk: d.rk }, true);
     if (d.ai !== undefined) this.ableFrom(from, d);
     switch (d.t) {
+      case 'typ':
+        if (isFriend) this.heardTyping(placeKey({ k: 'd', pk: from }), from, !!d.on);
+        break;
       case 'freq':
         if (isFriend) {
           this.signal.send(from, { t: 'fok', ...this.meCard() });
@@ -2135,6 +2149,7 @@ export class App {
             at: num(d.at, 0, Date.now() + 6e4, Date.now()),
           };
           if (this.putDm(from, m)) {
+            this.heardTyping(placeKey({ k: 'd', pk: from }), from, false);
             this.count(from);
             // a pile of old mail after a long time away is counted, not announced one by one
             if (!late || Date.now() - m.at < 3600e3)
@@ -2337,6 +2352,7 @@ export class App {
       if (!was || now - was.seen > 2 * GROUP_BEAT)
         setTimeout(() => this.beat(Array.isArray(d.have), secret), 500 + Math.random() * 1500);
     } else if (d.t === 'gm') this.addGroup(secret, [d.m], true, from);
+    else if (d.t === 'gtyp') this.heardTyping(placeKey({ k: 'g', secret, ch: str(d.c, 8) }), from, !!d.on);
     else if (d.t === 'gmeta') this.takeMeta(from, g, d);
     else if (d.t === 'glore') {
       const b = background(d);
@@ -2449,6 +2465,7 @@ export class App {
     this.up({ gmsgs: { ...this.state.gmsgs, [secret]: all } });
     void jt.save('gmsgs', this.state.gmsgs);
     for (const m of fresh) {
+      if (m.who !== me) this.heardTyping(placeKey({ k: 'g', secret, ch: m.c ?? '' }), m.who, false);
       if (m.p) this.pictures.want(from ?? m.who, m.p, groupProof(secret), true);
       if (this.state.call?.group === secret && (this.state.call.ch ?? '') === (m.c ?? ''))
         this.putChat({ id: m.id.slice(0, 16), who: m.who, text: clean(m.text), at: m.at, mine: m.who === me });
@@ -3775,6 +3792,46 @@ export class App {
     if (c.with && c.people.some(p => p.id === c.with))
       this.putDm(c.with, { id, mine: true, text: t, at: Date.now(), state: 'sent' });
   }
+  // ---- "is writing" (only that somebody is, never what) ---------------------------------------------------------------------------
+  private typedAt = new Map<string, number>();
+  /** My composer changed (`on`: it holds something), or what it held was sent. Old versions ignore all of this. */
+  typing(p: Where, on: boolean | 'sent') {
+    const k = placeKey(p),
+      last = this.typedAt.get(k) ?? 0;
+    if (on === 'sent') return void this.typedAt.delete(k); // the message itself ends it for the others
+    if (on ? Date.now() - last < TYPING_EVERY : !last) return;
+    if (on) this.typedAt.set(k, Date.now());
+    else this.typedAt.delete(k);
+    const v = on ? 1 : 0;
+    if (p.k === 'call') this.mesh?.sendAll({ t: 'typ', on: v });
+    else if (p.k === 'g') {
+      if (this.group(p.secret)) this.signal.broadcast(p.secret, { t: 'gtyp', c: p.ch, on: v });
+    } else if (this.friend(p.pk)?.state === 'friend' && this.online(p.pk))
+      this.signal.send(p.pk, { t: 'typ', on: v }, 3000);
+  }
+  private typeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private heardTyping(place: string, pk: string, on: boolean) {
+    if (pk === this.state.me.pk || (on && this.blocked(pk))) return;
+    const k = place + '|' + pk;
+    clearTimeout(this.typeTimers.get(k));
+    this.typeTimers.delete(k);
+    if (on)
+      this.typeTimers.set(
+        k,
+        setTimeout(() => this.heardTyping(place, pk, false), TYPING_MS),
+      );
+    const was = this.state.typing[place] ?? [];
+    if (on === was.includes(pk)) return;
+    const { [place]: _was, ...rest } = this.state.typing,
+      now = on ? [...was, pk] : was.filter(x => x !== pk);
+    this.up({ typing: now.length ? { ...rest, [place]: now } : rest });
+  }
+  /** who is writing there now, in the order they began */
+  typers(p: Where): string[] {
+    const l = this.state.typing[placeKey(p)] ?? [],
+      c = this.state.call;
+    return p.k === 'call' ? l.filter(pk => c?.people.some(x => x.id === pk)) : l;
+  }
   /** Somebody explains a word in passing ("chela = beer", "pinche means damn", "摆烂的意思是…"): from then on recognition and translation of this
    *  place know it, for everybody in it (the group's words, docs/research/16-lexicon.md). Only my own messages, and only in the forms people use to explain. */
   private learnWord(text: string, s: { kind: 'group' | 'friend' | 'room'; id: string } | undefined) {
@@ -3786,9 +3843,10 @@ export class App {
     this.setLore(s, { words: [...b.words.filter(x => x !== had), w].slice(-80) });
     this.toast('toast.learned');
   }
-  private putChat(m: { id: string; who: string; text: string; at: number; mine: boolean }) {
+  private putChat(m: { id: string; who: string; text: string; at: number; mine: boolean; aside?: boolean }) {
     const c = this.state.call;
     if (!c || c.chat.some(x => x.id === m.id)) return false;
+    if (!m.mine) this.heardTyping('call', m.who, false);
     const l = this.look(m.who);
     this.patchCall({ chat: [...c.chat, { ...m, name: l.name, hue: l.hue }].slice(-300) });
     this.recChat({ ...m, name: l.name });
@@ -3947,6 +4005,9 @@ export class App {
     const u = num(m.u, 0, 1e9, 0),
       q = num(m.q, 0, 999, 0);
     switch (m.t) {
+      case 'typ':
+        this.heardTyping('call', id, !!m.on);
+        break;
       case 'info': {
         const hears = langs(m.hears),
           k = caps(m.caps),
@@ -4135,7 +4196,9 @@ export class App {
           this.addGroup(c.group!, [m.m], false, id);
           break;
         }
-        if (!text || !this.putChat({ id: mid, who: id, text, at: Date.now(), mine: false })) break;
+        // a guest who came by a link writes without the group's key, or into somebody else's friendship: shown in the call all the same
+        const aside = !!this.group(c.group) || (!!c.with && c.with !== id);
+        if (!text || !this.putChat({ id: mid, who: id, text, at: Date.now(), mine: false, aside })) break;
         const dm = c.with === id && this.putDm(id, { id: mid, mine: false, text, at: Date.now() });
         void this.translateText(text).then(out => {
           if (!out) return this.askOut(id, mid, text);

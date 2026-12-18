@@ -319,6 +319,7 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
 }
 
 type Side = 'bg' | undefined;
+const CALL = { k: 'call' } as const;
 type Item = { k: 'm'; at: number; who: string; m: Msg } | { k: 'l'; at: number; who: string; l: Line };
 /** Everything said and written in this conversation, in the order it happened. Said things live only as long as the call; written ones stay. */
 function Timeline({ c, g }: { c: Call; g?: Group }) {
@@ -326,10 +327,13 @@ function Timeline({ c, g }: { c: Call; g?: Group }) {
     t = useT(),
     me = s.me.pk,
     held = (pk: string) => app.blocked(pk) || (!!g && app.place(g).hush.includes(pk)),
+    // a guest who came by a link writes beside the group or the friendship: in the call, never into its history
+    aside = (l: Msg[]) =>
+      c.chat.some(x => x.aside) ? [...l, ...c.chat.filter(x => x.aside).map(({ system: _s, ...x }) => x)] : l,
     typed: Msg[] = g
-      ? app.messagesOf(g.secret, chatOf(c.ch ?? ''))
+      ? aside(app.messagesOf(g.secret, chatOf(c.ch ?? '')))
       : c.with
-        ? (s.dms[c.with] ?? []).map(d => ({ ...d, who: d.mine ? me : c.with! }))
+        ? aside((s.dms[c.with] ?? []).map(d => ({ ...d, who: d.mine ? me : c.with! })))
         : c.chat.map(x => ({ ...x, system: x.system ? t('call.' + x.text, { a: x.name }) : undefined })),
     items: Item[] = [
       ...typed.filter(m => !held(m.who)).map(m => ({ k: 'm' as const, at: m.at, who: m.who, m })),
@@ -538,6 +542,7 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
             label={t('chat.ph')}
             send={x => app.sendChat(x)}
             picture={app.group(c.group) ? b => app.sendChat('', b) : undefined}
+            place={CALL}
           />
         )}
         <footer className="bar">

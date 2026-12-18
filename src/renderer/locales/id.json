@@ -795,5 +795,8 @@
   "sup.fail": "Tidak berhasil. Coba lagi nanti.",
   "sup.thanks": "Terima kasih telah mendukung JustChat!",
   "sup.show": "Tampilkan hati di samping nama saya",
-  "sup.private": "Server kami hanya menyimpan waktu, jumlah, dan mata uang. Tidak pernah nama, alamat email, atau pesan Anda."
+  "sup.private": "Server kami hanya menyimpan waktu, jumlah, dan mata uang. Tidak pernah nama, alamat email, atau pesan Anda.",
+  "typing.one": "{a} sedang mengetik…",
+  "typing.two": "{a} dan {b} sedang mengetik…",
+  "typing.many": "{a} orang sedang mengetik…"
 }

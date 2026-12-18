@@ -795,5 +795,8 @@
   "sup.fail": "That didn't work. Please try again later.",
   "sup.thanks": "Thank you for supporting JustChat!",
   "sup.show": "Show the heart beside my name",
-  "sup.private": "Our server keeps only when, how much and the currency. Never your name, e-mail address or message."
+  "sup.private": "Our server keeps only when, how much and the currency. Never your name, e-mail address or message.",
+  "typing.one": "{a} is typing…",
+  "typing.two": "{a} and {b} are typing…",
+  "typing.many": "{a} people are typing…"
 }

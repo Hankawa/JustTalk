@@ -1,6 +1,6 @@
 // Written conversations: with one friend, and in a group.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { app, type Friend, type Group } from '../app.ts';
+import { app, placeKey, type Friend, type Group, type Where } from '../app.ts';
 import { roomOf } from '../../net/place.ts';
 import { jt } from '../engine-client.ts';
 import { LANG } from '../../shared/langs.ts';
@@ -243,16 +243,36 @@ export function Messages({ list, empty, names, g }: { list: Msg[]; empty: ReactN
 const EMOJI = [...'😀😂🤣😊😍🥰😘😎🤔😅😭😢😡🥺😴🤯🙄😱🤗🤭👍👎👏🙏💪👌👋🤝🎉🔥✨💯🧡💔🌸☕🍜🍻🎮🎵🐱🐶🌙🚀'].filter(
   x => x.trim(),
 );
+/** "Ana is writing…": one quiet line over the composer, never what they write. */
+function Typing({ p }: { p: Where }) {
+  useApp();
+  const t = useT(),
+    who = app.typers(p),
+    n = who.map(pk => app.nameOf(pk));
+  return (
+    <p className="typing" aria-live="polite">
+      {!who.length
+        ? ''
+        : who.length === 1
+          ? t('typing.one', { a: n[0] })
+          : who.length === 2
+            ? t('typing.two', { a: n[0], b: n[1] })
+            : t('typing.many', { a: who.length })}
+    </p>
+  );
+}
 export function Composer({
   label,
   send,
   auto,
   picture,
+  place,
 }: {
   label: string;
   send: (s: string) => void;
   auto?: boolean;
   /** where pictures can go: groups and their channels */ picture?: (b: Uint8Array) => void;
+  /** where the others learn that I am writing, and where I see that they are */ place?: Where;
 }) {
   const t = useT(),
     [v, set] = useState(''),
@@ -279,8 +299,11 @@ export function Composer({
     e.style.height = '0';
     e.style.height = Math.min(160, e.scrollHeight) + 'px';
   }, [v]);
+  const k = place && placeKey(place);
+  useEffect(() => () => void (place && app.typing(place, false)), [k]);
   const go = () => {
     if (!v.trim()) return;
+    if (place) app.typing(place, 'sent');
     send(v);
     set('');
     r.current?.focus();
@@ -300,6 +323,7 @@ export function Composer({
         void put(f);
       }}
     >
+      {place && <Typing p={place} />}
       <div className="anchor">
         <IconBtn n="smile" label={t('emoji')} on={open} onClick={() => setOpen(!open)} />
         <Pop open={open} close={() => setOpen(false)} kind="emoji up">
@@ -349,7 +373,10 @@ export function Composer({
         value={v}
         placeholder={label}
         aria-label={label}
-        onChange={e => set(e.target.value)}
+        onChange={e => {
+          set(e.target.value);
+          if (place) app.typing(place, !!e.target.value.trim());
+        }}
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -432,7 +459,14 @@ export function DmView({ f }: { f: Friend }) {
             </div>
           }
         />
-        {mates && <Composer label={t('dm.ph', { a: app.nameOf(f.pk) })} send={x => app.sendDm(f.pk, x)} auto />}
+        {mates && (
+          <Composer
+            label={t('dm.ph', { a: app.nameOf(f.pk) })}
+            send={x => app.sendDm(f.pk, x)}
+            place={{ k: 'd', pk: f.pk }}
+            auto
+          />
+        )}
       </section>
       {panel.open && <FriendPanel f={f} close={panel.close} />}
     </div>
@@ -576,6 +610,7 @@ export function GroupView({ g, ch = '', ask }: { g: Group; ch?: string; ask: Ask
             label={t('dm.ph', { a: c.name })}
             send={x => void app.sendGroup(g.secret, x, c.id)}
             picture={b => void app.sendGroup(g.secret, '', c.id, b)}
+            place={{ k: 'g', secret: g.secret, ch: c.id }}
             auto
           />
         )}

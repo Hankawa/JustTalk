@@ -2,6 +2,15 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.5.2 – 2026-12-19
+
+### Fixed
+- Somebody who came by the invitation link of a call (`inviteLink`, a plain room link) is a guest: not in the group, or not the friend the call belongs to, so what they type arrives as a plain `chat`. Desktops in a group's voice or a friend's call received it but showed only the group's or the friend's messages. Such lines are now marked `aside` and shown in the call's timeline, and kept nowhere else (the guest cannot sign a group message). Earlier versions still don't show them
+
+### Added
+- "… is typing" in group channels, direct messages and calls: `typ` (call, between friends) and `gtyp` (group, with the channel), `on: 1` at most every 3 s while the composer's text changes, `on: 0` when emptied or left; forgotten 6.5 s after the last one or when the message arrives. Never the text. One quiet line in the gap above the composer, so nothing moves; two names, then a count. Old versions ignore it
+- `test/e2e/typing.mjs`: a guest in a group's call, and typing with a friend, in a channel and in a call (no models needed)
+
 ## 0.5.1 – 2026-12-19
 
 ### Changed

@@ -795,5 +795,8 @@
   "sup.fail": "没有成功，请稍后再试。",
   "sup.thanks": "谢谢你支持 JustChat！",
   "sup.show": "在我的名字旁显示爱心",
-  "sup.private": "我们的服务器只保存时间、金额和币种，不保存你的名字、邮箱和留言。"
+  "sup.private": "我们的服务器只保存时间、金额和币种，不保存你的名字、邮箱和留言。",
+  "typing.one": "{a} 正在输入…",
+  "typing.two": "{a} 和 {b} 正在输入…",
+  "typing.many": "{a} 人正在输入…"
 }
