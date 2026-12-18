@@ -199,6 +199,7 @@ export async function start(o: Options) {
     if (q.method !== 'GET' && q.method !== 'HEAD') return json(r, 405, { error: 'method' });
     if (p === '/config.json') {
       count('visits');
+      r.setHeader('access-control-allow-origin', '*'); // the desktop program reads what the community cloud offers
       return json(r, 200, {
         relays: [own(q), ...(o.relays ?? [])],
         ice: !!o.turn,
@@ -217,6 +218,8 @@ export async function start(o: Options) {
       return json(r, 200, { ok: true, up: Math.round((Date.now() - began) / 1000), people: relay.clients.size });
     if (downloads?.serve(q, r, p)) return;
     if (known(q, r, p)) return;
+    // the desktop program on the community cloud detects speech with the page's model; it asks from a page without an origin
+    if (p === '/vad.onnx') r.setHeader('access-control-allow-origin', '*');
     files.serve(q, r, p);
   });
   server.on('upgrade', (q, socket, head) => {
