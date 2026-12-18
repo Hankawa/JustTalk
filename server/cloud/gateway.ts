@@ -90,6 +90,15 @@ export class Gateway {
       ...(this.p.mouth?.provider === 'justchat' ? { ours: true } : {}),
     };
   }
+  /** For everybody, signed in or not: how much of the community's month is left. Nothing about anybody. */
+  pool() {
+    const p = this.purse.pool,
+      c = this.can();
+    return {
+      on: this.purse.on && (c.hear || c.translate || c.speak),
+      ...(p ? { left: Math.round(this.purse.poolLeft() * 1000) / 1000 } : {}),
+    };
+  }
   get open() {
     let n = 0;
     this.each(() => n++);

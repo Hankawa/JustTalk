@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.5.1 – 2026-12-19
+
+### Changed
+- The community pool is shown to everybody under the community cloud in the engine settings (web and desktop), whether or not they use it: `GET /api/pool` gives `{on, left}` and nothing about anybody. Its bar is quiet (`--dim`), never coral
+- Community cloud settings: one switch and one line; the privacy text is folded under "How your speech is handled" (`details.more`). The per-person day bar is gone; only a reason shows when something stops
+- Support JustChat (About): one sentence and a Ko-fi link; the thank-you code and the transaction number are folded under "Already supported?". Supporters see a thank-you and the switch for the heart
+- "Online translation" is "Community cloud" everywhere; the call strip says "Translated by the community cloud" instead of "Uses your online budget"
+
 ## 0.5.0 – 2026-12-19
 
 ### Added

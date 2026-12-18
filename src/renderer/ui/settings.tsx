@@ -713,7 +713,7 @@ function About() {
   );
 }
 
-/** Supporting JustChat on Ko-fi: voluntary, it buys nothing, and the thanks is a small badge the supporter may hide (server/supporters.ts). */
+/** Supporting JustChat on Ko-fi: one sentence and a link. How thanks arrive is folded away for those who already gave (server/supporters.ts). */
 function Support() {
   const t = useT(),
     [st, setSt] = useState<{ code?: string; supporter?: boolean; show?: boolean }>(),
@@ -737,54 +737,50 @@ function Support() {
   return (
     <>
       <h3>{t('sup.t')}</h3>
-      <p className="sub">{t('sup.d')}</p>
       {st?.supporter ? (
         <>
-          <p className="good">
-            <I n="check" s={17} />
-            {t('sup.thanks')}
-          </p>
+          <p className="sub">{t('sup.thanks')}</p>
           <Switch label={t('sup.show')} on={!!st.show} set={v => void run({ a: 'show', show: v })} />
         </>
       ) : (
         <>
+          <p className="sub">{t('sup.d')}</p>
           <div className="acts">
-            <button className="btn main" onClick={() => jt.openExternal('https://ko-fi.com/hankawa')}>
+            <button className="btn soft" onClick={() => jt.openExternal('https://ko-fi.com/hankawa')}>
               {t('sup.go')}
             </button>
           </div>
           {st?.code && (
-            <div className="field">
-              <span>{t('sup.code')}</span>
-              <b className="num">{st.code}</b>
-              <small>{t('sup.code.d')}</small>
-            </div>
-          )}
-          {st?.code && (
-            <form
-              className="stack"
-              onSubmit={e => {
-                e.preventDefault();
-                void run({ a: 'claim', tx: tx.trim() });
-              }}
-            >
-              <label className="field">
-                <span>{t('sup.tx')}</span>
-                <span className="pair">
-                  <input value={tx} spellCheck={false} autoCapitalize="none" onChange={e => setTx(e.target.value)} />
-                  <button className="btn soft" disabled={!tx.trim() || busy}>
-                    {t('sup.tx.go')}
-                  </button>
-                </span>
-              </label>
-            </form>
+            <details className="more">
+              <summary>{t('sup.more')}</summary>
+              <p>{t('sup.how', { a: st.code })}</p>
+              <form
+                className="pair"
+                onSubmit={e => {
+                  e.preventDefault();
+                  void run({ a: 'claim', tx: tx.trim() });
+                }}
+              >
+                <input
+                  value={tx}
+                  placeholder={t('sup.tx')}
+                  aria-label={t('sup.tx')}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  onChange={e => setTx(e.target.value)}
+                />
+                <button className="btn soft" disabled={!tx.trim() || busy}>
+                  {t('sup.tx.go')}
+                </button>
+              </form>
+              <p>
+                <small>{t('sup.private')}</small>
+              </p>
+            </details>
           )}
         </>
       )}
       {err && <p className="warn">{t(err)}</p>}
-      <p className="note">
-        <small>{t('sup.private')}</small>
-      </p>
     </>
   );
 }

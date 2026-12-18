@@ -165,11 +165,14 @@ export async function start(o: Options) {
         return json(r, 400, { ok: false });
       }
     }
+    if (p === '/api/pool' && q.method === 'GET') {
+      r.setHeader('access-control-allow-origin', '*'); // the desktop program shows it too
+      return json(r, 200, o.cloud ? o.cloud.pool() : { on: false });
+    }
     if (p === '/api/badges' && q.method === 'GET') {
       r.setHeader('access-control-allow-origin', '*');
       if (!visits(address(q))) return json(r, 429, []);
       const pks = (new URL(q.url ?? '/', 'http://x').searchParams.get('pk') ?? '').split(',');
-      r.setHeader('cache-control', 'public, max-age=600');
       return json(r, 200, supporters ? supporters.badges(pks) : []);
     }
     if (p === '/api/stat' && q.method === 'POST') {

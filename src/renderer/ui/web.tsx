@@ -130,6 +130,7 @@ export function WhoTranslates() {
       {jt.web?.cloud() && (
         <>
           <h3>{t('cloud')}</h3>
+          <CommunityPool />
           <CloudService />
         </>
       )}
@@ -137,18 +138,18 @@ export function WhoTranslates() {
   );
 }
 
-/** The paid service of this server. Off until somebody agrees, and it says who receives what before that. */
+/** The community cloud of this server: a switch, one line on what it means, and the rest folded away until somebody wants to read it. */
 export function CloudService({ close }: { close?: () => void }) {
   const s = useApp(),
     t = useT(),
-    by = app.cloudInfo()?.by ?? '',
+    info = app.cloudInfo(),
     c = s.cloud,
-    /** the browser asks only when nobody else can; the desktop program uses it instead of its own engine, by choice */
-    key = jt.web ? 'cloud' : 'cloudSelf',
-    on = s.set[key],
     [code, setCode] = useState(''),
     [bad, setBad] = useState(''),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    /** the browser asks only when nobody else can; the desktop program uses it instead of its own engine, by choice */
+    key = jt.web ? 'cloud' : 'cloudSelf',
+    on = s.set[key];
   const need = on && c?.up && c.no === 'no-access';
   return (
     <>
@@ -161,15 +162,14 @@ export function CloudService({ close }: { close?: () => void }) {
           setBad('');
         }}
       />
-      <p className="note">
-        {t('cloud.who', { a: by })}
-        {app.cloudInfo()?.ours && ' ' + t('cloud.who.ours')}
-      </p>
       {on && !c?.up && (
         <p className="busy">
           <Spin />
           {t('link.connecting')}
         </p>
+      )}
+      {on && c?.up && (c.no ? c.no !== 'no-access' : !(c.hear && c.speak)) && (
+        <p className="sub">{t(c.no ? 'cloud.no.' + c.no : 'cloud.part')}</p>
       )}
       {need && (
         <form
@@ -201,21 +201,37 @@ export function CloudService({ close }: { close?: () => void }) {
           {bad && <p className="warn">{t(bad)}</p>}
         </form>
       )}
-      {on && c?.up && c.no !== 'no-access' && (
-        <div className="field">
-          <span>{t(c.pool !== undefined ? 'cloud.left.day' : 'cloud.left')}</span>
-          <progress value={c.left} max={1} />
-          <small>{c.no ? t('cloud.no.' + c.no) : t(c.hear && c.speak ? 'cloud.ok' : 'cloud.part')}</small>
-        </div>
-      )}
-      {on && c?.up && c.pool !== undefined && (
-        <div className="field">
-          <span>{t('cloud.pool')}</span>
-          <progress value={c.pool} max={1} />
-          <small>{t('cloud.pool.d')}</small>
-        </div>
-      )}
+      <details className="more">
+        <summary>{t('cloud.how')}</summary>
+        <p>
+          {t('cloud.who', { a: info?.ours ? t('cloud') : (info?.by ?? '') })}
+          {info?.ours && ' ' + t('cloud.who.ours')}
+        </p>
+      </details>
     </>
+  );
+}
+/** The community's month, for everybody: a shared resource, not anybody's balance, and nothing to pay. */
+export function CommunityPool() {
+  const t = useT(),
+    [p, setP] = useState<{ on: boolean; left?: number }>();
+  useEffect(() => {
+    let live = true;
+    const get = () => void app.poolStatus().then(x => live && setP(x));
+    get();
+    const i = setInterval(get, 60e3);
+    return () => {
+      live = false;
+      clearInterval(i);
+    };
+  }, []);
+  if (p?.left === undefined) return null;
+  return (
+    <div className="field pool">
+      <span>{t('pool.t')}</span>
+      <progress value={p.on ? p.left : 0} max={1} />
+      <small>{p.on && p.left > 0 ? t('pool.left', { a: Math.round(p.left * 100) }) : t('pool.off')}</small>
+    </div>
   );
 }
 /** Asked for from inside a call where nobody can translate. */
@@ -309,7 +325,7 @@ export function CloudVoice() {
         </div>
       ) : st === 'agree' ? (
         <div className="note">
-          <p>{t(c.ours ? 'cloud.voice.agree.ours' : 'cloud.voice.agree', { a: c.by })}</p>
+          <p>{t(c.ours ? 'cloud.voice.agree.ours' : 'cloud.voice.agree', { a: c.ours ? t('cloud') : c.by })}</p>
           <div className="acts">
             <button className="btn main" onClick={() => setSt('rec')}>
               {t('cloud.voice.yes')}
@@ -341,6 +357,7 @@ export function DesktopCloud() {
   return (
     <>
       <h3>{t('cloud.self.t')}</h3>
+      <CommunityPool />
       {c ? (
         <>
           <CloudService />

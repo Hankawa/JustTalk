@@ -1951,6 +1951,12 @@ export class App {
     void this.lookBadges();
     return j;
   }
+  /** The community's month as our server tells everybody: whether the community cloud works, and how much is left (0..1). */
+  async poolStatus(): Promise<{ on: boolean; left?: number } | undefined> {
+    return fetch(this.ourServer + 'api/pool')
+      .then(r => (r.ok ? r.json() : undefined))
+      .catch(() => undefined);
+  }
   private badgeAt = new Map<string, number>();
   /** Who of the people I see shows a supporter badge. Asked of our server for at most 100 people at a time, each again after six hours. */
   private async lookBadges() {
