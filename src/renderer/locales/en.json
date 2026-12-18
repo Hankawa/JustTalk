@@ -250,6 +250,8 @@
   "st.translate": "Translation",
   "st.speak": "Speech",
   "st.world": "Speech in Indonesian, Thai and Vietnamese",
+  "st.precise": "More natural translation",
+  "st.precise.d": "A larger translation model that keeps more of how people talk. Uses about 4 GB more graphics memory and is a little slower.",
   "ai.ready": "Ready",
   "ai.starting": "Starting",
   "ai.testing": "Testing performance",

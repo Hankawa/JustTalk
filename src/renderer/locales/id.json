@@ -250,6 +250,8 @@
   "st.translate": "Terjemahan",
   "st.speak": "Sintesis suara",
   "st.world": "Suara bahasa Indonesia, Thai, dan Vietnam",
+  "st.precise": "Terjemahan lebih alami",
+  "st.precise.d": "Model terjemahan yang lebih besar, lebih menjaga cara orang berbicara. Memakai sekitar 4 GB memori kartu grafis lagi dan sedikit lebih lambat.",
   "ai.ready": "Siap",
   "ai.starting": "Memulai",
   "ai.testing": "Menguji kinerja",

@@ -4,6 +4,13 @@ Release notes for users, in several languages, are in [release-notes](release-no
 
 ## Unreleased
 
+### Added
+- "More natural translation": Tencent Hy-MT3 7B (Q4_K_M, 5.1 GB) as an optional download in Settings → translation engine, offered on graphics cards with 16 GB. When it is present and a graphics card is used, the engine starts it instead of the 1.8B model; deleting it goes back. The whole engine then takes 10.7 GB of graphics memory instead of 6.8 GB, about 70 ms more per sentence on an RTX 5080. Nothing changes for anyone who does not download it (docs/research/23-how-it-sounds.md)
+- `test/engine/mtstyle.ts`: runs a private set of real sentences through a translation model and prompt the way the app does, for comparing them
+
+### Unchanged on purpose
+- The prompts: asking the 1.8B model for tone, register or speech acts (Hy-MT3's style and personalisation templates, a prompt modelled on Suratify's register rules) made it explain sentences instead of translating them and turned friendly questions hostile; the 7B model needs no extra instruction (docs/research/23-how-it-sounds.md)
+
 ### Fixed
 - A learned voice gives way to a generic one only after two sentences in a row came out more than 7 semitones away from the person (or at once when nothing voiced came out). One sentence's pitch varies by up to 7 semitones with the same voice, and a single one switched a browser user's voice at the end of a real-model call test (docs/research/21-default-voice.md)
 

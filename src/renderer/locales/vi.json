@@ -250,6 +250,8 @@
   "st.translate": "Dịch",
   "st.speak": "Tổng hợp giọng nói",
   "st.world": "Giọng tiếng Indonesia, Thái và Việt",
+  "st.precise": "Dịch tự nhiên hơn",
+  "st.precise.d": "Mô hình dịch lớn hơn, giữ được cách nói của mọi người tốt hơn. Dùng thêm khoảng 4 GB bộ nhớ card đồ họa và chậm hơn một chút.",
   "ai.ready": "Sẵn sàng",
   "ai.starting": "Đang khởi động",
   "ai.testing": "Đang đo hiệu năng",

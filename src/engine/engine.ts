@@ -60,6 +60,7 @@ export class Engine extends EventEmitter {
   private o: EngineOpts;
   private ear?: NativeServer;
   private mind?: NativeServer;
+  private mindId = 'mt';
   private mouth?: NativeServer;
   private hear!: Hear;
   /** names, words and background of the current conversation */ readonly lore = new Lore((n, from, to) =>
@@ -215,7 +216,14 @@ export class Engine extends EventEmitter {
         ),
       );
     }
-    if (want.includes('translate') && !this.mind && this.models.ready(['mt'])) {
+    // the larger translator when it is here and there is a graphics card for it; on the processor it would be too slow
+    const mtId = g && this.models.ready(['mt-large']) ? 'mt-large' : 'mt';
+    if (this.mind && this.mindId !== mtId) {
+      await this.mind.stop();
+      this.mind = this.mt = undefined;
+    }
+    if (want.includes('translate') && !this.mind && this.models.ready([mtId])) {
+      this.mindId = mtId;
       this.mind = new NativeServer(
         {
           name: 'mind',
@@ -223,7 +231,7 @@ export class Engine extends EventEmitter {
           cwd: llama,
           args: port => [
             '-m',
-            this.models.path('mt'),
+            this.models.path(mtId),
             '--host',
             '127.0.0.1',
             '--port',

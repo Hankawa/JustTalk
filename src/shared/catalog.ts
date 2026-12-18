@@ -1,6 +1,7 @@
 // Pinned model files. Hashes are the publishers' own LFS object ids; a download that does not match is discarded.
-/** `world`: the extra voice for Indonesian, Thai and Vietnamese; everybody else never needs it. */
-export type Stage = 'hear' | 'translate' | 'speak' | 'world';
+/** `world`: the extra voice for Indonesian, Thai and Vietnamese; everybody else never needs it.
+ *  `precise`: the larger translator, only for those who choose it and have the graphics memory (docs/research/23-how-it-sounds.md). */
+export type Stage = 'hear' | 'translate' | 'speak' | 'world' | 'precise';
 export interface ModelFile {
   id: string;
   stage: Stage;
@@ -85,6 +86,18 @@ export const CATALOG: ModelFile[] = [
     urls: at('Hy-MT3-1.8B-Q4_K_M.gguf', 'tencent/Hy-MT3-1.8B-GGUF', 'Tencent-Hunyuan/Hy-MT3-1.8B-GGUF'),
     title: 'Tencent Hy-MT3 1.8B',
     source: 'huggingface.co/tencent/Hy-MT3-1.8B',
+    license: 'Apache-2.0',
+  },
+  {
+    // the same family four times larger: closer to how people talk, 4 GB more graphics memory (docs/research/23-how-it-sounds.md)
+    id: 'mt-large',
+    stage: 'precise',
+    file: 'Hy-MT3-7B-Q4_K_M.gguf',
+    bytes: 5145531232,
+    sha256: 'e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9',
+    urls: at('Hy-MT3-7B-Q4_K_M.gguf', 'tencent/Hy-MT3-7B-GGUF', 'Tencent-Hunyuan/Hy-MT3-7B-GGUF'),
+    title: 'Tencent Hy-MT3 7B',
+    source: 'huggingface.co/tencent/Hy-MT3-7B',
     license: 'Apache-2.0',
   },
   {

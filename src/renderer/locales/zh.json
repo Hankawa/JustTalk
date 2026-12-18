@@ -250,6 +250,8 @@
   "st.translate": "翻译",
   "st.speak": "语音合成",
   "st.world": "印尼语、泰语、越南语语音",
+  "st.precise": "更自然的翻译",
+  "st.precise.d": "更大的翻译模型，更能保留说话的语气。多占约 4 GB 显存，稍慢一些。",
   "ai.ready": "已就绪",
   "ai.starting": "正在启动",
   "ai.testing": "正在测试性能",

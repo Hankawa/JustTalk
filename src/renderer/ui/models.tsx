@@ -13,6 +13,10 @@ export const needsWorld = (s: State) => !!LANG[s.me.hears[0]]?.world;
 export const canWorld = (s: State) =>
   !!s.engine?.gpus.some(g => !g.integrated && g.totalMB >= 7000) && s.set.device !== 'cpu';
 
+/** A graphics card with room for the larger translator: everything together takes 10.7 GB instead of 6.8, and a game wants its share too. */
+export const canPrecise = (s: State) =>
+  !!s.engine?.gpus.some(g => !g.integrated && g.totalMB >= 15000) && s.set.device !== 'cpu';
+
 export const progress = (s: State) => {
   const live = s.models.filter(m => m.status === 'downloading' || m.status === 'verifying');
   if (!live.length) return undefined;
