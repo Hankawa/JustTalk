@@ -34,6 +34,7 @@ test('every text the interface asks for exists, and none is left over', () => {
       'add',
       'card',
       'cloud.no',
+      'gv',
       'ai',
       'bg.scope',
       'call',

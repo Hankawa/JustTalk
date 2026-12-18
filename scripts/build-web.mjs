@@ -59,7 +59,10 @@ await build({
   legalComments: 'none',
 });
 fs.copyFileSync('resources/logo.svg', path.join(out, 'logo.svg'));
+fs.cpSync('resources/voices', path.join(out, 'voices'), { recursive: true }); // samples of the generic voices
 fs.copyFileSync('resources/icon.png', path.join(out, 'icon.png'));
+fs.copyFileSync('resources/speed.html', path.join(out, 'speed.html'));
+fs.copyFileSync('resources/speed.js', path.join(out, 'speed.js')); // where to download from, measured where people are (research 22)
 fs.copyFileSync('resources/silero_vad.onnx', path.join(out, 'vad.onnx'));
 // what the page delivers to every browser, with its licences
 execFileSync(process.execPath, ['scripts/licenses.mjs'], { stdio: 'ignore' });

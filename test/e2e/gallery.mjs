@@ -185,6 +185,10 @@ if (!only.length || only.some(o => o.startsWith('set-'))) {
   });
   await p.locator('.mebar .anchor .icon').click();
   for (const [i, k] of tabs.entries()) await shot('set-' + k, () => p.locator('.settings nav button').nth(i).click());
+  await shot('set-gv', async () => {
+    await p.locator('.settings nav button').nth(3).click();
+    await p.locator('.gvoices').scrollIntoViewIfNeeded();
+  });
   await set({ update: { state: 'idle' } });
   await p.locator('.settings nav button').nth(1).click();
   await sleep(200);

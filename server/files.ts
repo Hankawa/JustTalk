@@ -29,6 +29,16 @@ const CSP = [
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join('; ');
+/** the download speed test (resources/speed.html, research 22) may reach the places it compares, and nothing else */
+const SPEED_CSP = [
+  "default-src 'self'",
+  "style-src 'unsafe-inline'",
+  "connect-src 'self' https://modelscope.cn https://*.modelscope.cn https://cnb.cool https://*.cnb.cool https://speed.cloudflare.com",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
 interface Entry {
   type: string;
   tag: string;
@@ -74,7 +84,7 @@ export class Files {
       'referrer-policy': 'no-referrer',
       'cross-origin-opener-policy': 'same-origin',
       'permissions-policy': 'microphone=(self), screen-wake-lock=(self), camera=(), geolocation=(), payment=()',
-      'content-security-policy': CSP,
+      'content-security-policy': p === '/speed.html' ? SPEED_CSP : CSP,
     };
     if (!f) {
       r.writeHead(404, { ...common, 'content-type': 'text/plain' });

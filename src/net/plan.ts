@@ -8,6 +8,7 @@ export interface Member {
   hears: Lang[];
   caps: Caps;
   voiceShare: VoiceShare;
+  /** the generic voice they chose (shared/voices.ts), instead of one like their own (0.4.12) */ gv?: string;
   voice?: VoiceProfile | null;
   /** permission to speak in their voice with the paid service */ cloud?: string;
   connected: boolean;

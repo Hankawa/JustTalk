@@ -66,6 +66,7 @@ export function readPiece(m: any): WirePiece | undefined {
     nonverbal: !!m.nv,
     unsure: !!m.un,
     spk: typeof m.spk === 'string' && m.spk.length < 6000 ? m.spk : undefined,
+    f0: typeof m.f0 === 'number' && Number.isFinite(m.f0) ? num(m.f0, -24, 40, 0) : undefined,
   };
 }
 export const writePiece = (p: WirePiece) => ({
@@ -77,4 +78,5 @@ export const writePiece = (p: WirePiece) => ({
   mood: p.mood,
   un: p.unsure ? 1 : 0,
   nv: p.nonverbal ? 1 : 0,
+  ...(p.f0 !== undefined ? { f0: p.f0 } : {}),
 });

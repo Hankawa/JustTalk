@@ -25,6 +25,7 @@ export const fromEngine = (p: Piece) => ({
   nonverbal: p.nonverbal,
   unsure: (p.conf ?? 1) < 0.85,
   spk: p.spk,
+  f0: p.f0,
 });
 
 export interface LendIo {

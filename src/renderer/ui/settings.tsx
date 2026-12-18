@@ -11,6 +11,7 @@ import { filesFor, type Stage } from '../../shared/catalog.ts';
 import { CopyBtn, Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
 import { LangChips, ProfileEditor } from './profile.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
+import { GENERIC } from '../../shared/voices.ts';
 import { Identity } from './card.tsx';
 import { WebVoice, WhoTranslates } from './web.tsx';
 import { bytesOf, canWorld, Download, needsWorld, progress, usePack } from './models.tsx';
@@ -199,6 +200,7 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           ))}
         </div>
         <Switch label={t('voice.call')} hint={t('voice.call.d')} on={x.callVoice} set={v => put({ callVoice: v })} />
+        <GenericVoices />
       </>
     ),
     audio: () => (
@@ -681,6 +683,53 @@ function About() {
             {t('about.logs')}
           </button>
         )}
+      </div>
+    </>
+  );
+}
+
+/** A voice for others to hear me in when there is no recording of mine: like my own (automatic), or one of six that belong to nobody (research 21). */
+function GenericVoices() {
+  const s = useApp(),
+    t = useT(),
+    x = s.set,
+    [playing, setPlaying] = useState<string>(),
+    none = x.voiceShare === 'none',
+    play = (id: string) => {
+      const a = new Audio(`./voices/${id}-${s.set.ui}.m4a`);
+      setPlaying(id);
+      a.onended = a.onerror = () => setPlaying(p => (p === id ? undefined : p));
+      void a.play().catch(() => setPlaying(undefined));
+    };
+  return (
+    <>
+      <h3>{t('gv.t')}</h3>
+      <p className="sub">{t(none ? 'gv.d.none' : 'gv.d')}</p>
+      <div className="gvoices" role="radiogroup" aria-label={t('gv.t')}>
+        {!none && (
+          <button
+            role="radio"
+            aria-checked={x.genVoice === 'auto'}
+            className={'gv' + (x.genVoice === 'auto' ? ' on' : '')}
+            onClick={() => app.setSetting({ genVoice: 'auto' })}
+          >
+            <b>{t('gv.auto')}</b>
+            <span>{t('gv.auto.d')}</span>
+          </button>
+        )}
+        {GENERIC.map(g => {
+          const on = x.genVoice === g.id || (none && x.genVoice === 'auto' && g.id === 'g4');
+          return (
+            <div key={g.id} className={'gv' + (on ? ' on' : '')}>
+              <button role="radio" aria-checked={on} onClick={() => app.setSetting({ genVoice: g.id })}>
+                <b>{t('gv.' + g.id)}</b>
+              </button>
+              <button className="icon" aria-label={t('gv.play')} title={t('gv.play')} onClick={() => play(g.id)}>
+                {playing === g.id ? <Spin /> : <I n="play" s={16} />}
+              </button>
+            </div>
+          );
+        })}
       </div>
     </>
   );

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JustChat 下载速度测试 · Download speed test</title>
+    <style>
+      body {
+        font: 16px/1.6 system-ui, 'Microsoft YaHei UI', sans-serif;
+        max-width: 640px;
+        margin: 32px auto;
+        padding: 0 18px;
+        color: #2a1f3d;
+      }
+      button {
+        font: inherit;
+        padding: 10px 20px;
+        border-radius: 12px;
+        border: 0;
+        background: #ff7a50;
+        color: #fff;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin: 18px 0;
+      }
+      td,
+      th {
+        padding: 6px 8px;
+        border-bottom: 1px solid #eee;
+        text-align: left;
+      }
+      small {
+        color: #777;
+      }
+      textarea {
+        width: 100%;
+        height: 140px;
+        font: 13px ui-monospace, Consolas, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>下载速度测试</h1>
+    <p>
+      帮我们看看，在你的网络里，从哪个地方下载 JustChat 最快。测试会从 4 个地方各下载约 8 MB，每个下载 3 次，一共大约 100 MB，几分钟就好。<br /><small
+        >Download speed test: about 8 MB from each of 4 places, 3 times each (about 100 MB in total). Nothing about you is sent anywhere;
+        copy the result and send it to whoever asked you.</small
+      >
+    </p>
+    <p><button id="go">开始测试 · Start</button></p>
+    <table>
+      <thead>
+        <tr>
+          <th>来源 · Source</th>
+          <th>1</th>
+          <th>2</th>
+          <th>3</th>
+          <th>中位数 · Median</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="done" hidden>
+      测完了。请把下面的结果复制发给让你测试的人。 <small>Done. Copy the result below and send it back.</small>
+    </p>
+    <textarea id="out" readonly hidden></textarea>
+    <p><button id="copy" hidden>复制结果 · Copy</button></p>
+    <script src="speed.js"></script>
+  </body>
+</html>

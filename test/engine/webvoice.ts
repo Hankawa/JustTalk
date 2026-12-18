@@ -4,7 +4,7 @@
 //   node test/engine/webvoice.ts
 import fs from 'node:fs';
 import path from 'node:path';
-import { LAB, load24, makeEngine } from './harness.ts';
+import { LAB, fleurs, load24, makeEngine } from './harness.ts';
 import { prosody } from '../../src/engine/audio.ts';
 import { down24to16 } from '../../src/engine/audio.ts';
 
@@ -29,6 +29,29 @@ for (const g of ['female', 'male']) {
     console.log(g.padEnd(6), 'speaker', f0(src), 'semitones → learned voice', f0(out));
   }
 }
+// more speakers: FLEURS, English and Chinese, one clip each, by gender; how far the learned voice lands from the speaker
+const far: number[] = [];
+for (const l of ['en', 'zh'] as const)
+  for (const g of ['FEMALE', 'MALE']) {
+    const clips = fleurs(l)
+      .filter(c => c.gender === g && c.dur > 6 && fs.existsSync(c.file))
+      .filter((c, i, a) => a.findIndex(x => x.id === c.id) === i)
+      .slice(0, 12);
+    for (const c of clips) {
+      const src = load24(c.file),
+        { spk } = await tts.extract(src, true),
+        out = await tts.speakAll({ text, lang: 'en', spk }),
+        d = f0(out) - f0(src);
+      far.push(d);
+      console.log(l, g.padEnd(6), 'speaker', f0(src), '→ learned', f0(out), 'difference', d);
+    }
+  }
+console.log(
+  'learned voice more than 6 semitones from the speaker:',
+  far.filter(d => Math.abs(d) > 6).length,
+  'of',
+  far.length,
+);
 for (const seed of [7, 1234, 99991, 4242, 777777, 31337, 5, 600000, 123456, 8888])
   console.log('no voice, seed', String(seed).padEnd(6), f0(await tts.speakAll({ text, lang: 'en', seed })));
 await (e as any).stop?.();

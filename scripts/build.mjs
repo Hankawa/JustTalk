@@ -44,6 +44,7 @@ await Promise.all([
 ]);
 fs.copyFileSync('src/renderer/index.html', 'dist/index.html');
 fs.copyFileSync('resources/logo.svg', 'dist/logo.svg');
+fs.cpSync('resources/voices', 'dist/voices', { recursive: true }); // samples of the generic voices (shared/voices.ts)
 console.log(
   'built',
   fs

@@ -54,6 +54,7 @@ export interface Piece {
   mood: number;
   asrMs: number;
   /** from the end of the speech to the text: waiting for silence, then recognising */ lagMs?: number;
+  /** how high this person usually speaks, in semitones (audio.ts), once a few sentences were heard: chooses a generic voice (research 21) */ f0?: number;
   spk?: string;
   paused?: boolean;
 }

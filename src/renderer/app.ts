@@ -8,6 +8,7 @@ import { feedOf } from './feed.ts';
 import { Interpreter, type Line, type WirePiece } from '../net/interpreter.ts';
 import { assignee, duties, type Member, type VoiceShare } from '../net/plan.ts';
 import { Mesh, type PeerStats } from '../net/mesh.ts';
+import { generic } from '../shared/voices.ts';
 import { DEFAULT_RELAYS, Signal, type Envelope, type RelayState } from '../net/signal.ts';
 import {
   appLogin,
@@ -104,6 +105,7 @@ export interface Settings {
   pace: 'quick' | 'auto' | 'whole';
   voiceShare: VoiceShare;
   callVoice: boolean;
+  /** 'auto': a voice like mine (learned, or a generic one about as high); or one of shared/voices.ts that I chose (0.4.12) */ genVoice: string;
   publicRelays: boolean;
   relays: string[];
   turn: { url: string; user: string; pass: string };
@@ -417,6 +419,7 @@ const DEF: Settings = {
   pace: 'auto',
   voiceShare: 'all',
   callVoice: false,
+  genVoice: 'auto',
   publicRelays: true,
   relays: [],
   turn: { url: '', user: '', pass: '' },
@@ -926,7 +929,12 @@ export class App {
     }
     if (p.holdBack !== undefined) void this.refreshCaps();
     if (p.pace !== undefined) void this.ai.call('pace', { pace: p.pace }).catch(() => {});
-    if (p.voiceShare !== undefined || p.callVoice !== undefined || p.voiceAsked !== undefined) {
+    if (
+      p.voiceShare !== undefined ||
+      p.callVoice !== undefined ||
+      p.voiceAsked !== undefined ||
+      p.genVoice !== undefined
+    ) {
       this.syncSelf();
       this.mesh?.sendAll(this.card());
       this.shareVoice();
@@ -3714,6 +3722,8 @@ export class App {
       caps: this.caps,
       share: s.voiceShare,
       callVoice: s.callVoice,
+      // the generic voice I chose (0.4.12; earlier versions ignore it)
+      ...(generic(s.genVoice) ? { gv: s.genVoice } : {}),
       // whoever listens for me is asked to send back what they understood
       ...(this.caps.hear ? {} : { own: 1 }),
       // so that everybody here knows (0.4.8; earlier versions ignore it, and are named to the one who keeps it)
@@ -3848,6 +3858,7 @@ export class App {
           hears,
           caps: k,
           voiceShare: m.share === 'self' || m.share === 'none' ? m.share : 'all',
+          gv: typeof m.gv === 'string' && generic(m.gv) ? m.gv : undefined,
           voice: prev?.voice,
           cloud: prev?.cloud,
           connected: true,
@@ -4463,6 +4474,8 @@ export class App {
           // up to 0.2.1 this went out for people who had never agreed to anything as well
           spk:
             this.voiceOpen() || (this.state.set.callVoice && this.state.set.voiceShare === 'all') ? w.spk : undefined,
+          // only how high I speak, so that a generic voice of about my height stands in for mine (research 21); not with "don't use my voice"
+          f0: this.state.set.voiceShare === 'all' && this.state.set.genVoice === 'auto' ? w.f0 : undefined,
         });
       } else {
         this.noteLang(p.stream, p.lang);

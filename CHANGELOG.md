@@ -2,7 +2,17 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
-## Server – 2026-12-18 (after 0.4.11, no new program)
+## 0.4.12 – 2026-12-18
+
+### Added
+- Six generic voices (`src/shared/voices.ts`): speaker descriptions taken from voices the voice model made up itself, steady within about 2 semitones over five languages, from low to high; they belong to nobody (`test/engine/presets.ts`). Settings › My voice › Generic voice: automatic, or one of the six, each with a short sample in the interface language (`resources/voices`), on both clients
+- Who sounds like what, without a voice profile (`interpreter.ts` `steady`): a generic voice somebody chose (`gv` in `info`); with "don't use my voice", the one they chose or the middle one, nothing of their voice; otherwise the profile or the voice learned in the call as before, and until then the generic voice nearest to how high they speak (`f0` in a piece, only sent when their voice may be used), chosen once per call. A learned voice that comes out more than 7 semitones away from the person, or not voiced at all, gives way to a generic one for the rest of the call (the engine measures what it made: `f0`/`mute` from `speak`)
+- `https://justchat.party/speed.html`: measures from where a person is how fast justchat.party, ModelScope, CNB and Cloudflare deliver (8 MB, three times each); nothing is sent back. It has its own content security policy that reaches only those places (docs/research/22-china-downloads.md)
+
+### Fixed
+- Everybody without a voice description sounded the same: the engine never passed the seed to the voice model, so all got one in-between, rather male voice (docs/research/21-default-voice.md)
+
+
 
 ### Fixed
 - `/download/` answers several byte ranges in one `multipart/byteranges` response. Installed programs (0.4.0 and later) asked for only the changed parts of a new installer (1.2 MB for 0.4.11, 2.9 MB for 0.4.10), got the whole file back and fell back to downloading all 148 MB, which is very slow from mainland China. Checked against electron-updater's own `DataSplitter` (docs/research/21-default-voice.md §2)

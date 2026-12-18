@@ -4,6 +4,7 @@ import { LANG, speechUnits, type Lang } from '../shared/langs.ts';
 import { DROP_BACKLOG_SEC } from '../shared/playout.ts';
 import type { SpeakRequest, VoiceProfile } from '../shared/types.ts';
 import { learn, likeness, milestone, unpack, voiceOf, type Learned } from '../shared/voicebank.ts';
+import { GENERIC, generic, nearestGeneric, NEUTRAL } from '../shared/voices.ts';
 export interface WirePiece {
   uid: number;
   seq: number;
@@ -14,6 +15,7 @@ export interface WirePiece {
   nonverbal?: boolean;
   spk?: string;
   /** the recogniser was unsure */ unsure?: boolean;
+  /** how high the speaker usually speaks, semitones; only where their voice may be used (research 21) */ f0?: number;
 }
 export interface Line {
   key: string;
@@ -42,7 +44,8 @@ export interface Ai {
     to: Lang,
     o: { context?: { who: string; text: string }[]; tone?: any; from?: { region: string; lang: Lang }; src?: Lang },
   ): Promise<string>;
-  speak(r: SpeakRequest, onAudio: (pcm: Int16Array) => void): Promise<{ seconds: number }>;
+  /** `f0`: how high what came out sounds (semitones), `mute`: nothing voiced came out; both only where this computer made it */
+  speak(r: SpeakRequest, onAudio: (pcm: Int16Array) => void): Promise<{ seconds: number; f0?: number; mute?: boolean }>;
   cancelSpeak(id: string): void;
 }
 export interface Io {
@@ -90,6 +93,10 @@ export class Interpreter {
   callVoices = new Map<string, VoiceProfile>();
   /** what each person has sounded like so far in this call; in memory only, never sent */
   private heardVoice = new Map<string, { l?: Learned; at: string }>();
+  /** the generic voice standing in for each person in this call, once chosen; it does not change (research 21) */
+  private standIn = new Map<string, string>();
+  /** people whose voice learned in this call came out clearly unlike them: a generic voice from now on */
+  private offVoice = new Set<string>();
   constructor(me: string, ai: Ai, io: Io) {
     this.me = me;
     this.ai = ai;
@@ -421,10 +428,14 @@ export class Interpreter {
    *  A line without a description of its own (shorter than 0.8 s, repeated on request, extraction failed) gets the profile or the stand-in; a
    *  description far from it (game sound, a laugh, somebody else at the microphone) colours nothing. */
   private steady(s: Member, p: WirePiece): { voice?: VoiceProfile; spk?: string } {
-    if (s.voiceShare === 'none') return {}; // without consent neither the profile nor the live embedding is used
+    // a generic voice they chose; or, without consent, neither the profile nor the live embedding but a generic voice (theirs, or a middle one)
+    if ((s.gv && generic(s.gv)) || s.voiceShare === 'none') return { voice: this.genericFor(s, p) };
     const own = this.voiceFor(s),
-      base = own?.spk ?? this.heardVoice.get(s.id)?.at,
-      live = usable(p.spk) ? p.spk : undefined;
+      heard = this.offVoice.has(s.id) ? undefined : this.heardVoice.get(s.id)?.at,
+      base = own?.spk ?? heard,
+      live = usable(p.spk) && (own || heard) ? p.spk : undefined;
+    // nothing of their voice yet (a first short sentence), or what was learned did not sound like them: a generic voice about as high as they speak
+    if (!base && !live) return { voice: this.genericFor(s, p) };
     let near = true;
     try {
       near = !live || !base || likeness(live, base) >= OWN_VOICE;
@@ -432,6 +443,13 @@ export class Interpreter {
       // a profile that is no vector: the engine refuses it anyway
     }
     return { voice: own ?? (base ? { v: 2, id: 'heard', spk: base } : undefined), spk: near ? live : undefined };
+  }
+  /** Which generic voice stands in for somebody: the one they chose; one as high as they speak, chosen once and kept for the call; else a middle one. */
+  private genericFor(s: Member, p: WirePiece): VoiceProfile {
+    let id = s.gv && generic(s.gv) ? s.gv : this.standIn.get(s.id);
+    if (!id && s.voiceShare !== 'none' && p.f0 !== undefined) this.standIn.set(s.id, (id = nearestGeneric(p.f0).id));
+    const g = generic(id ?? NEUTRAL) ?? GENERIC[0];
+    return { v: 2, id: 'gen-' + g.id, spk: g.spk };
   }
   private async pump(k: string, q: { jobs: Job[]; busy: boolean; current?: string }) {
     if (q.busy) return;
@@ -504,21 +522,34 @@ export class Interpreter {
     try {
       const cloud = s.voiceShare === 'none' ? undefined : s.cloud,
         seed = parseInt(s.id.slice(0, 6), 16) || 0;
-      await this.ai.speak({ id, text, lang: j.lang, voice, spk, spkSec: p.sec, mood: p.mood, cloud, seed }, pcm => {
-        if (!first) {
-          first = performance.now() - j.at;
-          this.io.metric?.({ who: s.id, firstAudioMs: first, translateMs: tMs });
-          this.io.trace?.({
-            ev: 'voice',
-            ...key,
-            to: [...others, ...(playMe ? [this.me] : [])],
-            ms: Math.round(first),
-          });
-        }
-        this.io.trace?.({ ev: 'pcm', ...key }, pcm);
-        if (playMe) this.io.play(s.id, clip, pcm);
-        for (const o of others) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
-      });
+      const said = await this.ai.speak(
+        { id, text, lang: j.lang, voice, spk, spkSec: p.sec, mood: p.mood, cloud, seed },
+        pcm => {
+          if (!first) {
+            first = performance.now() - j.at;
+            this.io.metric?.({ who: s.id, firstAudioMs: first, translateMs: tMs });
+            this.io.trace?.({
+              ev: 'voice',
+              ...key,
+              to: [...others, ...(playMe ? [this.me] : [])],
+              ms: Math.round(first),
+            });
+          }
+          this.io.trace?.({ ev: 'pcm', ...key }, pcm);
+          if (playMe) this.io.play(s.id, clip, pcm);
+          for (const o of others) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
+        },
+      );
+      // a voice learned in the call that came out an octave away from the person, or as nothing voiced: a generic one from now on
+      if (
+        voice?.id === 'heard' &&
+        said.seconds > 1.5 &&
+        p.f0 !== undefined &&
+        (said.mute || (said.f0 !== undefined && Math.abs(said.f0 - p.f0) > 7))
+      ) {
+        this.offVoice.add(s.id);
+        this.io.trace?.({ ev: 'voice-off', s: s.id, f0: p.f0, out: said.f0, mute: said.mute });
+      }
     } catch {
       // the caption is there; only its voice is missing
     }

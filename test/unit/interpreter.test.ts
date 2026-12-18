@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Interpreter, type Ai, type Io, type Line, type WirePiece } from '../../src/net/interpreter.ts';
 import { assignee, duties, type Member } from '../../src/net/plan.ts';
 import type { Lang } from '../../src/shared/langs.ts';
+import { generic, NEUTRAL } from '../../src/shared/voices.ts';
 const C = (o = {}) => ({ hear: true, translate: true, speak: true, power: 3, ...o }),
   none = { hear: false, translate: false, speak: false, power: 0 };
 const M = (id: string, hears: Lang[], o: Partial<Member> = {}): Member => ({
@@ -15,7 +16,11 @@ const M = (id: string, hears: Lang[], o: Partial<Member> = {}): Member => ({
   ...o,
 });
 const sleep = (n: number) => new Promise(r => setTimeout(r, n));
-const rig = (me: string, members: Member[], o: { slow?: number; fail?: boolean; backlog?: number } = {}) => {
+const rig = (
+  me: string,
+  members: Member[],
+  o: { slow?: number; fail?: boolean; backlog?: number; came?: { seconds: number; f0?: number; mute?: boolean } } = {},
+) => {
   const log: any = { speak: [], tr: [], play: [], sent: [], audio: [], orig: [], lines: new Map<string, Line>() };
   const cache = new Map<string, Promise<string>>();
   const ai: Ai = {
@@ -35,7 +40,7 @@ const rig = (me: string, members: Member[], o: { slow?: number; fail?: boolean; 
       await sleep(o.slow ?? 5);
       on(new Int16Array(240));
       on(new Int16Array(240));
-      return { seconds: 0.02 };
+      return o.came ?? { seconds: 0.02 };
     },
     cancelSpeak: id => log.speak.push('cancel ' + id),
   };
@@ -126,10 +131,43 @@ test('without consent, neither profile nor live embedding is used', async () => 
     M('A', ['zh'], { voiceShare: 'none', voice: { v: 2, id: 'vvvv', spk: 'x' } }),
     M('B', ['ja']),
   ]);
-  x.piece('A', P(1, '你好', 'zh', { spk: 'live' }));
+  x.piece('A', P(1, '你好', 'zh', { spk: 'live', f0: 14 }));
   await sleep(30);
-  assert.equal(log.speak[0].voice, undefined);
+  assert.equal(
+    log.speak[0].voice.spk,
+    generic(NEUTRAL)!.spk,
+    'a generic voice in the middle, not one chosen by how they sound',
+  );
   assert.equal(log.speak[0].spk, undefined);
+});
+test('a generic voice somebody chose is used, whatever was heard or recorded', async () => {
+  const { x, log } = rig('B', [M('A', ['zh'], { gv: 'g2', voice: { v: 2, id: 'vvvv', spk: 'x' } }), M('B', ['ja'])]);
+  x.piece('A', P(1, '你好', 'zh', { spk: 'live', f0: 14 }));
+  await sleep(30);
+  assert.equal(log.speak[0].voice.spk, generic('g2')!.spk);
+  assert.equal(log.speak[0].spk, undefined);
+});
+test('before anything of their voice is known, a generic voice about as high as they speak stands in, and stays', async () => {
+  const { x, log } = rig('B', [M('A', ['zh']), M('B', ['ja'])]);
+  x.piece('A', P(1, '嗯对', 'zh', { sec: 0.5, f0: 14 }));
+  x.piece('A', P(2, '是啊', 'zh', { sec: 0.5, f0: 3 }));
+  await sleep(60);
+  const [a, b] = log.speak.filter((r: any) => typeof r === 'object');
+  assert.match(a.voice.id, /^gen-g[56]$/, 'high: one of the two high ones');
+  assert.equal(b.voice.id, a.voice.id, 'chosen once: no change in the middle of a call');
+});
+test('a learned voice that comes out an octave away from the person gives way to a generic one', async () => {
+  const { pack } = await import('../../src/shared/voicebank.ts');
+  const v = pack(Float32Array.from({ length: 1024 }, (_, i) => Math.sin(i) + 0.1));
+  const { x, log } = rig('B', [M('A', ['zh']), M('B', ['ja'])], { came: { seconds: 2, f0: 16 } });
+  x.piece('A', P(1, '今天我们随便聊聊吧', 'zh', { spk: v, sec: 3, f0: 3 }));
+  await sleep(40);
+  x.piece('A', P(2, '最近过得怎么样', 'zh', { spk: v, sec: 3, f0: 3 }));
+  await sleep(40);
+  const [a, b] = log.speak.filter((r: any) => typeof r === 'object');
+  assert.equal(a.voice.id, 'heard');
+  assert.match(b.voice.id, /^gen-g[12]$/, 'a low generic voice for a low speaker');
+  assert.equal(b.spk, undefined);
 });
 test('captions-only computers still translate text', () => {
   const ms = [M('A', ['zh'], { caps: C({ speak: false }) }), M('B', ['ja'], { caps: C({ speak: false, power: 1 }) })];

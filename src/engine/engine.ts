@@ -499,6 +499,7 @@ export class Engine extends EventEmitter {
             mood: +mood.toFixed(2),
             asrMs: Math.round(p.asrMs),
             ...(p.lagMs !== undefined ? { lagMs: p.lagMs } : {}),
+            ...(base.n >= 1 && Number.isFinite(base.f0) ? { f0: Math.round(base.f0 * 2) / 2 } : {}),
             paused: p.paused,
           };
           if (o.expressive && this.tts && this.mouth?.state === 'ready' && !p.nonverbal && dur >= 0.8)
@@ -568,7 +569,7 @@ export class Engine extends EventEmitter {
   async speak(
     r: SpeakRequest,
     onAudio: (pcm: Int16Array) => void,
-  ): Promise<{ firstMs: number; totalMs: number; seconds: number }> {
+  ): Promise<{ firstMs: number; totalMs: number; seconds: number; f0?: number; mute?: boolean }> {
     if (!this.tts || this.mouth?.state !== 'ready') throw new Error('voice-unavailable');
     if (r.voice && !validProfile(r.voice)) throw new Error('invalid-voice');
     const ac = new AbortController();
@@ -576,6 +577,9 @@ export class Engine extends EventEmitter {
     const t0 = performance.now();
     let first = 0,
       n = 0;
+    /** the first seconds of what comes out, to tell how high it sounds (research 21) */
+    const heard: Int16Array[] = [];
+    let kept = 0;
     const k = Math.min(1, Math.max(0, ((r.spkSec ?? 0) - 0.6) / 1.6) * (0.2 + (r.mood ?? 0) * 0.8)),
       spk = r.voice && r.spk ? blend(r.voice.spk, r.spk, k) : (r.voice?.spk ?? r.spk),
       far = !!LANG[r.lang].world,
@@ -594,12 +598,27 @@ export class Engine extends EventEmitter {
       })) {
         if (!first) first = performance.now() - t0;
         n += c.length;
+        if (kept < RATE * 5) {
+          heard.push(c);
+          kept += c.length;
+        }
         onAudio(c);
       }
       const total = performance.now() - t0;
       if (n / RATE > 0.8 && r.id !== 'probe' && crowd <= (far || !this.gpu ? 1 : TTS_BATCH))
         this.pace(far ? 'world' : 'first', total / 1000 / (n / RATE));
-      return { firstMs: Math.round(first), totalMs: Math.round(total), seconds: n / RATE };
+      const x = new Float32Array(kept);
+      let i = 0;
+      for (const c of heard) for (const v of c) x[i++] = v / 32768;
+      const pr = kept > RATE ? prosody(down24to16(x)) : undefined,
+        f0 = pr && Number.isFinite(pr.f0) ? +pr.f0.toFixed(1) : undefined;
+      return {
+        firstMs: Math.round(first),
+        totalMs: Math.round(total),
+        seconds: n / RATE,
+        ...(f0 !== undefined ? { f0 } : {}),
+        ...(pr && f0 === undefined ? { mute: true } : {}),
+      };
     } finally {
       this.inFlight[far ? 'world' : 'first']--;
       this.aborts.delete(r.id);
