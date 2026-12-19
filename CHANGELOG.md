@@ -2,6 +2,15 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.11 – 2026-12-20
+
+Patch: the picture service on our server changes; clients show two more fields, earlier clients ignore them.
+
+- Pictures are understood through culture (research 32 §7): `look` (the vision model: words, clues, what each clue is famous for in Chinese, Japanese, Korean, English and Spanish internet culture, candidates, the queries that culture would use), `knowledge` (a name or alias already known, else the nearest entries by clues confirmed by the model, else a research with DeepSeek's web search and page reading that keeps only pages the tools returned), `explain` (words only, in the reader's language)
+- Public cultural knowledge (`lore`) is kept for three years when at least two sites back it and is shared by every picture of the same meme; looks and explanations per picture for half a year; nothing of private pictures; never the conversation
+- The look is paid only when the explanation is affordable too; a research that is not is left out
+- The explanation starts with the name it is known by and ends with the sites the research read (`pic.sources`)
+
 ## 0.6.10 – 2026-12-19
 
 Patch: the speech server and how releases are made.

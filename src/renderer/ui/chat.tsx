@@ -551,6 +551,7 @@ function Explain({ ex }: { ex?: Explained }) {
     );
   return (
     <div className="picnote" dir="auto">
+      {ex.title && <b className="title">{ex.title}</b>}
       {ex.text.map((x, i) => (
         <p key={i} className="said">
           <span>{x.o}</span>
@@ -577,6 +578,23 @@ function Explain({ ex }: { ex?: Explained }) {
         <p className="here">
           <b>{t('pic.here')}</b> {ex.here}
         </p>
+      )}
+      {!!ex.sources?.length && (
+        <small className="sources">
+          {t('pic.sources')}{' '}
+          {ex.sources.map((x, k) => (
+            <a
+              key={k}
+              href={x.url}
+              onClick={e => {
+                e.preventDefault();
+                jt.openExternal(x.url);
+              }}
+            >
+              {x.site}
+            </a>
+          ))}
+        </small>
       )}
     </div>
   );

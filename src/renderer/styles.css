@@ -4127,3 +4127,18 @@ dialog .dlg > input.fwdq {
 .bub.bare .picnote {
   font-size: 13.5px;
 }
+.bub .picnote > .title {
+  font-size: 14.5px;
+  color: var(--ink);
+}
+.bub .picnote .sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin-top: 2px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.bub .picnote .sources a {
+  color: inherit;
+}

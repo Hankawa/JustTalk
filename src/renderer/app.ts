@@ -3173,12 +3173,14 @@ export class App {
   private async translateExplained(e: Explained): Promise<Explained> {
     const tr = async (s: string) => (s ? ((await this.translateText(s)) ?? s) : s);
     return {
+      ...(e.title ? { title: await tr(e.title) } : {}),
       text: await Promise.all(e.text.map(async x => ({ o: x.o, t: await tr(x.t) }))),
       what: await tr(e.what),
       joke: await tr(e.joke),
       origin: await tr(e.origin),
       use: await tr(e.use),
       ...(e.here ? { here: e.here } : {}),
+      ...(e.sources ? { sources: e.sources } : {}),
     };
   }
   private async askPicture(

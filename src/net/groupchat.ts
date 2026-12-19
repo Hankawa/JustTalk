@@ -31,12 +31,14 @@ export interface GroupMsg {
 }
 /** What a picture says and shows, in my language, and what its sender may mean here (server/cloud/picture.ts). Kept with the message, here only. */
 export interface Explained {
+  /** the name it is known by (0.6.11) */ title?: string;
   text: { o: string; t: string }[];
   what: string;
   joke: string;
   origin: string;
   use: string;
   here?: string;
+  /** pages the research read (0.6.11) */ sources?: { site: string; url: string }[];
 }
 /** What travels: the message without anything local. */
 export type WireMsg = Omit<GroupMsg, 'out' | 'outOf' | 'heard' | 'ex'>;

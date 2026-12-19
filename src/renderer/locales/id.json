@@ -921,5 +921,6 @@
   "pic.use": "Biasa dipakai",
   "pic.here": "Di sini mungkin",
   "pic.x.limit": "Kuota penjelasan gambar hari ini habis. Coba lagi besok",
-  "pic.x.fail": "Gambar ini belum bisa dijelaskan sekarang"
+  "pic.x.fail": "Gambar ini belum bisa dijelaskan sekarang",
+  "pic.sources": "Sumber"
 }
