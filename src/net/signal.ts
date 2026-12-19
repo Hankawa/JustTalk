@@ -55,8 +55,11 @@ export class Signal {
   private sweeper: any;
   onMessage: (m: Envelope) => void = () => {};
   onState: (s: RelayState[]) => void = () => {};
-  constructor(sk: Uint8Array, urls: string[]) {
+  /** not a person to count on our relays (server/usage.ts): a program under test, or a key that lives for a moment */
+  private uncounted: boolean;
+  constructor(sk: Uint8Array, urls: string[], o: { uncounted?: boolean } = {}) {
     this.sk = sk;
+    this.uncounted = !!o.uncounted;
     this.pk = getPublicKey(sk);
     this.setRelays(urls);
     this.sweeper = setInterval(() => {
@@ -96,7 +99,7 @@ export class Signal {
     const t0 = Date.now();
     let ws: WebSocket;
     try {
-      ws = new WebSocket(url);
+      ws = new WebSocket(this.uncounted && /\/relay$/.test(url) ? url + '?uncounted' : url);
     } catch {
       return;
     }

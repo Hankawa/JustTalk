@@ -9,7 +9,8 @@ export const KIND = 25050;
 /** The relay without a web server of its own: hand it connections with `wss.handleUpgrade`. */
 /** `mailbox`: a file (or ':memory:') to keep mail in; without it mail is refused like everything else that is not signalling. */
 /** `onMail(pk, event, urgent)`: a kept letter that asks for a push (tag `push`: `msg` or `call`). */
-/** `watch`: counts for the operator (server/usage.ts): seen(pk, 'web' | 'desktop'), place(tag), count(key, n), connections(n). */
+/** `watch`: counts for the operator (server/usage.ts): seen(pk, 'web' | 'desktop'), place(tag), count(key, n), connections(n), said(pk),
+ * and kind(request): 'web', 'desktop', or nothing for a connection that is not counted as a person (a test). */
 export function createRelay({
   maxConnections = 2000,
   perMinute = 600,
@@ -32,9 +33,10 @@ export function createRelay({
       mail: 0,
       mt: Date.now(),
       // a page in a browser sends its address; the desktop program does not
-      kind: /^https?:/.test(req?.headers?.origin ?? '') ? 'web' : 'desktop',
+      kind: watch?.kind ? watch.kind(req) : /^https?:/.test(req?.headers?.origin ?? '') ? 'web' : 'desktop',
     };
     watch?.connections(clients.size + 1);
+    if (watch && !c.kind) watch.count('uncounted');
     clients.set(ws, c);
     ws.on('pong', () => {
       c.alive = true;
@@ -72,7 +74,7 @@ export function createRelay({
         c.subs.set(m[1], new Set(tags));
         // everybody listens for letters to themselves: one key per program
         const me = m.slice(2).find(f => Array.isArray(f?.['#p']) && f['#p'].length === 1)?.['#p'][0];
-        if (watch && typeof me === 'string' && /^[0-9a-f]{64}$/.test(me)) watch.seen(me, c.kind);
+        if (watch && c.kind && typeof me === 'string' && /^[0-9a-f]{64}$/.test(me)) watch.seen(me, c.kind);
         // stored mail first, then the end of what is stored, as Nostr clients expect
         if (box)
           for (const f of m.slice(2))
@@ -120,7 +122,8 @@ export function createRelay({
         if (watch) {
           watch.count('events');
           const r = e.tags.find(t => t[0] === 'r')?.[1];
-          if (r) watch.place(r);
+          if (r && c.kind) watch.place(r);
+          if (c.kind) watch.said?.(e.pubkey);
         }
         for (const [o, s] of clients)
           if (o.readyState === 1 && o.bufferedAmount < 4e6)

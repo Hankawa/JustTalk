@@ -80,7 +80,7 @@ export function receive(
   mailboxes: string[],
   o: { done: (card: Uint8Array) => void; fail: () => void; waitMs?: number },
 ) {
-  const s = new Signal(hexToBytes(h.sk), relays),
+  const s = new Signal(hexToBytes(h.sk), relays, { uncounted: true }),
     p = new Pieces();
   s.setMailboxes(mailboxes);
   let over = false;

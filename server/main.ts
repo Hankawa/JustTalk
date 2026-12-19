@@ -35,6 +35,7 @@ export interface Options {
   /** where mail for people who are offline is kept (relay/mailbox.mjs); none: the relay keeps nothing */ mailbox?: string;
   /** web push (push.ts): its keys and subscriptions live here */ pushDir?: string;
   /** counts for the operator (usage.ts); none: nothing is counted */ usageDir?: string;
+  /** count programs under test and pages on this computer too: only the tests' own servers (test/e2e/browser.mjs) */ countTests?: boolean;
   /** public language knowledge made by lexicon/collect.ts, handed out under /k/ */ lexicon?: string;
   /** files that wait for somebody who is offline (drop.ts), and how much of them may be kept at most */ drop?: {
     dir: string;
@@ -50,7 +51,8 @@ export interface Options {
 export async function start(o: Options) {
   const files = new Files(o.root),
     usage = o.usageDir ? new Usage(o.usageDir) : undefined,
-    count = (k: string) => usage?.count(k),
+    // the number matters: minutes, not one more call (before 0.6.4 every minute count was a count of calls)
+    count = (k: string, n?: number) => usage?.count(k, n),
     downloads = o.downloads ? new Downloads(o.downloads, count) : undefined,
     push = o.pushDir ? new Push(o.pushDir) : undefined,
     drop = o.drop ? new Drop(o.drop.dir, o.drop.capBytes) : undefined,
@@ -60,8 +62,16 @@ export async function start(o: Options) {
       mailbox: o.mailbox,
       onMail: push ? (pk: string, e: unknown, urgent: boolean) => push.letter(pk, e, urgent) : undefined,
       watch: usage && {
+        // who is counted as a person: not programs under test (they say so), nor pages served from a computer of one's own
+        kind: (q: http.IncomingMessage) =>
+          !o.countTests && (/[?&]uncounted\b/.test(q.url ?? '') || localOrigin(q.headers.origin))
+            ? undefined
+            : /^https?:/.test(String(q.headers.origin ?? ''))
+              ? 'web'
+              : 'desktop',
         seen: (pk: string, kind: 'web' | 'desktop') => usage.seen(pk, kind),
         place: (tag: string) => usage.place(tag),
+        said: (pk: string) => usage.said(pk),
         count: (k: string, n?: number) => usage.count(k, n),
         connections: (n: number) => usage.connections(n),
       },
@@ -194,7 +204,8 @@ export async function start(o: Options) {
         if (body.length > 1024) return json(r, 413, {});
       }
       try {
-        callStat(JSON.parse(body), count);
+        const b = JSON.parse(body);
+        if (o.countTests || !(b?.uncounted || localOrigin(q.headers.origin))) callStat(b, count);
       } catch {
         /* ignored */
       }
@@ -210,7 +221,8 @@ export async function start(o: Options) {
         if (body.length > 256) return json(r, 413, {});
       }
       try {
-        rateStat(JSON.parse(body), count);
+        const b = JSON.parse(body);
+        if (o.countTests || !(b?.uncounted || localOrigin(q.headers.origin))) rateStat(b, count);
       } catch {
         /* ignored */
       }
@@ -280,6 +292,23 @@ export async function start(o: Options) {
       }),
   };
 }
+/** A page served from this computer or a private network: tests and development, not people using the service. */
+export function localOrigin(origin: unknown) {
+  if (typeof origin !== 'string' || !/^https?:/.test(origin)) return false;
+  try {
+    const h = new URL(origin).hostname;
+    return (
+      h === 'localhost' ||
+      /\.(localhost|test)$/.test(h) ||
+      h === '[::1]' ||
+      /^(127|10)\./.test(h) ||
+      /^192\.168\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    );
+  } catch {
+    return true;
+  }
+}
 /** One ended call, as counts of the day. Every number is clamped; languages must be ours. */
 export function callStat(b: any, count: (k: string, n?: number) => void) {
   const n = (x: unknown, hi: number) =>
@@ -306,7 +335,10 @@ export function rateStat(b: any, count: (k: string, n?: number) => void) {
   count('rate.' + r);
   if (b?.web) count('rate.web.' + r);
 }
-const LANG_CODES = new Set(['zh', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'id', 'th', 'vi']);
+const LANG_CODES = new Set([
+  ...['zh', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'id', 'th', 'vi'],
+  ...['nl', 'tr', 'hi', 'ms', 'ar', 'pl', 'sv', 'yue'],
+]);
 /** The usual scheme of coturn: the name is the time it ends, the password its signature. Nobody can use it for long, and nothing has to be stored. */
 export function turn(t: { urls: string[]; secret: string }, now = Date.now()) {
   const username = `${Math.floor(now / 1000) + 6 * 3600}:jt`;

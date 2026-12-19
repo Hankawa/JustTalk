@@ -658,6 +658,8 @@ export class App {
   // ---- start-up -------------------------------------------------------------------------------------------------------
   async boot() {
     const [db, info, pics] = await Promise.all([jt.load(), jt.info(), jt.pictures()]);
+    // a program driven by a test is not somebody using the service: it says so to our server, which then does not count it
+    this.uncounted = !!info.e2e || (typeof navigator !== 'undefined' && navigator.webdriver === true);
     this.sk = typeof db.sk === 'string' ? hexToBytes(db.sk) : generateSecretKey();
     if (!db.sk) await jt.save('sk', bytesToHex(this.sk));
     const pk = getPublicKey(this.sk);
@@ -750,7 +752,7 @@ export class App {
     });
     this.bindShare();
     this.bindFiles();
-    this.signal = new Signal(this.sk, this.relayUrls());
+    this.signal = new Signal(this.sk, this.relayUrls(), { uncounted: this.uncounted });
     this.signal.mailSince = num(db.mailSince, 0, Date.now() / 1000 + 900, 0);
     this.profileAt = num(db.profileAt, 0, Date.now() + 6e4, 0);
     if (db.gone && typeof db.gone === 'object') this.gone = { f: { ...db.gone.f }, g: { ...db.gone.g } };
@@ -1795,6 +1797,7 @@ export class App {
     return [c.name, g?.name ?? '', this.aboutOf(this.scope(), chatOf(c.ch ?? ''))].filter(Boolean);
   }
   // ---- what calls are like, for the operator (server/usage.ts): counts only, no identity, no names, no words ------------------------
+  private uncounted = false;
   private callStat?: { min: number; helped: number; served: number; most: number; langs: Set<string> };
   private statTimer?: any;
   private tickCall() {
@@ -1819,6 +1822,7 @@ export class App {
       people: s.most,
       langs: [...s.langs].slice(0, 8),
       web: jt.web,
+      ...(this.uncounted ? { uncounted: true } : {}),
     });
     void fetch((jt.web && typeof location !== 'undefined' ? location.origin + '/' : WEB_HOME) + 'api/stat', {
       method: 'POST',
@@ -3836,7 +3840,7 @@ export class App {
     if (!this.mayAskHome) return;
     void fetch((jt.web && typeof location !== 'undefined' ? location.origin + '/' : WEB_HOME) + 'api/rate', {
       method: 'POST',
-      body: JSON.stringify({ r, web: !!jt.web }),
+      body: JSON.stringify({ r, web: !!jt.web, ...(this.uncounted ? { uncounted: true } : {}) }),
       keepalive: true,
       headers: { 'content-type': 'application/json' },
     }).catch(() => {});

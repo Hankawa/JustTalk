@@ -23,7 +23,7 @@
 | 连接检测（UDP、NAT、IPv6、中继、信令） | 本机网络实测；其他网络见 [研究 13](research/13-network.md) |
 | 对方离线时的私信（信箱）、同一身份多台设备、恢复码 | `offline.mjs` 6/6，`identity.mjs` 31/31 |
 | 新人打开频道邀请链接，在网页里填名字后直接进入语音频道 | `invite.mjs` 6/6 |
-| 管理后台的使用情况和服务器状态 | 单元测试；线上 `/admin` 已开启 |
+| 管理后台的使用情况和服务器状态 | 单元测试；线上 `/admin` 已开启。测试不计入、分钟数、重启后的当天人数、“发出过东西”自 2026-12-19 起，见 [研究 31](research/31-usage-counts.md) |
 | 公共语言知识：服务器每天收集作品名和俚语，通话按话题、语言和地区自动选用 | 单元测试；`test/engine/lexicon.ts`，见 [研究 16](research/16-lexicon.md) |
 | 句中停顿、“没听懂”合并重译、说话地区、同一人的声音不变、换帮手后接着识别、按行重播 | 单元测试；`test/engine/pauses.ts`、`flow.ts`，见 [研究 15](research/15-real-talk.md)；`lore.mjs` 22/22、`invite.mjs` 6/6 |
 | 网页推送 | 2026-12-17 在 justchat.party 上实测：Edge 页面关闭后 1 秒内显示“谁：内容”（Microsoft 推送服务）。Chrome、Firefox、Safari 和手机没有实测 |

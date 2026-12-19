@@ -145,3 +145,97 @@ test('the operator sees counts, never keys or addresses', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a restart keeps the day’s people; minutes are minutes; programs under test and pages on one’s own computer are not people', async () => {
+  const { default: WebSocket } = await import('ws'),
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-usage-')),
+    root = path.join(base, 'web'),
+    data = path.join(base, 'data'),
+    token = 't'.repeat(24);
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html>');
+  const stats = async (port: number) =>
+    (
+      await (
+        await fetch(`http://127.0.0.1:${port}/admin/stats`, {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + token },
+        })
+      ).json()
+    ).usage;
+  const { finalizeEvent, getPublicKey, generateSecretKey } = await import('nostr-tools/pure'),
+    { KIND } = await import('../../src/net/signal.ts');
+  const hello = (port: number, pk: string, o: { origin?: string; q?: string; say?: Uint8Array } = {}) =>
+    new Promise<void>((ok, no) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/relay${o.q ?? ''}`, o.origin ? { origin: o.origin } : {});
+      ws.on('open', () => {
+        ws.send(JSON.stringify(['REQ', 's', { kinds: [1059], '#p': [pk] }]));
+        if (o.say)
+          ws.send(
+            JSON.stringify([
+              'EVENT',
+              finalizeEvent(
+                { kind: KIND, created_at: Math.floor(Date.now() / 1000), tags: [['p', 'a'.repeat(64)]], content: 'x' },
+                o.say,
+              ),
+            ]),
+          );
+        setTimeout(() => (ws.close(), ok()), 150);
+      });
+      ws.on('error', no);
+    });
+  const post = (port: number, p: string, body: unknown, origin?: string) =>
+    fetch(`http://127.0.0.1:${port}${p}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) },
+      body: JSON.stringify(body),
+    });
+  try {
+    let s = await start({ port: 0, host: '127.0.0.1', root, usageDir: data, adminToken: token });
+    await hello(s.port, 'a'.repeat(64)); // a desktop program
+    const bsk = generateSecretKey(),
+      csk = generateSecretKey();
+    await hello(s.port, getPublicKey(bsk), { origin: 'https://justchat.party', say: bsk }); // the page, which sends something
+    await hello(s.port, getPublicKey(csk), { q: '?uncounted', say: csk }); // a program under test
+    await hello(s.port, 'd'.repeat(64), { origin: 'http://localhost:5173' }); // a page on a computer of one's own
+    await hello(s.port, 'e'.repeat(64), { origin: 'http://127.0.0.1:8080' });
+    await post(s.port, '/api/stat', { min: 7, helped: 2, served: 0, people: 2, langs: ['zh', 'nl'] });
+    await post(s.port, '/api/stat', { min: 5, people: 2, uncounted: true });
+    await post(s.port, '/api/stat', { min: 9, people: 2 }, 'http://localhost:5173');
+    await post(s.port, '/api/rate', { r: 3, uncounted: true });
+    let u = await stats(s.port);
+    assert.equal(u.people.today, 2, 'the desktop program and the page; not the tests');
+    assert.equal(u.people.web, 1);
+    assert.equal(u.people.said, 1, 'only the page sent something; the test is not counted');
+    assert.equal(u.days.at(-1)['active.said'], 1);
+    const day = () => u.days.at(-1);
+    assert.equal(day().call, 1);
+    assert.equal(day()['call.min'], 7, 'minutes, not one more call');
+    assert.equal(day()['call.helped.min'], 2);
+    assert.equal(day()['call.served.min'] ?? 0, 0);
+    assert.equal(day()['lang.nl'], 1, 'a language of 0.6.0 is counted');
+    assert.equal(day()['rate.3'] ?? 0, 0);
+    assert.equal(day().uncounted, 3, 'connections left out');
+    assert.ok(u.since, 'when the present rules began');
+    await s.close();
+    // a new release restarts the service: the day goes on
+    s = await start({ port: 0, host: '127.0.0.1', root, usageDir: data, adminToken: token });
+    await hello(s.port, 'a'.repeat(64));
+    await hello(s.port, 'f'.repeat(64), { origin: 'https://justchat.party' });
+    u = await stats(s.port);
+    assert.equal(u.people.today, 3);
+    assert.equal(day().active, 3, 'not 2 of after the restart');
+    assert.equal(day().new, 3);
+    await s.close();
+    // the tests' own servers count everything (test/e2e/browser.mjs)
+    s = await start({ port: 0, host: '127.0.0.1', root, usageDir: data, adminToken: token, countTests: true });
+    await hello(s.port, 'c'.repeat(64), { q: '?uncounted' });
+    await post(s.port, '/api/rate', { r: 1, uncounted: true }, 'http://localhost:5173');
+    u = await stats(s.port);
+    assert.equal(u.people.today, 4);
+    assert.equal(day()['rate.1'], 1);
+    await s.close();
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
