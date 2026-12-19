@@ -62,6 +62,7 @@ The desktop program and the browser version are one product. They share identity
 - The recogniser reads its hints aloud on near-silence; `unprompted` guards against it.
 - Q4 of the Qwen3-TTS talker never ends when cloning. Stay with Q8.
 - More than about 500 KB under way on a data channel makes it collapse on links with 30 ms or more.
+- Long GPU jobs (training, evaluation, measurements) leave about 6 GB of graphics memory free while the owner's JustChat or a game runs, or wait until the owner is away. Otherwise Windows moves JustChat's weights into main memory: on 2026-12-19 a 13.8 GB training run left the recogniser 26 MB on the card and 2.2 GB in RAM, and measurements taken meanwhile were worthless.
 - Keep `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1`. Without it Windows sometimes moves the weights out of graphics memory beside games, and everything takes ten times as long.
 - `llama-server.exe` and the DLLs next to it in `native/bin/llama` are our own build (`native/build-llama.ps1`, run it in PowerShell). The official files lack `draft_text`.
 - A description of a voice may only leave the computer through `voiceOpen()` or `callVoice` in `app.ts`.
