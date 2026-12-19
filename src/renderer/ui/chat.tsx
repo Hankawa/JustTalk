@@ -3,12 +3,13 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { app, placeKey, spot, type FeedbackKind, type Friend, type Group, type Sticker, type Where } from '../app.ts';
 import type { FileRef } from '../../net/files.ts';
 import type { Extra, Outcome } from '../../net/acts.ts';
+import type { Explained } from '../../net/groupchat.ts';
 import { roomOf } from '../../net/place.ts';
 import { jt } from '../engine-client.ts';
 import { LANG } from '../../shared/langs.ts';
 import { CHAT_BYTES, CHAT_SIDE } from '../../net/pictures.ts';
 import { animated, pictureType } from '../../shared/anim.ts';
-import { Back, bytes, Dialog, EAGER, Empty, I, IconBtn, Pop, Switch, useApp, useT } from './common.tsx';
+import { Back, bytes, Dialog, EAGER, Empty, I, IconBtn, Pop, Spin, Switch, useApp, useT } from './common.tsx';
 import { Face, Faces, GroupPic } from './face.tsx';
 import { dotOf, statusOf, type Ask } from './sidebar.tsx';
 import { FriendPanel } from './profile.tsx';
@@ -53,6 +54,7 @@ export interface Msg {
   /** written as feedback */ fb?: FeedbackKind;
   /** reply, mentions, sticker, voice, poll (net/acts.ts) */ x?: Extra;
   /** what was done with it since: reactions, correction, withdrawn, pinned, votes */ o?: Outcome;
+  /** the picture explained, here only */ ex?: Explained;
 }
 /** A picture chosen, pasted or dropped, made ready to send: at most CHAT_SIDE pixels and CHAT_BYTES, WebP. Drawing it anew also drops what the
  *  file says about itself, such as where a photo was taken. Undefined when this browser cannot write WebP (Safari, docs/WEB.md). */
@@ -286,6 +288,7 @@ export function MsgRow({
     who = useMenu(),
     [orig, setOrig] = useState(false),
     [more, setMore] = useState(false),
+    [ask, setAsk] = useState(false),
     mine = m.who === s.me.pk,
     w = cv?.w,
     words = wordsOf(m),
@@ -400,6 +403,7 @@ export function MsgRow({
             {m.f && media && !sticker && <FilePicture f={m.f} who={m.who} g={g} list={cv?.list ?? [m]} />}
             {m.f && m.x?.v && isAudio(m.f) && <Voice f={m.f} sec={m.x.v} get={get} />}
             {m.f && !media && !sticker && !(m.x?.v && isAudio(m.f)) && <FileCard f={m.f} who={m.who} g={g} />}
+            {(m.ex || app.explaining(m.id)) && <Explain ex={m.ex} />}
             {m.x?.q && <PollCard q={m.x.q} o={m.o} id={m.id} w={w} />}
             {/* dir: Arabic reads from the right, in any interface */}
             {!!words && (
@@ -479,6 +483,13 @@ export function MsgRow({
           />
         )}
         {m.p && s.pics[m.p] && <Item icon="star" label={t('stk.keep')} act={close(() => void keepPicture(m.p!))} />}
+        {w && app.picOffered && !m.ex && (m.p || isImage(m.f)) && (
+          <Item
+            icon="info"
+            label={t('pic.explain')}
+            act={close(() => (s.set.picTold ? void app.explainPicture(w, m.id) : setAsk(true)))}
+          />
+        )}
         {m.f && (
           <Item icon="down" label={t('file.save')} act={close(() => void app.saveFile(m.f!, m.who, g?.secret))} />
         )}
@@ -504,6 +515,69 @@ export function MsgRow({
         )}
       </Float>
       {!mine && <PersonMenu m={who} pk={m.who} g={g} />}
+      {ask && w && (
+        <Dialog title={t('pic.explain')} onClose={() => setAsk(false)}>
+          <div className="stack">
+            <p>{t('pic.ask.d')}</p>
+            <div className="acts end">
+              <button className="btn soft" onClick={() => setAsk(false)}>
+                {t('cancel')}
+              </button>
+              <button
+                className="btn main"
+                onClick={() => {
+                  setAsk(false);
+                  app.setSetting({ picTold: true });
+                  void app.explainPicture(w, m.id);
+                }}
+              >
+                {t('pic.explain')}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+/** A picture explained: its words, what it shows, the joke, where it comes from, how it is used, and what it may mean here, said as a possibility. */
+function Explain({ ex }: { ex?: Explained }) {
+  const t = useT();
+  if (!ex)
+    return (
+      <div className="picnote">
+        <Spin />
+      </div>
+    );
+  return (
+    <div className="picnote" dir="auto">
+      {ex.text.map((x, i) => (
+        <p key={i} className="said">
+          <span>{x.o}</span>
+          {x.t && x.t !== x.o && <> · {x.t}</>}
+        </p>
+      ))}
+      {ex.what && <p>{ex.what}</p>}
+      {ex.joke && (
+        <p>
+          <b>{t('pic.joke')}</b> {ex.joke}
+        </p>
+      )}
+      {ex.origin && (
+        <p>
+          <b>{t('pic.origin')}</b> {ex.origin}
+        </p>
+      )}
+      {ex.use && (
+        <p>
+          <b>{t('pic.use')}</b> {ex.use}
+        </p>
+      )}
+      {ex.here && (
+        <p className="here">
+          <b>{t('pic.here')}</b> {ex.here}
+        </p>
+      )}
     </div>
   );
 }

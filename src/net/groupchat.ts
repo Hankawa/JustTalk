@@ -27,9 +27,19 @@ export interface GroupMsg {
   /** translation for me, never sent */ out?: string;
   /** the words it is a translation of, when they were corrected since (local) */ outOf?: string;
   /** the words of a voice message that came without them, as this computer heard them (local) */ heard?: string;
+  /** a picture explained (0.6.7, local) */ ex?: Explained;
+}
+/** What a picture says and shows, in my language, and what its sender may mean here (server/cloud/picture.ts). Kept with the message, here only. */
+export interface Explained {
+  text: { o: string; t: string }[];
+  what: string;
+  joke: string;
+  origin: string;
+  use: string;
+  here?: string;
 }
 /** What travels: the message without anything local. */
-export type WireMsg = Omit<GroupMsg, 'out' | 'outOf' | 'heard'>;
+export type WireMsg = Omit<GroupMsg, 'out' | 'outOf' | 'heard' | 'ex'>;
 export const wire = ({ id, who, at, text, sig, c, p, f, x, xs }: GroupMsg): WireMsg => ({
   id,
   who,

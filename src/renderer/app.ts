@@ -28,6 +28,8 @@ import {
 import { merge as mergeCard } from '../shared/card.ts';
 import {
   bytesToHex,
+  sha,
+  utf8,
   friendCode,
   generateSecretKey,
   getPublicKey,
@@ -57,6 +59,7 @@ import {
   missing,
   signMessage,
   wire,
+  type Explained,
   type GroupMsg,
 } from '../net/groupchat.ts';
 import {
@@ -180,6 +183,7 @@ export interface Settings {
   voiceAsked: boolean;
   /** has been told that the voice is learned */
   learnTold: boolean;
+  /** has read, once, what explaining a picture sends and to whom (0.6.7) */ picTold: boolean;
 }
 /** How somebody appears everywhere: their picture, or a generated face in their colour. */
 export interface Look {
@@ -249,6 +253,7 @@ export interface Dm {
   /** reply, mentions, sticker, voice, poll (0.6.5, net/acts.ts) */ x?: Extra;
   /** the corrected words `out` translates (local) */ outOf?: string;
   /** the words of a voice message that came without them, as this computer heard them (local) */ heard?: string;
+  /** a picture explained (0.6.7, local) */ ex?: Explained;
 }
 export type FeedbackKind = 'bug' | 'idea' | 'note';
 export interface Sticker {
@@ -532,6 +537,7 @@ const DEF: Settings = {
   learnVoice: true,
   voiceAsked: false,
   learnTold: false,
+  picTold: false,
 };
 if (jt.web) Object.assign(DEF, { notify: false, tray: false, autoUpdate: false });
 /** One conversation of a group, as a key for unread numbers. */
@@ -815,6 +821,8 @@ export class App {
     this.bindFiles();
     this.signal = new Signal(this.sk, this.relayUrls(), { uncounted: this.uncounted, about: this.hello });
     setTimeout(() => this.sendStats(), 20e3);
+    // whether our server can explain pictures; the page's own settings arrive a moment after it opens
+    setTimeout(() => void this.homeOffers().then(o => ((this.picOffered = !!o.pic), this.up({}))), 4000);
     // the account just came from another device, with a call that goes on here: once the relays are reached
     if (localStorage.resume && db.onboarded) setTimeout(() => this.resume(), 2500);
     this.signal.mailSince = num(db.mailSince, 0, Date.now() / 1000 + 900, 0);
@@ -1357,12 +1365,16 @@ export class App {
   private homeConf?: Promise<{ drop?: boolean; feedback?: string }>;
   /** What our server offers besides relaying: files that wait for somebody, where feedback goes. The desktop asks once, when it needs it, and not
    *  at all when it uses no servers of ours (AGENTS.md, principle 1). */
-  homeOffers(): Promise<{ drop?: boolean; feedback?: string }> {
+  homeOffers(): Promise<{ drop?: boolean; feedback?: string; pic?: boolean }> {
     if (jt.web) return Promise.resolve(jt.web.home());
     if (!this.mayAskHome) return Promise.resolve({});
     return (this.homeConf ??= fetch(WEB_HOME + 'config.json', { signal: AbortSignal.timeout(6000) })
       .then(r => r.json())
-      .then(j => ({ drop: !!j?.drop, ...(typeof j?.feedback === 'string' ? { feedback: j.feedback } : {}) }))
+      .then(j => ({
+        drop: !!j?.drop,
+        ...(typeof j?.feedback === 'string' ? { feedback: j.feedback } : {}),
+        ...(j?.pic ? { pic: true } : {}),
+      }))
       .catch(() => {
         this.homeConf = undefined;
         return {};
@@ -3099,6 +3111,126 @@ export class App {
     const out = await this.translateText(heard);
     const p = { heard, ...(out ? { out, outOf: heard } : {}) };
     if (w.k === 'd') this.patchDm(w.pk, id, p);
+    else if (w.k === 'g') {
+      const l = (this.state.gmsgs[w.secret] ?? []).map(x => (x.id === id ? { ...x, ...p } : x));
+      this.up({ gmsgs: { ...this.state.gmsgs, [w.secret]: l } });
+      void jt.save('gmsgs', this.state.gmsgs);
+    }
+  }
+  // ---- pictures explained (0.6.7, server/cloud/picture.ts) ---------------------------------------------------------------------
+  /** pictures can be explained: our server offers it, and this program may ask our server at all */
+  picOffered = false;
+  private picBusy = new Set<string>();
+  explaining(id: string) {
+    return this.picBusy.has(id);
+  }
+  /** What a picture shows and says, why it is funny, where it comes from; and from the last messages, what its sender may mean. Asked when the person
+   *  wants it, never by itself. The server keeps the explanation of a public picture under its fingerprint, never the conversation; names go as letters. */
+  async explainPicture(w: Where, id: string) {
+    if (w.k === 'call' || this.picBusy.has(id)) return;
+    const l: { id: string; who: string; text: string; p?: string; f?: FileRef }[] =
+        w.k === 'd'
+          ? (this.state.dms[w.pk] ?? []).map(m => ({ ...m, who: m.mine ? this.state.me.pk : w.pk }))
+          : this.messagesOf(w.secret, w.ch),
+      i = l.findIndex(m => m.id === id),
+      m = l[i];
+    if (!m || (!m.p && !m.f)) return;
+    const h = m.p ?? m.f!.h,
+      letters = new Map<string, string>(),
+      letter = (pk: string) => {
+        if (!letters.has(pk)) letters.set(pk, String.fromCharCode(65 + letters.size));
+        return letters.get(pk)!;
+      },
+      p = letter(m.who),
+      ctx = l
+        .slice(Math.max(0, i - 6), i)
+        .filter(x => x.text && !(x.f && x.text === fileLine(x.f)))
+        .map(x => ({ w: letter(x.who), t: x.text.slice(0, 300) })),
+      lang = this.state.me.hears[0];
+    this.picBusy.add(id);
+    this.up({});
+    try {
+      let r = await this.askPicture(h, lang, ctx, p);
+      if (!r.ok && r.e === 'need-image') {
+        const img = await this.pictureBytes(m, w);
+        if (!img) return void this.toast('pic.x.fail', 'bad');
+        r = await this.askPicture(h, lang, ctx, p, img);
+      }
+      if (!r.ok) return void this.toast(/limit|day/.test(r.e) ? 'pic.x.limit' : 'pic.x.fail', 'bad');
+      let ex: Explained = { ...r.seen, ...(r.here ? { here: r.here } : {}) };
+      // kept in another language: this computer translates it, rather than paying for it again
+      if (r.lang !== lang) ex = await this.translateExplained(ex);
+      this.patchMsg(w, id, { ex });
+    } catch {
+      this.toast('pic.x.fail', 'bad');
+    } finally {
+      this.picBusy.delete(id);
+      this.up({});
+    }
+  }
+  private async translateExplained(e: Explained): Promise<Explained> {
+    const tr = async (s: string) => (s ? ((await this.translateText(s)) ?? s) : s);
+    return {
+      text: await Promise.all(e.text.map(async x => ({ o: x.o, t: await tr(x.t) }))),
+      what: await tr(e.what),
+      joke: await tr(e.joke),
+      origin: await tr(e.origin),
+      use: await tr(e.use),
+      ...(e.here ? { here: e.here } : {}),
+    };
+  }
+  private async askPicture(
+    h: string,
+    lang: string,
+    ctx: { w: string; t: string }[],
+    p: string,
+    img?: string,
+  ): Promise<any> {
+    const base = jt.web ? jt.web.base : WEB_HOME,
+      x = bytesToHex(sha(utf8((img ?? '') + JSON.stringify(ctx) + p))),
+      ev = finalizeEvent(
+        {
+          kind: 25058,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [
+            ['h', h],
+            ['l', lang],
+            ['x', x],
+            ['n', token(12)],
+          ],
+          content: '',
+        },
+        this.sk,
+      );
+    const r = await fetch(base + 'api/picture' + (this.uncounted ? '?uncounted' : ''), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ev, ctx, p, ...(img ? { img } : {}) }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    return r.json();
+  }
+  /** The picture for the vision model: a group's picture as it is; a file drawn again at most 1280 pixels wide (the first frame of a moving one). */
+  private async pictureBytes(m: { who: string; p?: string; f?: FileRef }, w: Where): Promise<string | undefined> {
+    if (m.p) {
+      const u = this.state.pics[m.p];
+      return u ? u.slice(u.indexOf(',') + 1) : undefined;
+    }
+    if (!m.f || !(await this.getFile(m.f, m.who, w.k === 'g' ? w.secret : undefined))) return undefined;
+    const b = await jt.blobs.read('files', m.f.h);
+    if (!b) return undefined;
+    const img = await createImageBitmap(new Blob([b as Uint8Array<ArrayBuffer>])),
+      k = Math.min(1, 1280 / Math.max(img.width, img.height)),
+      c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * k));
+    c.height = Math.max(1, Math.round(img.height * k));
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    const out = await new Promise<Blob | null>(r => c.toBlob(r, 'image/jpeg', 0.85));
+    return out ? toB64(new Uint8Array(await out.arrayBuffer())) : undefined;
+  }
+  /** Something only this computer adds to a message: its translation, an explanation. */
+  private patchMsg(w: Where, id: string, p: Partial<Dm & GroupMsg>) {
+    if (w.k === 'd') this.patchDm(w.pk, id, p as Partial<Dm>);
     else if (w.k === 'g') {
       const l = (this.state.gmsgs[w.secret] ?? []).map(x => (x.id === id ? { ...x, ...p } : x));
       this.up({ gmsgs: { ...this.state.gmsgs, [w.secret]: l } });

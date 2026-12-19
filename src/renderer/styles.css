@@ -4098,3 +4098,32 @@ dialog .dlg > input.fwdq {
 .item .end > svg {
   color: var(--dim);
 }
+
+/* a picture explained (0.6.7): under the picture, quieter than the message */
+.bub .picnote {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: oklch(from var(--ink) l c h / 0.05);
+  font-size: 13.5px;
+  line-height: 1.45;
+  max-width: 360px;
+}
+.bub .picnote p {
+  white-space: normal;
+}
+.bub .picnote b {
+  font-weight: 600;
+  color: var(--dim);
+}
+.bub .picnote .said span {
+  font-weight: 600;
+}
+.bub .picnote .here {
+  font-style: italic;
+}
+.bub.bare .picnote {
+  font-size: 13.5px;
+}

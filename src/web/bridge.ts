@@ -25,6 +25,7 @@ interface Config {
   /** the server's public key for web push, when it offers it */ push?: string;
   /** files wait there for people who are offline (server/drop.ts) */ drop?: boolean;
   /** where feedback goes, checked against the hash the app carries */ feedback?: string;
+  /** pictures can be explained (server/cloud/picture.ts, 0.6.7) */ pic?: boolean;
 }
 const base = new URL('./', location.href.split('#')[0]).href;
 let config: Config = {};
@@ -136,7 +137,11 @@ export const web: WebInfo = {
   base,
   relays: () => config.relays ?? [],
   cloud: () => config.cloud,
-  home: () => ({ drop: !!config.drop, ...(config.feedback ? { feedback: config.feedback } : {}) }),
+  home: () => ({
+    drop: !!config.drop,
+    ...(config.feedback ? { feedback: config.feedback } : {}),
+    ...(config.pic ? { pic: true } : {}),
+  }),
   canText: () => engine.canText,
   desktop: /Windows NT/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches,
   canPush() {

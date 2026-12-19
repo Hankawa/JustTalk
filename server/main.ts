@@ -22,6 +22,7 @@ import { limiter, log } from './util.ts';
 import { lexicon } from './lexicon/serve.ts';
 import { Supporters } from './supporters.ts';
 import { setLimits, spending } from './lexicon/deepseek.ts';
+import { PictureService } from './cloud/picture.ts';
 
 export interface Options {
   port: number;
@@ -42,6 +43,7 @@ export interface Options {
     dir: string;
     capBytes?: number;
   };
+  /** pictures explained by a vision model, with a fund of its own (cloud/picture.ts) */ pictures?: PictureService;
   /** where feedback from inside the app goes: the developer's public key, checked by every client against the hash it carries (renderer/research.ts) */
   feedback?: string;
   /** thanks for gifts on Ko-fi (supporters.ts): where they are kept, and the token Ko-fi's webhook carries */ supporters?: {
@@ -84,11 +86,14 @@ export async function start(o: Options) {
       },
     }),
     ask = limiter(30, 60e3),
+    // a person looks at a few pictures a minute; a program that asks more is stopped here, the fund stops everything else
+    pics = limiter(12, 60e3),
     visits = limiter(60, 60e3),
     manage = o.adminToken
       ? admin(o.adminToken, {
           gateway: o.cloud,
           ...(supporters ? { supporters: () => supporters.report() } : {}),
+          ...(o.pictures ? { pictures: o.pictures } : {}),
           ...(o.lexicon
             ? {
                 curator: {
@@ -239,7 +244,25 @@ export async function start(o: Options) {
       }
       return json(r, 200, {});
     }
-    if (q.method === 'OPTIONS' && (p === '/api/stat' || p === '/api/rate')) {
+    if (p === '/api/picture' && q.method === 'POST' && o.pictures) {
+      r.setHeader('access-control-allow-origin', '*'); // the desktop program asks from its own page
+      if (!pics(address(q))) return json(r, 429, { ok: false, e: 'slow-down' });
+      let body = '';
+      for await (const c of q) {
+        body += c;
+        if (body.length > 1_400_000) return json(r, 413, { ok: false, e: 'bad' });
+      }
+      let a;
+      try {
+        a = await o.pictures.ask(JSON.parse(body));
+      } catch {
+        return json(r, 400, { ok: false, e: 'bad' });
+      }
+      if (o.countTests || !(/[?&]uncounted\b/.test(q.url ?? '') || localOrigin(q.headers.origin)))
+        count(a.ok ? (a.kept ? 'pic.kept' : 'pic.ask') : 'pic.no.' + a.e);
+      return json(r, 200, a);
+    }
+    if (q.method === 'OPTIONS' && (p === '/api/stat' || p === '/api/rate' || p === '/api/picture')) {
       r.writeHead(204, {
         'access-control-allow-origin': '*',
         'access-control-allow-methods': 'POST',
@@ -258,6 +281,7 @@ export async function start(o: Options) {
         ...(push ? { push: push.vapid } : {}),
         ...(drop ? { drop: true } : {}),
         ...(o.feedback ? { feedback: o.feedback } : {}),
+        ...(o.pictures?.ready ? { pic: true } : {}),
       });
     }
     if (p === '/api/ice') {
@@ -381,6 +405,21 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
         }
       : {}),
     ...(/^[0-9a-f]{64}$/.test(e.FEEDBACK_PK ?? '') ? { feedback: e.FEEDBACK_PK } : {}),
+    // its own key, not the curator's (lexicon.env): pictures are people's, the curator only sends public words
+    ...(e.DATA_DIR && (e.PICTURE_KEY ?? '').length > 10
+      ? {
+          pictures: new PictureService({
+            key: e.PICTURE_KEY!,
+            base: e.PICTURE_BASE_URL,
+            file: path.join(path.resolve(e.DATA_DIR), 'pictures.db'),
+            limits: {
+              day: +(e.PIC_USD_DAY ?? 0.5),
+              month: +(e.PIC_USD_MONTH ?? 5),
+              personDay: +(e.PIC_USD_PERSON_DAY ?? 0.05),
+            },
+          }),
+        }
+      : {}),
     ...(e.TURN_SECRET && e.TURN_URLS ? { turn: { urls: list(e.TURN_URLS), secret: e.TURN_SECRET } } : {}),
     ...(e.DATA_DIR && (e.KOFI_VERIFICATION_TOKEN ?? '').length >= 8
       ? { supporters: { dir: path.resolve(e.DATA_DIR), kofiToken: e.KOFI_VERIFICATION_TOKEN! } }
@@ -389,6 +428,7 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
 }
 export { Gateway } from './cloud/gateway.ts';
 export { Purse } from './cloud/purse.ts';
+export { PictureService } from './cloud/picture.ts';
 export { Chat } from './cloud/chat.ts';
 export { AlibabaEar, AlibabaMouth } from './cloud/alibaba.ts';
 export { SonioxEar, SonioxMouth } from './cloud/soniox.ts';

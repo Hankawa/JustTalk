@@ -913,5 +913,13 @@
   "draft": "Draft:",
   "media.title": "Pictures, files and links",
   "move.wait": "Once it is installed and open, you go on there as you, call included",
-  "move.call": "The call “{a}” goes on here."
+  "move.call": "The call “{a}” goes on here.",
+  "pic.explain": "Explain picture",
+  "pic.ask.d": "The picture and the last few messages go through justchat.party to DeepSeek, with letters instead of names. For public pictures such as memes and stickers, the explanation is kept under the picture’s fingerprint and reused when somebody sends the same one; private photos and messages are not kept.",
+  "pic.joke": "The joke",
+  "pic.origin": "Background",
+  "pic.use": "Usually used",
+  "pic.here": "Here it may mean",
+  "pic.x.limit": "Picture explanations are used up for today. Try again tomorrow",
+  "pic.x.fail": "This picture can’t be explained right now"
 }

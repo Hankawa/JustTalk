@@ -2,6 +2,15 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.7 – 2026-12-19
+
+Patch: a new request to our server; earlier versions never make it.
+
+### Pictures explained
+- Server: `server/cloud/picture.ts`, a fund of its own (`PIC_USD_DAY` 0.5, `PIC_USD_MONTH` 5, `PIC_USD_PERSON_DAY` 0.05, changeable on `/admin` with `picLimit`), refused before a call by its largest possible cost; `POST /api/picture`, 12 a minute per address, signed requests used once, the picture and the conversation bound to the signature. Explanations of public pictures are kept by fingerprint and language for 180 days after their last use; a known picture with a conversation costs one short text call; nothing of the conversation is kept. Off without `PICTURE_KEY`
+- Clients: "Explain picture" in a picture's menu, a one-time notice of what goes where, the explanation under the picture (words, what it shows, the joke, background, usual use, and what it may mean here); an explanation kept in another language is translated on this computer
+- AGENTS: the third place allowed to pay a provider
+
 ## 0.6.6 – 2026-12-19
 
 Patch: earlier desktop programs ignore move codes; earlier versions receive moving pictures as files, as before.

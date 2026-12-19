@@ -123,6 +123,10 @@ A voice channel is a room whose secret is derived from the group's secret and th
 
 Held back (`hush`) and asked to leave (`kick`) work because every program holds to them; a changed program could ignore them for itself, but nobody else hears or reads it then.
 
+### Pictures explained (0.6.7, `server/cloud/picture.ts`)
+
+`POST /api/picture` with `{ev, img?, ctx?, p?}`. `ev` is signed by the identity: kind 25058, at most ten minutes old, used once, tags `h` (the picture's hash: the 32 hex digits of a group's picture, or a file's SHA-256), `l` (the language of the answer), `x` (SHA-256 of `img` + JSON of `ctx` + `p`, so neither can be swapped), `n` (a nonce). `ctx`: up to six earlier messages `{w, t}` with letters instead of names, `p` the letter of whoever sent the picture. The answer is `{ok: true, seen: {text: [{o, t}], what, joke, origin, use}, lang, here?, kept}` or `{ok: false, e}`; `e` is `need-image` when the server does not know the picture (then the client sends it, at most 1280 pixels, as JPEG or as the group's WebP), `person-day`, `day-limit`, `month-limit`, `off`, `failed`, `bad`. A known picture is answered in the language it was first explained in; the client translates it. `/config.json` says `pic: true` when the service runs. Clients before 0.6.7 never ask.
+
 ### In a call
 
 | `t` | Meaning | Since |

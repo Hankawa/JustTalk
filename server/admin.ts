@@ -1,5 +1,6 @@
 // For the operator only: how the service is used and how the machine is (usage.ts), and, when there is one, what the paid service costs and
 // the switch to turn it off. Exists only when ADMIN_TOKEN is set.
+import type { PictureService } from './cloud/picture.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type http from 'node:http';
 import type { Gateway } from './cloud/gateway.ts';
@@ -56,6 +57,7 @@ export function admin(
     /** the knowledge collector's language model (lexicon/deepseek.ts): what it spent, and its limits */
     curator?: { report: () => unknown; limit: (l: { day: number; month: number }) => void };
     /** gifts on Ko-fi, never who gave them (supporters.ts) */ supporters?: () => unknown;
+    /** pictures explained by a vision model: sums and what is kept (cloud/picture.ts) */ pictures?: PictureService;
   },
 ) {
   const g = o.gateway;
@@ -68,12 +70,17 @@ export function admin(
       usage: o.usage(),
       ...(o.curator ? { curator: o.curator.report() } : {}),
       ...(o.supporters ? { supporters: o.supporters() } : {}),
+      ...(o.pictures ? { pictures: o.pictures.report() } : {}),
       ...(g ? { cloud: { ...g.purse.report(), open: g.open, errors: g.stats.errors } } : {}),
     }),
     on: b => need(g).purse.set('on', b.on ? '1' : '0'),
     limit: b => {
       if (!['day', 'month', 'personDay'].includes(b.k) || !(Number(b.v) >= 0)) throw new Error('limit');
       need(g).purse.set('limit.' + b.k, String(Number(b.v)));
+    },
+    picLimit: b => {
+      if (!o.pictures || !['day', 'month', 'personDay'].includes(b.k) || !(Number(b.v) >= 0)) throw new Error('limit');
+      o.pictures.setLimit(b.k, Number(b.v));
     },
     code: b => {
       const usd = Number(b.usd),

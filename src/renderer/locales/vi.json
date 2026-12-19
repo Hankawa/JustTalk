@@ -913,5 +913,13 @@
   "draft": "Bản nháp:",
   "media.title": "Ảnh, tệp và liên kết",
   "move.wait": "Cài xong và mở ra là tiếp tục ngay bằng tài khoản của bạn, cuộc gọi cũng nối tiếp",
-  "move.call": "Cuộc gọi “{a}” sẽ tiếp tục ở đây."
+  "move.call": "Cuộc gọi “{a}” sẽ tiếp tục ở đây.",
+  "pic.explain": "Giải thích ảnh",
+  "pic.ask.d": "Ảnh và vài tin nhắn gần nhất được gửi qua justchat.party tới DeepSeek, tên được thay bằng chữ cái. Với ảnh công khai như meme và nhãn dán, lời giải thích được lưu theo dấu vân ảnh để dùng lại khi có người gửi cùng ảnh; ảnh và tin nhắn riêng tư không được lưu.",
+  "pic.joke": "Điểm hài",
+  "pic.origin": "Bối cảnh",
+  "pic.use": "Thường dùng",
+  "pic.here": "Ở đây có lẽ là",
+  "pic.x.limit": "Hôm nay đã hết lượt giải thích ảnh. Thử lại vào ngày mai",
+  "pic.x.fail": "Hiện chưa giải thích được ảnh này"
 }

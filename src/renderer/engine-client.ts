@@ -29,6 +29,7 @@ export interface WebInfo {
   /** what else the server offers (0.6.1): files can wait there for somebody offline; where feedback goes */ home(): {
     drop?: boolean;
     feedback?: string;
+    pic?: boolean;
   };
   /** messages can be translated by the paid service */ canText(): boolean;
   /** a Windows computer without a touch screen: the desktop program would run here */ desktop: boolean;

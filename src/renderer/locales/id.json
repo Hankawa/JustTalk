@@ -913,5 +913,13 @@
   "draft": "Draf:",
   "media.title": "Gambar, file, dan tautan",
   "move.wait": "Setelah dipasang dan dibuka, kamu lanjut di sana sebagai dirimu, panggilan ikut berlanjut",
-  "move.call": "Panggilan “{a}” berlanjut di sini."
+  "move.call": "Panggilan “{a}” berlanjut di sini.",
+  "pic.explain": "Jelaskan gambar",
+  "pic.ask.d": "Gambar dan beberapa pesan terakhir dikirim lewat justchat.party ke DeepSeek, dengan huruf sebagai ganti nama. Untuk gambar publik seperti meme dan stiker, penjelasannya disimpan berdasarkan sidik gambar dan dipakai lagi saat ada yang mengirim gambar yang sama; foto dan pesan pribadi tidak disimpan.",
+  "pic.joke": "Lucunya",
+  "pic.origin": "Latar",
+  "pic.use": "Biasa dipakai",
+  "pic.here": "Di sini mungkin",
+  "pic.x.limit": "Kuota penjelasan gambar hari ini habis. Coba lagi besok",
+  "pic.x.fail": "Gambar ini belum bisa dijelaskan sekarang"
 }

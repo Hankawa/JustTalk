@@ -45,7 +45,7 @@ export class Chat implements Mind {
   }
 }
 
-const NAMES: Record<string, string> = {
+export const NAMES: Record<string, string> = {
   zh: 'Simplified Chinese',
   en: 'English',
   ja: 'Japanese',
