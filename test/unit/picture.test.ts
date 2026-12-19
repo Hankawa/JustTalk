@@ -1,6 +1,7 @@
-// Pictures explained (server/cloud/picture.ts): who may ask, the fund's limits before anything is spent; look, research and explain; what is kept, for
-// whom and for how long: public knowledge shared by every picture of a meme, nothing of private pictures, never the conversation. The provider is a
-// stand-in that answers each step; nothing leaves the test.
+// "什么意思？" (server/cloud/picture.ts): who may ask, the funds' limits before anything is spent, and what a picture may be called. Only visual
+// evidence (Google Lens matches the picture check confirms) names a picture; research explains that name and never changes it; without evidence the
+// answer says so. The community's Lens searches are counted, shown and kept honest by SerpApi's own counter. Texts are explained, their references
+// researched without them, and nothing of them is kept. DeepSeek and SerpApi are stand-ins here; nothing leaves the test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,42 +13,144 @@ import { KIND, PictureService } from '../../server/cloud/picture.ts';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 /** the answers of these tests are whole ones, not `more` */
-const whole = (r: any) => r as { ok: boolean; seen: any; kept: boolean; here?: string; e?: string };
-function service(answer: (body: any) => any, limits = { day: 1, month: 5, personDay: 0.05 }, clock?: { t: number }) {
+const whole = (r: any) =>
+  r as {
+    ok: boolean;
+    seen: any;
+    kept: boolean;
+    here?: string;
+    e?: string;
+    lens?: { left: number; of: number };
+    n?: string;
+  };
+/** which step a DeepSeek request is */
+const step = (b: any) => {
+  const c = b.messages.at(-1).content,
+    s = typeof c === 'string' ? c : JSON.stringify(c);
+  if (b.tools) return /Somebody wrote/.test(s) ? 'reference' : 'research';
+  if (/Visual search returns pictures/.test(s)) return 'same';
+  if (Array.isArray(c)) return 'look';
+  if (/did not quite get/.test(s)) return 'meaning';
+  if (/Translate the words/.test(s)) return 'words';
+  if (/What is known about it/.test(s)) return 'here';
+  return 'explain';
+};
+const LOOK = { public: true, text: [], scene: 'A pink-haired chibi peeks over a newspaper' };
+const MATCHES = [
+  { title: 'Doro表情包分享 - TapTap', link: 'https://www.taptap.cn/a', thumbnail: 'https://thumb.test/1' },
+  { title: '不是在偷看 - OP.GG', link: 'https://op.gg/b', thumbnail: 'https://thumb.test/2' },
+  { title: 'LinkedIn profiles', link: 'https://linkedin.com/c', thumbnail: 'https://thumb.test/3' },
+];
+const FOUND = {
+  found: true,
+  certain: true,
+  name: 'Dorothy fan character',
+  aliases: ['桃乐丝'],
+  kind: 'character',
+  what: 'A fan-made character from NIKKE.',
+  origin: 'NIKKE fans, 2024.',
+  why_funny: 'Blank stare.',
+  use: 'Pretending not to watch.',
+  uncertain: [],
+};
+type Stand = {
+  look?: object;
+  same?: object;
+  research?: object;
+  sites?: string[];
+  meaning?: object;
+  lens?: { used?: number; of?: number; matches?: object[] };
+};
+/** DeepSeek and SerpApi, standing in; `o` may change between requests */
+function service(
+  o: Stand = {},
+  limits = { day: 1, month: 5, personDay: 0.05 },
+  lens = { month: 250, personDay: 5 },
+  clock?: { t: number },
+) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-pic-')),
-    calls: any[] = [];
+    calls: any[] = [],
+    serp: string[] = [];
   const s = new PictureService({
     key: 'test-key-0123456789',
     file: path.join(dir, 'p.db'),
     limits,
+    lens: { key: 'serp-key-0123456789', base: 'https://serp.test', ...lens },
     ...(clock ? { now: () => clock.t } : {}),
-    fetch: (async (_u: string, init: any) => {
+    fetch: (async (u: any, init: any) => {
+      const url = String(u);
+      if (url.startsWith('https://thumb.test/'))
+        return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
+      if (url.startsWith('https://serp.test')) {
+        const p = new URL(url).pathname;
+        serp.push(p);
+        if (p === '/account.json')
+          return Response.json({ this_month_usage: o.lens?.used ?? 0, searches_per_month: o.lens?.of ?? 250 });
+        if (p === '/image') return Response.json({ image_id: 'img-1' });
+        return Response.json({ visual_matches: o.lens?.matches ?? MATCHES });
+      }
       const b = JSON.parse(init.body);
       calls.push(b);
-      const a = answer(b),
-        message = a?.__pages
-          ? {
-              content: JSON.stringify(a.body),
-              server_tool_calls: [
-                {
-                  calls: [
-                    { action: { type: 'search' }, sources: a.__pages.map((url: string) => ({ url, title: 't' })) },
-                  ],
-                },
-              ],
-            }
-          : { content: JSON.stringify(a) };
-      return new Response(
-        JSON.stringify({ choices: [{ message }], usage: { prompt_tokens: 1500, completion_tokens: 300 } }),
-      );
+      const k = step(b);
+      const a: any =
+        k === 'look'
+          ? { ...LOOK, ...o.look }
+          : k === 'same'
+            ? (o.same ?? { same: [1, 2], identity: 'Doro', work: '胜利女神：妮姬' })
+            : k === 'research' || k === 'reference'
+              ? { __pages: o.sites ?? ['https://baike.test/a', 'https://wiki.test/b'], body: o.research ?? FOUND }
+              : k === 'words'
+                ? { text: [{ o: 'NEW', t: '新' }] }
+                : k === 'meaning'
+                  ? (o.meaning ?? {
+                      what: '他在开玩笑',
+                      points: [{ t: 'touch grass', n: '去外面走走' }],
+                      tone: '调侃',
+                      missed: '',
+                      lookup: [],
+                    })
+                  : k === 'here'
+                    ? { here: '可能是在说：又要加班了' }
+                    : // the explainer repeats the identity it was given, as a well-behaved one does
+                      {
+                        title: JSON.parse(/"identity":("[^"]*")/.exec(JSON.stringify(b))?.[1] ?? '""'),
+                        text: [],
+                        what: '一个同人角色',
+                        joke: '',
+                        origin: '',
+                        use: '',
+                        here: '可能是在偷看',
+                      };
+      const message = a?.__pages
+        ? {
+            content: JSON.stringify(a.body),
+            server_tool_calls: [
+              {
+                calls: [{ action: { type: 'search' }, sources: a.__pages.map((url: string) => ({ url, title: 't' })) }],
+              },
+            ],
+          }
+        : { content: JSON.stringify(a) };
+      return Response.json({
+        choices: [{ message, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1500, completion_tokens: 300 },
+      });
     }) as any,
   });
-  return { s, calls };
+  return { s, calls, serp, steps: () => calls.map(step), file: path.join(dir, 'p.db') };
 }
 function ask(
   sk: Uint8Array,
   h: string,
-  o: { img?: string; ctx?: { w: string; t: string }[]; p?: string; lang?: string; at?: number } = {},
+  o: {
+    img?: string;
+    ctx?: { w: string; t: string }[];
+    p?: string;
+    lang?: string;
+    at?: number;
+    redo?: boolean;
+    v?: number;
+  } = {},
 ) {
   const ev = finalizeEvent(
     {
@@ -64,222 +167,208 @@ function ask(
     sk,
   );
   const { at: _, ...rest } = o;
-  return { ev, ...rest };
+  return { v: 3, ...rest, ev };
 }
-/** which step a request is */
-const step = (b: any) =>
-  Array.isArray(b.messages[0].content)
-    ? 'look'
-    : b.tools
-      ? 'research'
-      : /Is the picture one of these/.test(b.messages[0].content)
-        ? 'match'
-        : /Explain a picture/.test(b.messages[0].content)
-          ? 'explain'
-          : 'here';
-const LOOK = {
-  public: true,
-  text: [],
-  scene: 'A person from behind in a wide stance, black top, white suspenders',
-  clues: ['white suspenders over a black top', 'wide-legged stance'],
-  associations: ['white suspenders: signature outfit of a viral idol dance clip'],
-  candidates: [{ name: 'suspenders dance meme', why: 'outfit' }],
-  queries: ['背带裤 梗'],
-};
-const FOUND = {
-  found: true,
-  certain: true,
-  name: '鸡你太美',
-  aliases: ['只因你太美', 'Ji Ni Tai Mei'],
-  kind: 'meme',
-  what: 'A meme from an idol self-introduction clip.',
-  origin: 'A talent show, 2018.',
-  why_funny: 'A misheard lyric.',
-  use: 'Teasing someone who shows off.',
-  uncertain: [],
-};
-const EXPLAIN = {
-  title: '鸡你太美',
-  text: [],
-  what: '一张经典梗图',
-  joke: '空耳',
-  origin: '选秀节目',
-  use: '调侃',
-  here: '可能是在调侃',
-};
-/** a stand-in that knows the meme; `sites`: the pages its search returns */
-const provider =
-  (o: { sites?: string[]; pub?: boolean; look?: object } = {}) =>
-  (b: any) => {
-    const k = step(b);
-    if (k === 'look') return { ...LOOK, ...o.look, public: o.pub ?? true };
-    if (k === 'research')
-      return { __pages: o.sites ?? ['https://baike.example.cn/a', 'https://wiki.example.org/b'], body: FOUND };
-    if (k === 'match')
-      return {
-        match: /鸡你太美/.test(b.messages[0].content) ? b.messages[0].content.match(/"id":"([0-9a-f]+)"/)?.[1] : null,
-      };
-    if (k === 'explain') return EXPLAIN;
-    return { here: '可能是在说：又要加班了' };
-  };
+function askText(
+  sk: Uint8Array,
+  text: string,
+  o: { tr?: string; ctx?: { w: string; t: string }[]; p?: string; known?: { w: string; g: string }[] } = {},
+) {
+  const ev = finalizeEvent(
+    {
+      kind: KIND,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [
+        ['h', sha(text)],
+        ['l', 'zh'],
+        ['x', sha(text + '\n' + (o.tr ?? '') + '\n' + JSON.stringify(o.ctx ?? []) + (o.p ?? ''))],
+        ['n', Math.random().toString(36).slice(2)],
+      ],
+      content: '',
+    },
+    sk,
+  );
+  return { v: 3, text, ...o, ev };
+}
 const H = 'a'.repeat(64);
 
-test('a meme is looked at, researched on the web and explained; the next one who has it pays only for what it means in their talk', async () => {
-  const { s, calls } = service(provider());
+test('a sticker is named only by pictures that match it, researched under that name, and the next person needs no search', async () => {
+  const t = service({ research: FOUND });
   const a = generateSecretKey(),
     b = generateSecretKey();
-  assert.deepEqual(await s.ask(ask(a, H)), { ok: false, e: 'need-image' });
-  const first = whole(await s.ask(ask(a, H, { img: 'AAAA', ctx: [{ w: 'A', t: 'server down again' }], p: 'A' })));
-  assert.ok(first.ok && first.kept && first.seen.title === '鸡你太美' && first.here?.includes('可能'));
-  assert.deepEqual(calls.map(step), ['look', 'research', 'explain']);
-  assert.deepEqual(first.seen.sources, [
-    { site: 'baike.example.cn', url: 'https://baike.example.cn/a' },
-    { site: 'wiki.example.org', url: 'https://wiki.example.org/b' },
-  ]);
-  // the conversation goes to the explanation only: never to the look, never to a search
-  assert.ok(!/server down/.test(JSON.stringify(calls[0])) && !/server down/.test(JSON.stringify(calls[1])));
-  assert.match(JSON.stringify(calls[2]), /letters instead of names/);
-  // the same picture again: nothing new to pay without a conversation, words only with one
-  assert.ok(whole(await s.ask(ask(b, H))).kept);
-  assert.equal(calls.length, 3);
-  const ctx = whole(await s.ask(ask(b, H, { ctx: [{ w: 'B', t: '老板又改需求了' }], p: 'B' })));
-  assert.equal(ctx.here, '可能是在说：又要加班了');
-  assert.deepEqual(calls.slice(3).map(step), ['here']);
-  // what was said is kept nowhere
-  const db = fs.readFileSync((s as any).o.file);
+  assert.deepEqual(await t.s.ask(ask(a, H)), { ok: false, e: 'need-image' });
+  const r = whole(await t.s.ask(ask(a, H, { img: 'AAAA', ctx: [{ w: 'A', t: 'server down again' }], p: 'A' })));
+  assert.ok(r.ok && r.kept);
+  assert.deepEqual(t.steps(), ['look', 'same', 'research', 'explain']);
+  assert.equal(r.seen.title, 'Doro', 'the name the matching pages give, not the one research prefers');
+  // the pages that show the same picture come first: they are why it has this name; the unrelated look-alike is not among them
+  assert.deepEqual(
+    r.seen.sources.map((x: any) => x.site),
+    ['taptap.cn', 'op.gg', 'baike.test', 'wiki.test'],
+  );
+  assert.equal(r.lens?.left, 249);
+  assert.equal(t.serp.filter(p => p === '/search.json').length, 1);
+  // the picture check saw the picture and the thumbnails; the conversation went nowhere but into the explanation
+  const same = JSON.stringify(t.calls[1]);
+  assert.ok(/data:image\/png;base64,AQID/.test(same) && !/server down/.test(same));
+  assert.ok(!/server down/.test(JSON.stringify(t.calls[2])), 'never into research');
+  // knowledge is kept under the name visual evidence gave; what research called it becomes an alias
+  const lore = (t.s as any).db.prepare('SELECT card FROM lore').get();
+  assert.equal(JSON.parse(lore.card).name, 'Doro');
+  assert.ok(JSON.parse(lore.card).aliases.includes('Dorothy fan character'));
+  // the next person: no picture, no search, no look; only what it may mean in their talk
+  t.calls.length = 0;
+  const again = whole(await t.s.ask(ask(b, H, { ctx: [{ w: 'B', t: '老板又改需求了' }], p: 'B' })));
+  assert.ok(again.ok && again.kept && again.seen.title === 'Doro' && again.here?.includes('可能'));
+  assert.deepEqual(t.steps(), ['here']);
+  assert.equal(t.serp.filter(p => p === '/search.json').length, 1);
+  const db = fs.readFileSync(t.file);
   assert.ok(!db.includes(Buffer.from('老板')) && !db.includes(Buffer.from('server down')));
-  s.close();
+  t.s.close();
 });
-test('another picture of the same meme finds the knowledge again: no second research', async () => {
-  const { s, calls } = service(provider());
-  const a = generateSecretKey();
-  await s.ask(ask(a, H, { img: 'AAAA' }));
-  calls.length = 0;
-  // a crop of it with the same clues and no name: found by its signs, the model confirms
-  const r = whole(await s.ask(ask(a, 'b'.repeat(64), { img: 'BBBB' })));
-  assert.ok(r.ok && r.seen.title === '鸡你太美');
-  assert.deepEqual(calls.map(step), ['look', 'match', 'explain'], 'a match instead of a research');
-  s.close();
+test('a name the matches do not support, or a generic one, names nothing: the answer says it cannot tell', async () => {
+  for (const same of [
+    { same: [1], identity: 'Doro', work: '' },
+    { same: [1, 2], identity: '表情包', work: '' },
+    { same: [1, 2], identity: '', work: '' },
+  ]) {
+    const t = service({ same, look: { text: ['NEW'] } });
+    const r = whole(await t.s.ask(ask(generateSecretKey(), H, { img: 'AAAA' })));
+    assert.ok(r.ok && r.seen.unknown && !r.seen.title && !r.seen.what, JSON.stringify(same));
+    assert.deepEqual(r.seen.text, [{ o: 'NEW', t: '新' }], 'its words are still translated');
+    assert.deepEqual(t.steps(), ['look', 'same', 'words'], 'no research, no explanation of what it is');
+    assert.equal((t.s as any).db.prepare('SELECT COUNT(*) AS n FROM lore').get().n, 0, 'no knowledge');
+    t.s.close();
+  }
 });
-test('what one site says is used for this picture but not kept as knowledge', async () => {
-  const { s, calls } = service(provider({ sites: ['https://one.example.com/a', 'https://one.example.com/b'] }));
+test('when the month\u2019s community searches are used up, pictures are not named, nothing is kept, and the words still are translated', async () => {
+  const t = service({ look: { text: ['NEW'] } }, undefined, { month: 1, personDay: 5 });
   const a = generateSecretKey();
-  assert.ok(whole(await s.ask(ask(a, H, { img: 'AAAA' }))).seen.title);
-  calls.length = 0;
-  await s.ask(ask(a, 'c'.repeat(64), { img: 'CCCC' }));
-  assert.deepEqual(calls.map(step), ['look', 'research', 'explain'], 'nothing to find again: researched anew');
-  assert.equal(s.report().knowledge, 0);
-  s.close();
+  const first = whole(await t.s.ask(ask(a, H, { img: 'AAAA' })));
+  assert.equal(first.lens?.left, 0);
+  t.calls.length = 0;
+  const r = whole(await t.s.ask(ask(a, 'b'.repeat(64), { img: 'BBBB' })));
+  assert.ok(r.ok && r.seen.unavailable === 'month' && !r.seen.title && !r.kept);
+  assert.deepEqual(r.seen.text, [{ o: 'NEW', t: '新' }]);
+  assert.deepEqual(t.steps(), ['look', 'words'], 'no picture check, no research, no guess');
+  assert.equal(t.serp.filter(p => p === '/search.json').length, 1);
+  // nothing was kept, so next month it is looked for
+  assert.equal((t.s as any).db.prepare('SELECT COUNT(*) AS n FROM kept WHERE h = ?').get('b'.repeat(64)).n, 0);
+  // a program before 0.6.13 shows only the fields it knows: it gets the reason as a sentence
+  const old = whole(await t.s.ask({ ...ask(a, 'c'.repeat(64), { img: 'CCCC' }), v: undefined }));
+  assert.match(old.seen.what, /识图次数已用完/);
+  t.s.close();
 });
-test('a private picture is explained, never researched, and nothing of it is kept', async () => {
-  const { s, calls } = service(provider({ pub: false }));
+test('one person cannot use up the community\u2019s searches, and SerpApi\u2019s own counter keeps ours honest', async () => {
+  const t = service({ lens: { used: 240, of: 250 } }, undefined, { month: 250, personDay: 1 });
   const a = generateSecretKey();
-  const r = whole(await s.ask(ask(a, H, { img: 'AAAA' })));
-  assert.ok(r.ok && !r.kept);
-  assert.deepEqual(calls.map(step), ['look', 'explain']);
-  assert.deepEqual(await s.ask(ask(a, H)), { ok: false, e: 'need-image' }, 'nothing kept');
-  s.close();
+  const r = whole(await t.s.ask(ask(a, H, { img: 'AAAA' })));
+  assert.deepEqual(r.lens, { left: 10, of: 250 }, 'SerpApi counted more than we did');
+  const r2 = whole(await t.s.ask(ask(a, 'b'.repeat(64), { img: 'BBBB' })));
+  assert.equal(r2.seen.unavailable, 'person');
+  t.s.close();
+});
+test('a private picture is never searched, never named and never kept', async () => {
+  const t = service({ look: { public: false, text: ['Hi'] } });
+  const a = generateSecretKey();
+  const r = whole(await t.s.ask(ask(a, H, { img: 'AAAA' })));
+  assert.ok(r.ok && r.seen.private && !r.kept);
+  assert.deepEqual(t.steps(), ['look', 'words']);
+  assert.equal(t.serp.length, 0);
+  assert.deepEqual(await t.s.ask(ask(a, H)), { ok: false, e: 'need-image' }, 'nothing kept');
+  t.s.close();
+});
+test('a wrong explanation can be made again: the identity it stood on goes, the knowledge stays', async () => {
+  const o: Stand = {};
+  const t = service(o);
+  const a = generateSecretKey();
+  await t.s.ask(ask(a, H, { img: 'AAAA' }));
+  o.same = { same: [1, 2], identity: 'Doro看报纸', work: 'NIKKE' };
+  t.calls.length = 0;
+  const r = whole(await t.s.ask(ask(a, H, { img: 'AAAA', redo: true })));
+  assert.equal(r.seen.title, 'Doro看报纸');
+  assert.deepEqual(t.steps(), ['same', 'research', 'explain'], 'the look stays; the search runs again');
+  assert.equal(r.lens?.left, 248);
+  assert.equal((t.s as any).db.prepare('SELECT COUNT(*) AS n FROM lore').get().n, 2);
+  t.s.close();
+});
+test('a picture the search could not name is looked for again after a week', async () => {
+  const clock = { t: Date.now() };
+  const o: Stand = { same: { same: [], identity: '' } };
+  const t = service(o, undefined, undefined, clock);
+  const a = generateSecretKey();
+  assert.ok(whole(await t.s.ask(ask(a, H, { img: 'AAAA' }))).seen.unknown);
+  assert.ok(whole(await t.s.ask(ask(a, H))).seen.unknown, 'the same week: kept');
+  clock.t += 8 * 864e5;
+  o.same = undefined;
+  assert.deepEqual(await t.s.ask(ask(a, H, { at: clock.t })), { ok: false, e: 'need-image' });
+  assert.equal(whole(await t.s.ask(ask(a, H, { img: 'AAAA', at: clock.t }))).seen.title, 'Doro');
+  t.s.close();
+});
+test('a message is explained in one call; a reference is researched by itself, never with the message; nothing of it is kept', async () => {
+  const o: Stand = {};
+  const t = service(o);
+  const a = generateSecretKey();
+  const r = whole(
+    await t.s.ask(
+      askText(a, 'go touch grass lol', { tr: '去摸草吧哈哈', ctx: [{ w: 'A', t: 'I played 12 hours' }], p: 'B' }),
+    ),
+  );
+  assert.ok(r.ok && r.seen.kind === 'text' && r.seen.what && r.seen.points.length === 1 && r.seen.tone);
+  assert.deepEqual(t.steps(), ['meaning']);
+  // the knowledge this computer had about words in it goes along
+  t.calls.length = 0;
+  o.meaning = { what: '他在用一个梗', points: [], tone: '', lookup: ['鸡你太美'] };
+  const r2 = whole(await t.s.ask(askText(a, '你这操作鸡你太美', { known: [{ w: '操作', g: 'a move in a game' }] })));
+  assert.deepEqual(t.steps(), ['meaning', 'reference', 'meaning']);
+  assert.ok(/a move in a game/.test(JSON.stringify(t.calls[0])));
+  const research = JSON.stringify(t.calls[1]);
+  assert.ok(/鸡你太美/.test(research) && !/操作/.test(research), 'the reference goes alone');
+  assert.equal(r2.seen.sources.length, 2);
+  // the second time the reference is known: no research
+  t.calls.length = 0;
+  await t.s.ask(askText(a, '鸡你太美又来了'));
+  assert.deepEqual(t.steps(), ['meaning'], 'knowledge found in the text, no lookup needed');
+  const db = fs.readFileSync(t.file);
+  assert.ok(
+    !db.includes(Buffer.from('touch grass')) &&
+      !db.includes(Buffer.from('12 hours')) &&
+      !db.includes(Buffer.from('这操作')),
+  );
+  t.s.close();
 });
 test('nothing is spent beyond the limits, and a request counts once', async () => {
-  const { s, calls } = service(provider({ pub: false }), { day: 1, month: 5, personDay: 0.006 });
+  const t = service({ look: { public: false, text: ['Hi'] } }, { day: 1, month: 5, personDay: 0.005 });
   const a = generateSecretKey();
   const one = ask(a, 'b'.repeat(64), { img: 'AAAA' });
-  assert.ok((await s.ask(one)).ok);
-  assert.deepEqual(await s.ask(one), { ok: false, e: 'bad' }, 'the same signed request again');
-  const n = calls.length;
-  assert.deepEqual(await s.ask(ask(a, 'c'.repeat(64), { img: 'AAAA' })), { ok: false, e: 'person-day' });
-  assert.equal(calls.length, n, 'refused before any call');
-  s.setLimit('month', 0);
-  assert.deepEqual(await s.ask(ask(generateSecretKey(), 'd'.repeat(64), { img: 'AAAA' })), { ok: false, e: 'off' });
+  assert.ok((await t.s.ask(one)).ok);
+  assert.deepEqual(await t.s.ask(one), { ok: false, e: 'bad' }, 'the same signed request again');
+  const n = t.calls.length;
+  assert.deepEqual(await t.s.ask(ask(a, 'c'.repeat(64), { img: 'AAAA' })), { ok: false, e: 'person-day' });
+  assert.equal(t.calls.length, n, 'refused before any call');
+  t.s.setLimit('month', 0);
+  assert.deepEqual(await t.s.ask(ask(generateSecretKey(), 'd'.repeat(64), { img: 'AAAA' })), { ok: false, e: 'off' });
   // the picture belongs to the signature: another picture under the same signature is refused
   const forged = { ...ask(a, 'e'.repeat(64), { img: 'AAAA' }), img: 'BBBB' };
-  assert.deepEqual(await s.ask(forged), { ok: false, e: 'bad' });
-  s.close();
+  assert.deepEqual(await t.s.ask(forged), { ok: false, e: 'bad' });
+  // and the words to theirs
+  const text = askText(a, 'hello');
+  assert.deepEqual(await t.s.ask({ ...text, text: 'something else' }), { ok: false, e: 'bad' });
+  t.s.close();
 });
 test('a picture too big for one request arrives in pieces under one signature', async () => {
-  const { s, calls } = service(provider({ pub: false }));
+  const t = service({ look: { public: false, text: ['Hi'] } });
   const a = generateSecretKey(),
     img = 'QUJD'.repeat(30),
     whole1 = ask(a, 'f'.repeat(64), { img }),
     piece = (i: number) => ({ ...whole1, img: img.slice(i * 40, (i + 1) * 40), i, n: 3 });
-  assert.deepEqual(await s.ask(piece(2)), { ok: true, more: true });
-  assert.deepEqual(await s.ask(piece(0)), { ok: true, more: true });
-  const r = whole(await s.ask(piece(1)));
-  assert.ok(r.ok && r.seen.what);
-  assert.match(JSON.stringify(calls[0]), new RegExp(img));
-  // pieces of another picture under the same signature do not check out
+  assert.deepEqual(await t.s.ask(piece(2)), { ok: true, more: true });
+  assert.deepEqual(await t.s.ask(piece(0)), { ok: true, more: true });
+  const r = whole(await t.s.ask(piece(1)));
+  assert.ok(r.ok && r.seen.private);
+  assert.match(JSON.stringify(t.calls[0]), new RegExp(img));
   const other = ask(a, '9'.repeat(64), { img });
-  await s.ask({ ...other, img: 'XXXX', i: 0, n: 2 });
-  assert.deepEqual(await s.ask({ ...other, img: img.slice(4), i: 1, n: 2 }), { ok: false, e: 'bad' });
-  s.close();
-});
-test('a picture whose look names the meme by one of its aliases takes the knowledge straight away', async () => {
-  let look: object = {};
-  const { s, calls } = service(b => provider({ look })(b));
-  const a = generateSecretKey();
-  await s.ask(ask(a, H, { img: 'AAAA' }));
-  look = {
-    candidates: [{ name: '只因你太美', why: 'the outfit' }],
-    clues: ['something else entirely'],
-    associations: [],
-  };
-  calls.length = 0;
-  const r = whole(await s.ask(ask(a, 'd'.repeat(64), { img: 'DDDD' })));
-  assert.equal(r.seen.title, '鸡你太美');
-  assert.deepEqual(calls.map(step), ['look', 'explain'], 'no match call, no research');
-  s.close();
-});
-test('what research did not find is looked for again after a day, and says so meanwhile', async () => {
-  const clock = { t: Date.now() };
-  let found = false;
-  const { s, calls } = service(
-    b =>
-      step(b) === 'research'
-        ? { __pages: ['https://a.example/x', 'https://b.example/y'], body: found ? FOUND : { found: false } }
-        : provider()(b),
-    undefined,
-    clock,
-  );
-  const a = generateSecretKey();
-  const miss = whole(await s.ask(ask(a, H, { img: 'AAAA' })));
-  assert.ok(miss.ok && miss.seen.unfound && !miss.seen.sources);
-  assert.deepEqual(calls.map(step), ['look', 'research', 'explain']);
-  // the same day: the kept explanation, nothing paid
-  calls.length = 0;
-  assert.ok(whole(await s.ask(ask(a, H))).seen.unfound);
-  assert.equal(calls.length, 0);
-  // a day later: research again, no picture needed
-  clock.t += 864e5 + 1;
-  found = true;
-  const hit = whole(await s.ask(ask(a, H, { at: clock.t })));
-  assert.equal(hit.seen.title, '鸡你太美');
-  assert.ok(!hit.seen.unfound && hit.seen.sources?.length === 2);
-  assert.deepEqual(calls.map(step), ['research', 'explain']);
-  s.close();
-});
-test('explanations kept before research existed are made again', async () => {
-  const { s, calls } = service(provider());
-  const old = { text: [], what: 'a man in suspenders', joke: '', origin: '', use: '' };
-  (s as any).db
-    .prepare('INSERT INTO kept VALUES (?, ?, ?, ?, ?, 0)')
-    .run(H, 'zh', JSON.stringify(old), Date.now(), Date.now());
-  const a = generateSecretKey();
-  assert.deepEqual(await s.ask(ask(a, H)), { ok: false, e: 'need-image' }, 'the old explanation is not served');
-  const r = whole(await s.ask(ask(a, H, { img: 'AAAA' })));
-  assert.equal(r.seen.title, '鸡你太美');
-  assert.ok(!('v' in r.seen), 'the mark stays on the server');
-  assert.deepEqual(calls.map(step), ['look', 'research', 'explain']);
-  s.close();
-});
-test('what research only thinks likely is explained as probable, and not kept for other pictures', async () => {
-  const { s, calls } = service(b =>
-    step(b) === 'research'
-      ? { __pages: ['https://a.example/x', 'https://b.example/y'], body: { ...FOUND, certain: false } }
-      : provider()(b),
-  );
-  const r = whole(await s.ask(ask(generateSecretKey(), H, { img: 'AAAA' })));
-  assert.ok(r.ok && r.seen.sources?.length === 2 && !r.seen.unfound);
-  assert.match(JSON.stringify(calls.find(b => step(b) === 'explain')), /identity_confirmed\\":false/);
-  assert.equal(s.report().knowledge, 0);
-  s.close();
+  await t.s.ask({ ...other, img: 'XXXX', i: 0, n: 2 });
+  assert.deepEqual(await t.s.ask({ ...other, img: img.slice(4), i: 1, n: 2 }), { ok: false, e: 'bad' });
+  t.s.close();
 });

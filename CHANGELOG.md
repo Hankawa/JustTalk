@@ -2,6 +2,18 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.13 – 2026-12-20
+
+Patch: earlier programs keep explaining pictures and get the reason as a sentence when nothing is named; explaining messages needs 0.6.13.
+
+- "什么意思？" for every message: text, the words of voice messages, pictures, stickers and animations (`app.explain`, research 32 §9)
+- Pictures are named only from visual evidence: Google Lens through SerpApi (`SERPAPI_KEY`), then the picture check (the vision model compares the picture with the matches' thumbnails and names it from the titles of at least two that show the same thing). Research explains that identity and cannot rename it. Without evidence the answer says it cannot tell and translates the picture's words; nothing is kept as knowledge
+- The community's Lens searches: `LENS_MONTH` (250) and `LENS_PERSON_DAY` (5), also on `/admin`, synced with SerpApi's account counter; every picture answer carries `lens {left, of}` and the card shows it
+- Messages: one call explains the meaning, the language and culture behind it, the tone, what the translation lost and what the sender may mean; this computer's lexicon hits go along; an unsure public reference is researched by itself, without the message; nothing of the message is kept
+- Written for a reader outside the source culture (original words, romanisation, literal meanings, how puns sound alike, one line on unknown people and events); three layers: what it is, why it spread, what the sender may mean
+- "Wrong? Explain again" (`redo`): drops a picture's kept explanation and identity
+- Explanations kept before 0.6.13 are not reused (`KEPT_V` 3); the consent notice is new (`meaningTold`)
+
 ## 0.6.12 – 2026-12-20
 
 Patch: the picture service changes on our server; clients show one more line, earlier clients ignore it.

@@ -403,7 +403,7 @@ export function MsgRow({
             {m.f && media && !sticker && <FilePicture f={m.f} who={m.who} g={g} list={cv?.list ?? [m]} />}
             {m.f && m.x?.v && isAudio(m.f) && <Voice f={m.f} sec={m.x.v} get={get} />}
             {m.f && !media && !sticker && !(m.x?.v && isAudio(m.f)) && <FileCard f={m.f} who={m.who} g={g} />}
-            {(m.ex || app.explaining(m.id)) && <Explain ex={m.ex} />}
+            {(m.ex || app.explaining(m.id)) && (m.p || isImage(m.f)) && <Explain ex={m.ex} w={w} id={m.id} />}
             {m.x?.q && <PollCard q={m.x.q} o={m.o} id={m.id} w={w} />}
             {/* dir: Arabic reads from the right, in any interface */}
             {!!words && (
@@ -412,6 +412,7 @@ export function MsgRow({
               </p>
             )}
             {under && <small dir="auto">{under}</small>}
+            {(m.ex || app.explaining(m.id)) && !(m.p || isImage(m.f)) && <Explain ex={m.ex} w={w} id={m.id} />}
           </div>
           <Reactions o={m.o} mine={s.me.pk} react={react} />
         </div>
@@ -483,11 +484,11 @@ export function MsgRow({
           />
         )}
         {m.p && s.pics[m.p] && <Item icon="star" label={t('stk.keep')} act={close(() => void keepPicture(m.p!))} />}
-        {w && app.picOffered && !m.ex && (m.p || isImage(m.f)) && (
+        {w && app.picOffered && !m.ex && (m.p || isImage(m.f) || (!mine && !!words)) && (
           <Item
             icon="info"
-            label={t('pic.explain')}
-            act={close(() => (s.set.picTold ? void app.explainPicture(w, m.id) : setAsk(true)))}
+            label={t('meaning')}
+            act={close(() => (s.set.meaningTold ? void app.explain(w, m.id) : setAsk(true)))}
           />
         )}
         {m.f && (
@@ -516,9 +517,9 @@ export function MsgRow({
       </Float>
       {!mine && <PersonMenu m={who} pk={m.who} g={g} />}
       {ask && w && (
-        <Dialog title={t('pic.explain')} onClose={() => setAsk(false)}>
+        <Dialog title={t('meaning')} onClose={() => setAsk(false)}>
           <div className="stack">
-            <p>{t('pic.ask.d')}</p>
+            <p>{t('meaning.ask.d')}</p>
             <div className="acts end">
               <button className="btn soft" onClick={() => setAsk(false)}>
                 {t('cancel')}
@@ -527,11 +528,11 @@ export function MsgRow({
                 className="btn main"
                 onClick={() => {
                   setAsk(false);
-                  app.setSetting({ picTold: true });
-                  void app.explainPicture(w, m.id);
+                  app.setSetting({ meaningTold: true });
+                  void app.explain(w, m.id);
                 }}
               >
-                {t('pic.explain')}
+                {t('meaning.go')}
               </button>
             </div>
           </div>
@@ -540,8 +541,17 @@ export function MsgRow({
     </div>
   );
 }
-/** A picture explained: its words, what it shows, the joke, where it comes from, how it is used, and what it may mean here, said as a possibility. */
-function Explain({ ex }: { ex?: Explained }) {
+/** Why a picture could not be looked for. */
+const NO_LENS = {
+  month: 'meaning.no.month',
+  person: 'meaning.no.person',
+  none: 'meaning.no.none',
+  failed: 'meaning.no.failed',
+} as const;
+/** "什么意思？": for a message its meaning, the words and references in it, the tone, what the translation lost; for a picture its words, what it is
+ *  (only when visual evidence named it), the joke, where it comes from, how it is used, or why it cannot be told; what it may mean here, said as a
+ *  possibility; the sources; the community's picture searches left; and a way to ask again when it is wrong. */
+function Explain({ ex, w, id }: { ex?: Explained; w?: Where; id: string }) {
   const t = useT();
   if (!ex)
     return (
@@ -549,6 +559,18 @@ function Explain({ ex }: { ex?: Explained }) {
         <Spin />
       </div>
     );
+  const why = ex.private
+    ? 'meaning.private'
+    : ex.unavailable
+      ? NO_LENS[ex.unavailable]
+      : ex.unknown || ex.unfound
+        ? 'meaning.unknown'
+        : '';
+  // three layers: what or who it is; why it is known and spread (the language and culture behind it); what the sender may mean
+  const text = ex.kind === 'text',
+    culture = text ? !!(ex.points?.length || ex.missed) : !!(ex.origin || ex.joke || ex.use),
+    intent = !!(ex.tone || ex.here),
+    heads = [!!(ex.title || ex.what), culture, intent].filter(Boolean).length > 1;
   return (
     <div className="picnote" dir="auto">
       {ex.title && <b className="title">{ex.title}</b>}
@@ -558,28 +580,49 @@ function Explain({ ex }: { ex?: Explained }) {
           {x.t && x.t !== x.o && <> · {x.t}</>}
         </p>
       ))}
+      {why && <p className="why">{t(why)}</p>}
       {ex.what && <p>{ex.what}</p>}
-      {ex.joke && (
-        <p>
-          <b>{t('pic.joke')}</b> {ex.joke}
-        </p>
+      {culture && (
+        <div className="layer">
+          {heads && <h5>{t(text ? 'meaning.know' : 'meaning.spread')}</h5>}
+          {ex.origin && <p>{ex.origin}</p>}
+          {ex.joke && (
+            <p>
+              <b>{t('pic.joke')}</b> {ex.joke}
+            </p>
+          )}
+          {ex.use && (
+            <p>
+              <b>{t('pic.use')}</b> {ex.use}
+            </p>
+          )}
+          {ex.points?.map((x, i) => (
+            <p key={i}>
+              <b>{x.t}</b> {x.n}
+            </p>
+          ))}
+          {ex.missed && (
+            <p>
+              <b>{t('meaning.missed')}</b> {ex.missed}
+            </p>
+          )}
+        </div>
       )}
-      {ex.origin && (
-        <p>
-          <b>{t('pic.origin')}</b> {ex.origin}
-        </p>
+      {intent && (
+        <div className="layer here">
+          {heads && <h5>{t('meaning.here')}</h5>}
+          {ex.tone && (
+            <p>
+              <b>{t('meaning.tone')}</b> {ex.tone}
+            </p>
+          )}
+          {ex.here && (
+            <p>
+              {!heads && <b>{t('pic.here')}</b>} {ex.here}
+            </p>
+          )}
+        </div>
       )}
-      {ex.use && (
-        <p>
-          <b>{t('pic.use')}</b> {ex.use}
-        </p>
-      )}
-      {ex.here && (
-        <p className="here">
-          <b>{t('pic.here')}</b> {ex.here}
-        </p>
-      )}
-      {ex.unfound && <small className="sources">{t('pic.unfound')}</small>}
       {!!ex.sources?.length && (
         <small className="sources">
           {t('pic.sources')}{' '}
@@ -597,6 +640,14 @@ function Explain({ ex }: { ex?: Explained }) {
           ))}
         </small>
       )}
+      <small className="sources">
+        {ex.lens && <span>{t('meaning.lens', { n: ex.lens.left, m: ex.lens.of })}</span>}
+        {w && (
+          <button className="link" onClick={() => void app.explain(w, id, true)}>
+            {t('meaning.redo')}
+          </button>
+        )}
+      </small>
     </div>
   );
 }

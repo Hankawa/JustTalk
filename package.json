@@ -1,7 +1,7 @@
 {
   "name": "justtalk",
   "productName": "JustChat",
-  "version": "0.6.12",
+  "version": "0.6.13",
   "description": "Voice chat where everyone speaks their own language and hears everyone else in theirs.",
   "license": "Apache-2.0",
   "private": true,

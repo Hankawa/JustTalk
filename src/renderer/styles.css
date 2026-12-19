@@ -4142,3 +4142,25 @@ dialog .dlg > input.fwdq {
 .bub .picnote .sources a {
   color: inherit;
 }
+.bub .picnote .why {
+  color: var(--dim);
+}
+.bub .picnote .layer {
+  display: grid;
+  gap: 4px;
+}
+.bub .picnote .layer h5 {
+  margin: 4px 0 0;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+}
+.bub .picnote .sources .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

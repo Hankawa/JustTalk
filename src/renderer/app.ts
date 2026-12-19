@@ -1,7 +1,7 @@
 // Application state and behaviour. The UI only reads `state` and calls methods here.
 import { ClipReceiver, ClipSender, Mixer, speechTail } from './audio.ts';
 import { Knowledge, narrow } from './knowledge.ts';
-import { explained, wanted } from '../shared/lexicon.ts';
+import { explained, Lexicon, wanted, type Hit } from '../shared/lexicon.ts';
 import { EngineClient, jt, type CardInfo, type CloudState, type Source } from './engine-client.ts';
 import { FPS, Screens, type ScreenKind, type ScreenMode } from '../net/screens.ts';
 import { feedOf } from './feed.ts';
@@ -184,6 +184,7 @@ export interface Settings {
   /** has been told that the voice is learned */
   learnTold: boolean;
   /** has read, once, what explaining a picture sends and to whom (0.6.7) */ picTold: boolean;
+  /** has read, once, what "什么意思？" sends and to whom: words too, and pictures to Google Lens (0.6.13) */ meaningTold: boolean;
 }
 /** How somebody appears everywhere: their picture, or a generated face in their colour. */
 export interface Look {
@@ -540,6 +541,7 @@ const DEF: Settings = {
   voiceAsked: false,
   learnTold: false,
   picTold: false,
+  meaningTold: false,
 };
 if (jt.web) Object.assign(DEF, { notify: false, tray: false, autoUpdate: false });
 /** One conversation of a group, as a key for unread numbers. */
@@ -550,6 +552,14 @@ interface Setting {
 }
 export const spot = (secret: string, ch?: string) => (ch ? secret + ':' + ch : secret);
 /** They would need a translation to understand each other. */
+/** What a title from the knowledge is, for the explainer (src/shared/lexicon.ts Title.k). */
+const TITLE_KIND: Record<string, string> = {
+  g: 'a game',
+  f: 'a film',
+  t: 'a series',
+  a: 'an anime',
+  x: 'a technology',
+};
 const apart = (s: Member, l: Member) => !!s.hears[0] && !!l.hears[0] && !l.hears.includes(s.hears[0]);
 const pic = (x: unknown) => (isPicture(x) ? x : undefined);
 /** The newest acts that fit into one letter. */
@@ -3119,26 +3129,41 @@ export class App {
       void jt.save('gmsgs', this.state.gmsgs);
     }
   }
-  // ---- pictures explained (0.6.7, server/cloud/picture.ts) ---------------------------------------------------------------------
-  /** pictures can be explained: our server offers it, and this program may ask our server at all */
+  // ---- "什么意思？" (pictures since 0.6.7, messages since 0.6.13; server/cloud/picture.ts) -----------------------------------------------
+  /** our server explains messages and pictures, and this program may ask our server at all */
   picOffered = false;
   private picBusy = new Set<string>();
   explaining(id: string) {
     return this.picBusy.has(id);
   }
-  /** What a picture shows and says, why it is funny, where it comes from; and from the last messages, what its sender may mean. Asked when the person
-   *  wants it, never by itself. The server keeps the explanation of a public picture under its fingerprint, never the conversation; names go as letters. */
-  async explainPicture(w: Where, id: string) {
+  /** What a message, a voice message's words or a picture means: the language and culture behind it, the tone, what was lost in translation,
+   *  for a picture what it is (named only from visual evidence) and its background; from the last messages, what its sender may mean. Asked when
+   *  the person wants it, never by itself. Names go as letters. The server keeps the explanation of a public picture under its fingerprint, never a
+   *  message or the conversation. `redo`: the last explanation was wrong. */
+  async explain(w: Where, id: string, redo = false) {
     if (w.k === 'call' || this.picBusy.has(id)) return;
-    const l: { id: string; who: string; text: string; p?: string; f?: FileRef }[] =
+    const l: {
+        id: string;
+        who: string;
+        text: string;
+        p?: string;
+        f?: FileRef;
+        heard?: string;
+        out?: string;
+        o?: any;
+      }[] =
         w.k === 'd'
           ? (this.state.dms[w.pk] ?? []).map(m => ({ ...m, who: m.mine ? this.state.me.pk : w.pk }))
           : this.messagesOf(w.secret, w.ch),
       i = l.findIndex(m => m.id === id),
       m = l[i];
-    if (!m || (!m.p && !m.f)) return;
-    const h = m.p ?? m.f!.h,
-      letters = new Map<string, string>(),
+    if (!m) return;
+    const picture = !!(m.p || (m.f && /^image\//.test(m.f.m ?? ''))),
+      words = picture
+        ? ''
+        : (m.o?.edit?.text ?? (m.f && m.text === fileLine(m.f) ? '' : m.text || m.heard || '')).slice(0, 1500);
+    if (!picture && !words) return;
+    const letters = new Map<string, string>(),
       letter = (pk: string) => {
         if (!letters.has(pk)) letters.set(pk, String.fromCharCode(65 + letters.size));
         return letters.get(pk)!;
@@ -3150,16 +3175,25 @@ export class App {
         .map(x => ({ w: letter(x.who), t: x.text.slice(0, 300) })),
       lang = this.state.me.hears[0];
     this.picBusy.add(id);
+    if (redo) this.patchMsg(w, id, { ex: undefined });
     this.up({});
     try {
-      let r = await this.askPicture(h, lang, ctx, p);
-      if (!r.ok && r.e === 'need-image') {
-        const img = await this.pictureBytes(m, w);
-        if (!img) return void this.toast('pic.x.fail', 'bad');
-        r = await this.askPicture(h, lang, ctx, p, img);
+      let r: any;
+      if (picture) {
+        const h = m.p ?? m.f!.h;
+        r = await this.askPicture(h, lang, ctx, p, undefined, redo);
+        if (!r.ok && r.e === 'need-image') {
+          const img = await this.pictureBytes(m, w);
+          if (!img) return void this.toast('pic.x.fail', 'bad');
+          r = await this.askPicture(h, lang, ctx, p, img, redo);
+        }
+      } else {
+        const tr = m.out && m.out !== words && !m.o?.edit ? m.out : '';
+        const sl = m.who === this.state.me.pk ? lang : (this.friend(m.who)?.hears[0] ?? this.member(m.who)?.lang ?? '');
+        r = await this.askText(words, tr, sl, lang, ctx, p, await this.knownFor(words, m.who), redo);
       }
       if (!r.ok) return void this.toast(/limit|day/.test(r.e) ? 'pic.x.limit' : 'pic.x.fail', 'bad');
-      let ex: Explained = { ...r.seen, ...(r.here ? { here: r.here } : {}) };
+      let ex: Explained = { ...r.seen, ...(r.here ? { here: r.here } : {}), ...(r.lens ? { lens: r.lens } : {}) };
       // kept in another language: this computer translates it, rather than paying for it again
       if (r.lang !== lang) ex = await this.translateExplained(ex);
       this.patchMsg(w, id, { ex });
@@ -3170,18 +3204,41 @@ export class App {
       this.up({});
     }
   }
+  /** Public knowledge this computer has about words in a message (titles, slang: src/shared/lexicon.ts), for the explanation to stand on. */
+  private async knownFor(text: string, pk: string): Promise<{ w: string; g: string }[]> {
+    if (!this.mayAskHome) return [];
+    try {
+      const theirs = this.friend(pk)?.hears[0] ?? this.member(pk)?.lang,
+        langs = [...new Set([theirs, this.state.me.hears[0]].filter((x): x is Lang => !!x))],
+        shards = narrow(
+          await this.knowledge.get(wanted({ texts: [text], speakers: langs.map(lang => ({ lang })) })),
+          langs,
+        );
+      return new Lexicon(shards, langs).find(text, 4).flatMap((h: Hit) => {
+        const g = h.slang
+          ? h.slang.g
+          : h.title
+            ? `${TITLE_KIND[h.title.k]}${h.title.y ? ` (${h.title.y})` : ''}: ${[...new Set(Object.values(h.title.n).flat())].slice(0, 4).join(' / ')}`
+            : '';
+        return g ? [{ w: h.said, g: g.slice(0, 300) }] : [];
+      });
+    } catch {
+      return [];
+    }
+  }
   private async translateExplained(e: Explained): Promise<Explained> {
     const tr = async (s: string) => (s ? ((await this.translateText(s)) ?? s) : s);
     return {
+      ...e,
       ...(e.title ? { title: await tr(e.title) } : {}),
       text: await Promise.all(e.text.map(async x => ({ o: x.o, t: await tr(x.t) }))),
       what: await tr(e.what),
       joke: await tr(e.joke),
       origin: await tr(e.origin),
       use: await tr(e.use),
-      ...(e.here ? { here: e.here } : {}),
-      ...(e.sources ? { sources: e.sources } : {}),
-      ...(e.unfound ? { unfound: true } : {}),
+      ...(e.points ? { points: await Promise.all(e.points.map(async x => ({ t: x.t, n: await tr(x.n) }))) } : {}),
+      ...(e.tone ? { tone: await tr(e.tone) } : {}),
+      ...(e.missed ? { missed: await tr(e.missed) } : {}),
     };
   }
   private async askPicture(
@@ -3190,6 +3247,7 @@ export class App {
     ctx: { w: string; t: string }[],
     p: string,
     img?: string,
+    redo = false,
   ): Promise<any> {
     const base = jt.web ? jt.web.base : WEB_HOME,
       x = bytesToHex(sha(utf8((img ?? '') + JSON.stringify(ctx) + p))),
@@ -3216,12 +3274,45 @@ export class App {
       r = await fetch(base + 'api/picture' + (this.uncounted ? '?uncounted' : ''), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ev, ctx, p, ...piece }),
-        signal: AbortSignal.timeout(60_000),
+        body: JSON.stringify({ ev, ctx, p, v: 3, ...(redo ? { redo: true } : {}), ...piece }),
+        signal: AbortSignal.timeout(90_000),
       }).then(x => x.json());
       if (!r.ok || !r.more) return r;
     }
     return r;
+  }
+  /** A message's words, the translation I saw, and the conversation, signed together. */
+  private async askText(
+    text: string,
+    tr: string,
+    sl: string,
+    lang: string,
+    ctx: { w: string; t: string }[],
+    p: string,
+    known: { w: string; g: string }[],
+    redo: boolean,
+  ): Promise<any> {
+    const base = jt.web ? jt.web.base : WEB_HOME,
+      ev = finalizeEvent(
+        {
+          kind: 25058,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [
+            ['h', bytesToHex(sha(utf8(text)))],
+            ['l', lang],
+            ['x', bytesToHex(sha(utf8(text + '\n' + tr + '\n' + JSON.stringify(ctx) + p)))],
+            ['n', token(12)],
+          ],
+          content: '',
+        },
+        this.sk,
+      );
+    return fetch(base + 'api/picture' + (this.uncounted ? '?uncounted' : ''), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ev, text, tr, sl, ctx, p, known, v: 3, ...(redo ? { redo: true } : {}) }),
+      signal: AbortSignal.timeout(90_000),
+    }).then(x => x.json());
   }
   /** The picture for the vision model: a group's picture as it is; a file drawn again at most 1280 pixels wide (the first frame of a moving one). */
   private async pictureBytes(m: { who: string; p?: string; f?: FileRef }, w: Where): Promise<string | undefined> {

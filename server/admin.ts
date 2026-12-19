@@ -79,7 +79,12 @@ export function admin(
       need(g).purse.set('limit.' + b.k, String(Number(b.v)));
     },
     picLimit: b => {
-      if (!o.pictures || !['day', 'month', 'personDay'].includes(b.k) || !(Number(b.v) >= 0)) throw new Error('limit');
+      if (
+        !o.pictures ||
+        !['day', 'month', 'personDay', 'lensMonth', 'lensPersonDay'].includes(b.k) ||
+        !(Number(b.v) >= 0)
+      )
+        throw new Error('limit');
       o.pictures.setLimit(b.k, Number(b.v));
     },
     code: b => {

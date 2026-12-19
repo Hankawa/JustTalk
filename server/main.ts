@@ -262,11 +262,14 @@ export async function start(o: Options) {
       } catch {
         return json(r, 400, { ok: false, e: 'bad' });
       }
+      // what happened, for the operator's counts: never what was asked or answered
+      const n = 'n' in a ? a.n : undefined;
+      if ('n' in a) delete a.n;
       if (
         (!a.ok || !('more' in a)) &&
         (o.countTests || !(/[?&]uncounted\b/.test(q.url ?? '') || localOrigin(q.headers.origin)))
       )
-        count(!a.ok ? 'pic.no.' + a.e : 'kept' in a && a.kept ? 'pic.kept' : 'pic.ask');
+        count('meaning.' + (!a.ok ? 'no.' + a.e : (n ?? 'ask')));
       return json(r, 200, a);
     }
     if (q.method === 'OPTIONS' && (p === '/api/stat' || p === '/api/rate' || p === '/api/picture')) {
@@ -424,6 +427,17 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
               month: +(e.PIC_USD_MONTH ?? 5),
               personDay: +(e.PIC_USD_PERSON_DAY ?? 0.05),
             },
+            // the community's Google Lens searches: SerpApi's free plan, shared; without a key pictures are not named
+            ...((e.SERPAPI_KEY ?? '').length > 10
+              ? {
+                  lens: {
+                    key: e.SERPAPI_KEY!,
+                    base: e.SERPAPI_BASE,
+                    month: +(e.LENS_MONTH ?? 250),
+                    personDay: +(e.LENS_PERSON_DAY ?? 5),
+                  },
+                }
+              : {}),
           }),
         }
       : {}),

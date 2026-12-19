@@ -1,6 +1,7 @@
-// A picture explained (0.6.7): somebody in a group asks what a meme means, reads the one-time notice, and gets its words, what it shows, the joke and
-// what it may mean here; a second person asks about the same picture and the provider never sees it again. The provider is a stand-in on this
-// computer; nothing leaves the test.   node test/e2e/picture.mjs [--built]
+// "什么意思？" (0.6.13; pictures since 0.6.7): somebody in a group asks what a meme and a message mean, reads the one-time notice, and gets what the
+// picture is (named only by pictures that match it), its words, the joke, where it comes from and what it may mean here, the community's picture
+// searches left, and a way to ask again; a second person gets the same picture without another search; a message is explained beside its
+// translation. DeepSeek and SerpApi (Google Lens) are stand-ins on this computer; nothing leaves the test.   node test/e2e/picture.mjs [--built]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,80 +23,115 @@ const until = async (f, ms = 20000) => {
   }
   return false;
 };
-// the stand-in for the vision model: counts what it is sent
-const seen = { image: 0, words: 0, research: 0, bodies: [] };
+// the stand-ins: DeepSeek's chat, SerpApi's upload, search and account, and the matches' thumbnails; they count what they are sent
+const seen = { steps: [], lens: 0, bodies: [] };
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+const step = j => {
+  const c = j.messages.at(-1).content,
+    s = typeof c === 'string' ? c : JSON.stringify(c);
+  if (j.tools) return 'research';
+  if (/Visual search returns pictures/.test(s)) return 'same';
+  if (Array.isArray(c)) return 'look';
+  if (/did not quite get/.test(s)) return 'meaning';
+  if (/What is known about it/.test(s)) return 'here';
+  return 'explain';
+};
 const provider = http.createServer(async (q, r) => {
+  const u = new URL(q.url, 'http://x');
+  if (u.pathname.startsWith('/thumb/')) return (r.writeHead(200, { 'content-type': 'image/png' }), r.end(PNG));
+  if (u.pathname === '/account.json')
+    return r.end(JSON.stringify({ this_month_usage: seen.lens, searches_per_month: 250 }));
+  if (u.pathname === '/image') {
+    for await (const _ of q);
+    return r.end(JSON.stringify({ image_id: 'img-1' }));
+  }
+  if (u.pathname === '/search.json') {
+    seen.lens++;
+    const t = `http://127.0.0.1:${provider.address().port}/thumb/`;
+    return r.end(
+      JSON.stringify({
+        visual_matches: [
+          { title: 'This is fine - comic', link: 'https://comics.example.org/fine', thumbnail: t + '1' },
+          { title: 'This Is Fine dog meme', link: 'https://memes.example.net/fine', thumbnail: t + '2' },
+          { title: 'Somebody on LinkedIn', link: 'https://linkedin.example.com/x', thumbnail: t + '3' },
+        ],
+      }),
+    );
+  }
   let b = '';
   for await (const c of q) b += c;
   const j = JSON.parse(b),
-    content = j.messages[0].content,
-    image = Array.isArray(content);
-  seen[image ? 'image' : 'words']++;
+    k = step(j);
+  seen.steps.push(k);
   seen.bodies.push(b);
-  // the three steps (server/cloud/picture.ts): look at the picture, research it on the web, explain it in words
-  const research = !!j.tools,
-    explain = !image && !research && /Explain a picture/.test(content);
-  if (research) seen.research = (seen.research ?? 0) + 1;
-  const answer = image
-    ? {
-        public: true,
-        text: ['THIS IS FINE'],
-        scene: 'A dog drinks coffee in a burning room.',
-        clues: ['dog with coffee', 'room on fire'],
-        associations: ['a web comic everybody knows'],
-        candidates: [{ name: 'This is fine', why: 'the dog in the burning room' }],
-        queries: ['this is fine meme'],
-      }
-    : research
+  const answer =
+    k === 'look'
+      ? { public: true, text: ['THIS IS FINE'], scene: 'A dog drinks coffee in a burning room.' }
+      : k === 'same'
+        ? { same: [1, 2], identity: 'This is fine', work: 'web comic' }
+        : k === 'research'
+          ? {
+              found: true,
+              certain: true,
+              name: 'This Is Fine',
+              aliases: ['This Is Fine dog'],
+              kind: 'meme',
+              what: 'A comic panel of a dog in a burning room.',
+              origin: 'A web comic that became a meme.',
+              why_funny: 'Pretending all is well while it is not.',
+              use: 'To laugh at a mess one cannot fix.',
+              uncertain: [],
+            }
+          : k === 'explain'
+            ? {
+                title: 'This is fine',
+                text: [{ o: 'THIS IS FINE', t: 'Everything is fine' }],
+                what: 'A dog drinks coffee in a burning room.',
+                joke: 'Pretending all is well while it is not.',
+                origin: 'A web comic that became a meme.',
+                use: 'To laugh at a mess one cannot fix.',
+                here: 'Possibly: the server is down again and A is joking about it.',
+              }
+            : k === 'meaning'
+              ? {
+                  what: 'The server has stopped working, once more.',
+                  points: [{ t: 'again', n: 'it has happened before, so there is some weariness' }],
+                  tone: 'A tired, half-joking complaint.',
+                  lookup: [],
+                }
+              : { here: 'Possibly: B is joking that the plan has fallen apart.' };
+  const message =
+    k === 'research'
       ? {
-          found: true,
-          name: 'This is fine',
-          aliases: ['This Is Fine dog'],
-          kind: 'meme',
-          what: 'A comic panel of a dog in a burning room.',
-          origin: 'A web comic that became a meme.',
-          why_funny: 'Pretending all is well while it is not.',
-          use: 'To laugh at a mess one cannot fix.',
-          uncertain: [],
+          content: JSON.stringify(answer),
+          server_tool_calls: [
+            {
+              calls: [
+                {
+                  action: { type: 'search' },
+                  sources: [
+                    { url: 'https://wiki.example.org/fine', title: 'x' },
+                    { url: 'https://kym.example.com/fine', title: 'y' },
+                  ],
+                },
+              ],
+            },
+          ],
         }
-      : explain
-        ? {
-            title: 'This is fine',
-            text: [{ o: 'THIS IS FINE', t: 'Everything is fine' }],
-            what: 'A dog drinks coffee in a burning room.',
-            joke: 'Pretending all is well while it is not.',
-            origin: 'A web comic that became a meme.',
-            use: 'To laugh at a mess one cannot fix.',
-            here: 'Possibly: the server is down again and A is joking about it.',
-          }
-        : { here: 'Possibly: B is joking that the plan has fallen apart.' };
-  const message = research
-    ? {
-        content: JSON.stringify(answer),
-        server_tool_calls: [
-          {
-            calls: [
-              {
-                action: { type: 'search' },
-                sources: [
-                  { url: 'https://comics.example.org/fine', title: 'x' },
-                  { url: 'https://memes.example.net/fine', title: 'y' },
-                ],
-              },
-            ],
-          },
-        ],
-      }
-    : { content: JSON.stringify(answer) };
+      : { content: JSON.stringify(answer) };
   r.writeHead(200, { 'content-type': 'application/json' });
   r.end(
     JSON.stringify({
-      choices: [{ message }],
+      choices: [{ message, finish_reason: 'stop' }],
       usage: { prompt_tokens: 1400, completion_tokens: 200 },
     }),
   );
 });
 await new Promise(ok => provider.listen(0, '127.0.0.1', ok));
+const base = `http://127.0.0.1:${provider.address().port}`;
 const relay = await startRelay({ port: 0, host: '127.0.0.1' }),
   url = `ws://127.0.0.1:${relay.port}`,
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-picture-')),
@@ -105,12 +141,14 @@ const relay = await startRelay({ port: 0, host: '127.0.0.1' }),
   }),
   pictures = new PictureService({
     key: 'test-key-0123456789',
-    base: `http://127.0.0.1:${provider.address().port}`,
+    base,
     file: path.join(dir, 'pictures.db'),
     limits: { day: 1, month: 5, personDay: 0.05 },
+    lens: { key: 'serp-key-0123456789', base, month: 250, personDay: 5 },
   }),
   srv = await serve({ relays: [url], pictures });
 let a, b, c;
+const MEANING = 'What does this mean?';
 try {
   [a, b, c] = await Promise.all([
     browse('pic-a', srv.url, { locale: 'en-US' }),
@@ -141,58 +179,78 @@ try {
     await x.page.evaluate(`window.__jt.go({k:'group',secret:'${g}'})`);
     await x.page.locator('.msg .bub .pic img').waitFor({ timeout: 30000 });
   }
-  ok('the server says it can explain pictures', await until(() => b.page.evaluate(() => window.__jt.picOffered)));
+  ok('the server says it can explain', await until(() => b.page.evaluate(() => window.__jt.picOffered)));
   await b.page.locator('.msg .bub .pic').last().click({ button: 'right' });
-  await b.page.locator('.mfloat button', { hasText: 'Explain picture' }).click();
-  ok('the first time, it says what goes where', /DeepSeek/.test(await b.page.locator('dialog[open]').innerText()));
+  await b.page.locator('.mfloat button', { hasText: MEANING }).click();
+  const notice = await b.page.locator('dialog[open]').innerText();
+  ok(
+    'the first time, it says what goes where',
+    /DeepSeek/.test(notice) && /Google Lens/.test(notice) && /SerpApi/.test(notice),
+  );
   await b.page.locator('dialog[open] .btn.main').click();
+  const note = b.page.locator('.msg .bub:has(.pic) .picnote');
   ok(
     'the explanation appears under the picture',
-    await until(() => b.page.locator('.picnote', { hasText: 'burning room' }).isVisible()),
+    await until(() => note.filter({ hasText: 'burning room' }).isVisible()),
   );
-  ok('with the words in it, translated', await b.page.locator('.picnote', { hasText: 'THIS IS FINE' }).isVisible());
+  ok('named as the matching pictures name it', await note.locator('.title', { hasText: 'This is fine' }).isVisible());
+  ok('with the words in it, translated', await note.filter({ hasText: 'Everything is fine' }).isVisible());
+  ok('and what it may mean here, as a possibility', await note.locator('.here', { hasText: 'Possibly' }).isVisible());
+  const sites = await note.locator('.sources a').allInnerTexts();
   ok(
-    'and what it may mean here, as a possibility',
-    await b.page.locator('.picnote .here', { hasText: 'Possibly' }).isVisible(),
+    'the pages that show the same picture first, then what research read; not the look-alike',
+    sites[0] === 'comics.example.org' && sites.includes('wiki.example.org') && !sites.includes('linkedin.example.com'),
+    sites.join(','),
   );
+  ok('the community\u2019s picture searches left are shown', await note.filter({ hasText: '249/250' }).isVisible());
   ok(
-    'it is named, as research found it',
-    await b.page.locator('.picnote .title', { hasText: 'This is fine' }).isVisible(),
+    'the steps: look, one search, the picture check, research, explanation',
+    seen.steps.join() === 'look,same,research,explain' && seen.lens === 1,
+    seen.steps.join(),
   );
+  const explained = seen.bodies.find(x => step(JSON.parse(x)) === 'explain') ?? '';
   ok(
-    'with the sites it read',
-    await b.page.locator('.picnote .sources a', { hasText: 'comics.example.org' }).isVisible(),
-  );
-  ok('the provider saw the picture once, and researched it once', seen.image === 1 && seen.research === 1);
-  // the conversation goes only into the explanation, with letters: not to the look, not to the search
-  const explained = seen.bodies.find(x => /Explain a picture/.test(x)) ?? '';
-  ok(
-    'and the conversation with letters, not names, never to the search',
+    'the conversation with letters, not names, and only in the explanation',
     !/Ana|Ben|Cai/.test(explained) &&
       /server down again/.test(explained) &&
-      !seen.bodies.filter(x => !/Explain a picture/.test(x)).some(x => /server down/.test(x)),
+      !seen.bodies.filter(x => x !== explained).some(x => /server down/.test(x)),
   );
-  await b.shot('pic-explained');
+  await b.shot('meaning-picture');
+  // a second person: the same picture, no search, no look
   await c.page.locator('.msg .bub .pic').last().click({ button: 'right' });
-  await c.page.locator('.mfloat button', { hasText: 'Explain picture' }).click();
+  await c.page.locator('.mfloat button', { hasText: MEANING }).click();
   await c.page.locator('dialog[open] .btn.main').click();
   ok(
     'a second person gets it too',
     await until(() => c.page.locator('.picnote', { hasText: 'burning room' }).isVisible()),
   );
-  // look, research, explanation for the first person; for the second only what it may mean in their talk
   ok(
-    'without the picture going out again, nor a second research',
-    seen.image === 1 && seen.research === 1 && seen.words === 3,
-    JSON.stringify({ image: seen.image, research: seen.research, words: seen.words }),
+    'without the picture going out again, nor a second search',
+    seen.lens === 1 && seen.steps.filter(s => s === 'look').length === 1,
+    seen.steps.join(),
   );
-  // the database and its write-ahead log, where the newest rows are
+  // a message: explained beside it, in one call
+  const before = seen.steps.length;
+  await b.page.locator('.msg .bub', { hasText: 'server down again' }).first().click({ button: 'right' });
+  await b.page.locator('.mfloat button', { hasText: MEANING }).click();
+  const text = b.page.locator('.msg .bub', { hasText: 'server down again' }).locator('.picnote');
+  ok('a message is explained under it', await until(() => text.filter({ hasText: 'stopped working' }).isVisible()));
+  ok('with the tone', await text.filter({ hasText: 'half-joking' }).isVisible());
+  ok('in one call', seen.steps.slice(before).join() === 'meaning', seen.steps.slice(before).join());
+  await b.shot('meaning-text');
+  // wrong? asked again: the identity is looked for again
+  await note.locator('.sources .link').click();
+  ok('asked again, the picture is searched again', await until(async () => seen.lens === 2));
+  ok(
+    'and the searches left go down',
+    await until(() => b.page.locator('.msg .bub:has(.pic) .picnote').filter({ hasText: '248/250' }).isVisible()),
+  );
   const db = ['pictures.db', 'pictures.db-wal']
     .map(f => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f)).toString('latin1') : ''))
     .join('');
   ok(
-    'the server keeps the explanation, never the conversation',
-    db.includes('burning room') && !db.includes('server down'),
+    'the server keeps the explanation of the picture, never a message or the conversation',
+    db.includes('burning room') && !db.includes('server down') && !db.includes('stopped working'),
   );
   const errs = [a, b, c].flatMap(x => x?.errors ?? []).filter(x => !/favicon/.test(x));
   ok('no page errors', !errs.length, errs.slice(0, 2).join(' ').slice(0, 200));

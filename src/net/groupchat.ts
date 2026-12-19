@@ -40,6 +40,18 @@ export interface Explained {
   here?: string;
   /** pages the research read (0.6.11) */ sources?: { site: string; url: string }[];
   /** looked for on the web, nothing confirmed (0.6.12) */ unfound?: boolean;
+  /** "什么意思？" of a message (0.6.13) */ kind?: 'text';
+  /** words, references and puns in a message and what they mean (0.6.13) */ points?: { t: string; n: string }[];
+  /** how it may come across (0.6.13) */ tone?: string;
+  /** what the translation lost (0.6.13) */ missed?: string;
+  /** the visual search could not tell what the picture is (0.6.13) */ unknown?: boolean;
+  /** what the picture is could not be looked for: the month's community searches, mine of today, no search, a failure (0.6.13) */
+  unavailable?: 'month' | 'person' | 'none' | 'failed';
+  /** a private picture: only its words (0.6.13) */ private?: boolean;
+  /** the community's Google Lens searches left this month, when it was asked (0.6.13) */ lens?: {
+    left: number;
+    of: number;
+  };
 }
 /** What travels: the message without anything local. */
 export type WireMsg = Omit<GroupMsg, 'out' | 'outOf' | 'heard' | 'ex'>;
