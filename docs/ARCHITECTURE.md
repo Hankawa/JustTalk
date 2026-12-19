@@ -92,6 +92,10 @@ Sound is taken from one program (`applicationLoopback`) or from the whole comput
 
 **Pictures travel between friends.** A picture is cropped, re-encoded (which removes hidden data such as places) to at most 18 KB and named by its hash. Profiles carry only the hash; whoever lacks the picture asks the person, or a group member, for it and keeps it.
 
+**Files go directly** (`src/net/files.ts`, 0.6.1). A message carries a file's hash, name and size; the bytes go from computer to computer over a connection of their own, in blocks, at most six under way, because more than about half a megabyte in flight collapses a data channel on links of 30 ms and more. Only when nobody it is for is online, or two computers cannot reach each other, does a file wait on our server, sealed with a key that only the message carries. Without our server files still go directly.
+
+**Diagnostics keep themselves** (`src/renderer/diag.ts`, 0.6.1), so that a problem can be reported without making it happen again: the logs, the lines of recent calls with their translations and times, and the person's own microphone, never other people's voices. The others in a call are told and can say no (`nr`). They stay on the computer and go only with feedback, whose one button says what goes, from which calls, to whom. Feedback is a direct message to the developer, who becomes a friend, so the conversation goes on there (`ui/feedback.tsx`); after a call it can be about that call alone, next to a rating of one of three, which our server counts per day and nothing more (`ui/rate.tsx`).
+
 **Models come from several places at once.** Every 8 MB piece has a hash in `src/shared/pieces.ts`. The downloader uses Hugging Face and ModelScope together, prefers whichever is faster, and drops a source that delivers wrong data. Friends are one more source, asked only when the public ones are slow (`src/net/share.ts`). Measurements: [research/3-sharing.md](research/3-sharing.md).
 
 **Updates come from GitHub releases** and are downloaded and installed only when asked for, never during a call. Models, chats and settings live in the user's data folder and are not part of an update. Before the first start of a new version the data file is copied to `backups/`.
@@ -106,6 +110,8 @@ Sound is taken from one program (`applicationLoopback`) or from the whole comput
 | voice description of others | in memory, deleted after the call |
 | last ~100 s of speech in a call | in memory, for replay; can be switched off |
 | chats, friends, notes | on this computer, not encrypted |
+| files sent and received | on this computer (`files/`) while a message mentions them, at most 3 GB, the oldest first (a browser 600 MB); on our server only sealed, for 14 days, when nobody it was for was online |
+| diagnostics | on this computer (`diag/`, `logs/`): lines of calls 7 days, one's own microphone 2 days, at most 300 MB (a browser 48 MB); can be switched off and deleted; sent only with feedback |
 | background of groups and rooms | synchronised between members, encrypted in transit |
 | notes about a friend | on this computer unless shared |
 | browser version | the same, in the browser's storage |

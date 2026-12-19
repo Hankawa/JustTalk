@@ -1,6 +1,7 @@
 // Written conversations: with one friend, and in a group.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { app, placeKey, type Friend, type Group, type Where } from '../app.ts';
+import { app, fileLine, placeKey, type FeedbackKind, type Friend, type Group, type Where } from '../app.ts';
+import type { FileRef } from '../../net/files.ts';
 import { roomOf } from '../../net/place.ts';
 import { jt } from '../engine-client.ts';
 import { LANG } from '../../shared/langs.ts';
@@ -24,6 +25,8 @@ export interface Msg {
   /** not yet with them: still going out, or waiting in a mailbox */ sending?: boolean | 'stored';
   system?: string;
   /** a picture, by its hash */ p?: string;
+  /** a file (net/files.ts) */ f?: FileRef;
+  /** written as feedback */ fb?: FeedbackKind;
 }
 /** A picture chosen, pasted or dropped, made ready to send: at most CHAT_SIDE pixels and CHAT_BYTES, WebP. Drawing it anew also drops what the
  *  file says about itself, such as where a photo was taken. Undefined when this browser cannot write WebP (Safari, docs/WEB.md). */
@@ -80,6 +83,46 @@ function Picture({ h, g, who }: { h: string; g?: Group; who: string }) {
         </div>
       )}
     </>
+  );
+}
+const bytes = (n: number) =>
+  n >= 1e9
+    ? (n / 1e9).toFixed(1) + ' GB'
+    : n >= 1e6
+      ? (n / 1e6).toFixed(1) + ' MB'
+      : n >= 1e3
+        ? Math.round(n / 1e3) + ' KB'
+        : n + ' B';
+/** A file in a message: its name and size; a click brings it here if needed and saves it where the person chooses. */
+function FileCard({ f, who, g }: { f: FileRef; who: string; g?: Group }) {
+  const s = useApp(),
+    t = useT(),
+    p = s.files[f.h],
+    here = app.hasFile(f.h),
+    state =
+      p === 'up'
+        ? t('file.up')
+        : p === 'failed'
+          ? t('file.failed')
+          : typeof p === 'number'
+            ? `${Math.round(p * 100)}%`
+            : here
+              ? bytes(f.s)
+              : `${bytes(f.s)} · ${t('file.notyet')}`;
+  return (
+    <button
+      className={'filecard' + (p === 'failed' ? ' bad' : '')}
+      disabled={typeof p === 'number' || p === 'up'}
+      title={t('file.save')}
+      onClick={() => void app.saveFile(f, who, g?.secret)}
+    >
+      <I n="file" s={22} />
+      <span className="txt">
+        <b dir="auto">{f.n}</b>
+        <small className="num">{state}</small>
+      </span>
+      {typeof p === 'number' ? <progress value={p} max={1} /> : <I n="down" s={18} />}
+    </button>
   );
 }
 const DAY = 864e5,
@@ -142,7 +185,9 @@ export function MsgRow({
     who = useMenu(),
     [orig, setOrig] = useState(false),
     mine = m.who === s.me.pk,
-    shown = m.out && !orig ? m.out : m.text,
+    // a file without words: the name that older versions show stays out of sight here
+    words = m.f && m.text === fileLine(m.f) ? '' : m.text,
+    shown = m.out && !orig ? m.out : words,
     under = m.out ? (orig ? m.out : m.text) : undefined,
     copy = (x: string) => () => {
       void navigator.clipboard.writeText(x).then(() => app.toast('copied'));
@@ -170,10 +215,12 @@ export function MsgRow({
               {app.nameOf(m.who)}
             </button>
           )}
-          <div className={'bub' + (bare(m.text) || (m.p && !m.text) ? ' bare' : '')}>
+          <div className={'bub' + (bare(words) || ((m.p || m.f) && !words) ? ' bare' : '')}>
+            {m.fb && <small className="fbtag">{t('fb.tag')}</small>}
             {m.p && <Picture h={m.p} g={g} who={m.who} />}
+            {m.f && <FileCard f={m.f} who={m.who} g={g} />}
             {/* dir: Arabic reads from the right, in any interface */}
-            {!!m.text && (
+            {!!words && (
               <p dir="auto">
                 <Text s={shown} />
               </p>
@@ -189,7 +236,17 @@ export function MsgRow({
         <More m={menu} />
       </div>
       <Float m={menu} label={t('msg.menu')}>
-        <Item icon="copy" label={t('msg.copy')} act={copy(m.text)} />
+        {!!words && <Item icon="copy" label={t('msg.copy')} act={copy(words)} />}
+        {m.f && (
+          <Item
+            icon="down"
+            label={t('file.save')}
+            act={() => {
+              menu.close();
+              void app.saveFile(m.f!, m.who, g?.secret);
+            }}
+          />
+        )}
         {m.out && <Item icon="copy" label={t('msg.copyout')} act={copy(m.out)} />}
         {m.out && (
           <Item
@@ -267,12 +324,14 @@ export function Composer({
   send,
   auto,
   picture,
+  file: sendFile,
   place,
 }: {
   label: string;
   send: (s: string) => void;
   auto?: boolean;
   /** where pictures can go: groups and their channels */ picture?: (b: Uint8Array) => void;
+  /** where files can go (0.6.1); pictures go as pictures where they can */ file?: (f: File) => Promise<void>;
   /** where the others learn that I am writing, and where I see that they are */ place?: Where;
 }) {
   const t = useT(),
@@ -282,7 +341,13 @@ export function Composer({
     r = useRef<HTMLTextAreaElement>(null),
     file = useRef<HTMLInputElement>(null);
   const put = async (f: File | undefined | null) => {
-    if (!picture || !f || !f.type.startsWith('image/') || busy) return;
+    if (!f || busy) return;
+    // a picture where pictures go, anything else as a file
+    if (!picture || !f.type.startsWith('image/')) {
+      if (!sendFile) return;
+      setBusy(true);
+      return void sendFile(f).finally(() => setBusy(false));
+    }
     setBusy(true);
     try {
       const b = await chatPicture(f);
@@ -316,10 +381,10 @@ export function Composer({
         e.preventDefault();
         go();
       }}
-      onDragOver={e => picture && [...e.dataTransfer.types].includes('Files') && e.preventDefault()}
+      onDragOver={e => (picture || sendFile) && [...e.dataTransfer.types].includes('Files') && e.preventDefault()}
       onDrop={e => {
-        const f = [...e.dataTransfer.files].find(x => x.type.startsWith('image/'));
-        if (!picture || !f) return;
+        const f = sendFile ? e.dataTransfer.files[0] : [...e.dataTransfer.files].find(x => x.type.startsWith('image/'));
+        if (!(picture || sendFile) || !f) return;
         e.preventDefault();
         void put(f);
       }}
@@ -345,13 +410,18 @@ export function Composer({
           ))}
         </Pop>
       </div>
-      {picture && (
+      {(picture || sendFile) && (
         <>
-          <IconBtn n="image" label={t('pic.send')} on={busy} onClick={() => file.current?.click()} />
+          <IconBtn
+            n={sendFile ? 'clip' : 'image'}
+            label={t(sendFile ? 'file.send' : 'pic.send')}
+            on={busy}
+            onClick={() => file.current?.click()}
+          />
           <input
             ref={file}
             type="file"
-            accept="image/*"
+            accept={sendFile ? undefined : 'image/*'}
             hidden
             onChange={e => {
               void put(e.target.files?.[0]);
@@ -365,8 +435,10 @@ export function Composer({
         rows={1}
         autoFocus={auto && EAGER}
         onPaste={e => {
-          const f = [...e.clipboardData.files].find(x => x.type.startsWith('image/'));
-          if (!picture || !f) return;
+          const f = sendFile
+            ? e.clipboardData.files[0]
+            : [...e.clipboardData.files].find(x => x.type.startsWith('image/'));
+          if (!(picture || sendFile) || !f) return;
           e.preventDefault();
           void put(f);
         }}
@@ -465,6 +537,7 @@ export function DmView({ f }: { f: Friend }) {
           <Composer
             label={t('dm.ph', { a: app.nameOf(f.pk) })}
             send={x => app.sendDm(f.pk, x)}
+            file={x => app.sendFile({ k: 'd', pk: f.pk }, x)}
             place={{ k: 'd', pk: f.pk }}
             auto
           />
@@ -612,6 +685,7 @@ export function GroupView({ g, ch = '', ask }: { g: Group; ch?: string; ask: Ask
             label={t('dm.ph', { a: c.name })}
             send={x => void app.sendGroup(g.secret, x, c.id)}
             picture={b => void app.sendGroup(g.secret, '', c.id, b)}
+            file={x => app.sendFile({ k: 'g', secret: g.secret, ch: c.id }, x)}
             place={{ k: 'g', secret: g.secret, ch: c.id }}
             auto
           />

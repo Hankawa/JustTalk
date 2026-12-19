@@ -9,6 +9,10 @@ import { tagHash } from '../net/crypto.ts';
 /** tagHash('research-owner:' + public key) of the one identity that may record */
 const OWNER = '771b7c64a546e6b91ba265a1c145be072e4850b4';
 export const mayResearch = (pk: string) => !jt.web && !!jt.research && tagHash('research-owner:' + pk) === OWNER;
+/** The developer, who receives feedback from inside the app (0.6.1). Our server names the key (config.json `feedback`); it is taken only when it is
+ *  this one, so that a changed server cannot send people's reports elsewhere. */
+export const isDeveloper = (pk: unknown) =>
+  typeof pk === 'string' && /^[0-9a-f]{64}$/.test(pk) && tagHash('research-owner:' + pk) === OWNER;
 
 export class Research {
   readonly id: string;

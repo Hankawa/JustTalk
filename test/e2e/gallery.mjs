@@ -76,6 +76,27 @@ await set({
       { id: '4', mine: false, at: now - 21 * min, text: '行くよ、10時ごろ着く', out: say[1] },
       { id: '5', mine: false, at: now - 21 * min + 9e3, text: say[3] },
       { id: '6', mine: true, at: now - 20 * min, text: say[2], state: 'sent' },
+      // a file (0.6.1): one here, one still with its sender
+      {
+        id: '7',
+        mine: false,
+        at: now - 19 * min,
+        text: '📎 VRChat-2026-12-18_23-41.mp4',
+        f: { h: 'c'.repeat(64), n: 'VRChat-2026-12-18_23-41.mp4', s: 48_300_000, m: 'video/mp4' },
+      },
+      {
+        id: '8',
+        mine: true,
+        at: now - 18 * min,
+        text: ui === 'zh' ? '路线在这里' : 'Here is the route',
+        f: {
+          h: 'd'.repeat(64),
+          n: ui === 'zh' ? '周六路线.pdf' : 'saturday-route.pdf',
+          s: 412_000,
+          m: 'application/pdf',
+        },
+        state: 'sent',
+      },
     ],
     [P[4].pk]: [{ id: '9', mine: false, at: now - 50 * 60 * min, text: ui === 'zh' ? '明天见' : 'See you tomorrow' }],
   },
@@ -133,6 +154,9 @@ const L = { zh: ['设置', '创建', '添加好友', '群组资料'], en: ['Sett
 void L;
 const esc = () => p.keyboard.press('Escape');
 await shot('home', () => go({ k: 'home' }));
+await shot('rate', () => set({ rate: { since: now - 30 * min, end: now - min, place: N[6] } }));
+await shot('rate-done', () => p.locator('.strip.rate .rates button').nth(2).click());
+await set({ rate: undefined });
 await shot('dm', () => go({ k: 'dm', pk: P[0].pk }));
 await shot('group', () => go({ k: 'group', secret: G }));
 await shot('list-hover', async () => {
@@ -218,6 +242,30 @@ if (!only.length || only.some(o => o.startsWith('set-'))) {
   await set({ voice: undefined });
   await shot('elsewhere', () => set({ elsewhere: true }));
   await set({ elsewhere: false });
+  // feedback (0.6.1): one box, and what goes along said above the button; after a call, how it was
+  await p.evaluate(() => {
+    const a = window.__jt;
+    a.developer = async () => 'e'.repeat(64);
+    a.diagSummary = async () => ({
+      logs: 186_000,
+      calls: 3,
+      audioSec: 1460,
+      bytes: 4_500_000,
+      list: [
+        { place: 'Weekend crew · Games', at: Date.now() - 3600e3 },
+        { place: '朝音', at: Date.now() - 26 * 3600e3 },
+      ],
+    });
+  });
+  await shot('feedback', async () => {
+    await p.evaluate(() => window.__jt.ask('feedback'));
+    await p.locator('dialog form.feedback').waitFor();
+    await p
+      .locator('dialog form.feedback textarea')
+      .fill(ui === 'zh' ? '通话一分钟后就听不到配音了。' : 'The voice stopped after a minute.');
+  });
+  await esc();
+  await sleep(200);
 }
 // a call, without a network: the state is all the interface looks at
 const person = (f, o = {}) => ({

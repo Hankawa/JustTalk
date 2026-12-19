@@ -18,7 +18,7 @@ export async function serve(o = {}) {
 export async function browse(
   name,
   url,
-  { wav, device, locale = 'en-US', engine = 'edge', link = '', fresh = true, headless = true } = {},
+  { wav, device, locale = 'en-US', engine = 'edge', link = '', fresh = true, headless = true, init } = {},
 ) {
   const data = path.join(LAB, 'e2e', 'web-' + name);
   if (fresh) fs.rmSync(data, { recursive: true, force: true });
@@ -55,6 +55,8 @@ export async function browse(
   page.on('console', m => {
     if (m.type() === 'error' && !/WebSocket connection|ERR_|wss:/.test(m.text())) errors.push(m.text());
   });
+  // `init`: a script that runs before the page's own, e.g. to replace something of the app before it starts
+  if (init) await ctx.addInitScript(init);
   await page.goto(url + link);
   await page.waitForFunction(() => window.__jt?.state.booted, null, { timeout: 30000 });
   const state = f => page.evaluate(`(${f})(window.__jt.state, window.__jt)`);

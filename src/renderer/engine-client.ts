@@ -26,6 +26,10 @@ export interface WebInfo {
   /** the paid service of this server, if it has one: which companies do the work, and where voices would be stored */
   cloud(): { by: string; voices: boolean; ours?: boolean } | undefined;
   ice(): Promise<RTCIceServer[]>;
+  /** what else the server offers (0.6.1): files can wait there for somebody offline; where feedback goes */ home(): {
+    drop?: boolean;
+    feedback?: string;
+  };
   /** messages can be translated by the paid service */ canText(): boolean;
   /** a Windows computer without a touch screen: the desktop program would run here */ desktop: boolean;
   /** pushes while the page is closed: 'no' where the browser or the server cannot, 'install' on an iPhone that has to add the page to its home screen first */
@@ -39,6 +43,13 @@ export interface Source {
   title: string;
   picture: string;
   icon?: string;
+}
+/** files: what was sent and received; diag: kept for fault reports; logs: what the program writes about itself (only added to on the desktop by itself) */
+export type BlobArea = 'files' | 'diag' | 'logs';
+export interface BlobInfo {
+  name: string;
+  size: number;
+  /** last written, ms */ at: number;
 }
 export interface Bridge {
   /** desktop only: browsers show a list of their own */
@@ -75,6 +86,20 @@ export interface Bridge {
     get(id: string): Promise<CallRecord | undefined>;
     put(r: CallRecord): Promise<void>;
     drop(id?: string): Promise<void>;
+  };
+  /** Files sent and received (net/files.ts), diagnostics kept by themselves (renderer/diag.ts), and the logs. 0.6.1. Names: [\w.-]{1,100} */
+  blobs: {
+    put(area: BlobArea, name: string, data: string | Uint8Array, append?: boolean): Promise<void>;
+    read(area: BlobArea, name: string, from?: number, to?: number): Promise<Uint8Array | undefined>;
+    list(area: BlobArea): Promise<BlobInfo[]>;
+    move(area: BlobArea, from: string, to: string): Promise<void>;
+    /** these, or all of the area */ drop(area: BlobArea, names?: string[]): Promise<void>;
+    /** to a place the person chooses (a save dialog, or the browser's downloads) */ saveAs(
+      area: BlobArea,
+      name: string,
+      as: string,
+      type?: string,
+    ): Promise<boolean>;
   };
   setBackground(p: { tray?: boolean; ui?: string; dnd?: boolean }): Promise<void>;
   checkUpdate(): Promise<void>;

@@ -50,6 +50,8 @@ test('every text the interface asks for exists, and none is left over', () => {
       'verdict',
       'voice',
       'voice-',
+      'fb',
+      'rate',
     ],
     en = TEXTS.en as Record<string, string>;
   for (const k of asked) if (!/[.-]$/.test(k)) assert.ok(en[k], 'missing ' + k);

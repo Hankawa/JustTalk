@@ -12,6 +12,8 @@ const SINCE = {
   channels: '0.3.0',
   screens: '0.3.0',
   /** translate messages and whole calls for others */ favours: '0.3.0',
+  /** files in messages; before, a direct message shows only the file's name and a group message with a file is left out */ files:
+    '0.6.1',
 } as const;
 export type Feature = keyof typeof SINCE;
 

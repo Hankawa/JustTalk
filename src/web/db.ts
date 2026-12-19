@@ -5,8 +5,8 @@ const NAME = 'justtalk';
 let open: Promise<IDBDatabase> | undefined;
 const db = () =>
   (open ??= new Promise((ok, no) => {
-    // 2 (0.4.8): transcripts of calls
-    const r = indexedDB.open(NAME, 2);
+    // 2 (0.4.8): transcripts of calls; 3 (0.6.1): files, diagnostics and logs, in pieces
+    const r = indexedDB.open(NAME, 3);
     r.onupgradeneeded = e => {
       if (e.oldVersion < 1) {
         r.result.createObjectStore('data');
@@ -14,6 +14,7 @@ const db = () =>
         r.result.createObjectStore('backups', { keyPath: 'at' });
       }
       if (e.oldVersion < 2) r.result.createObjectStore('records', { keyPath: 'id' });
+      if (e.oldVersion < 3) r.result.createObjectStore('blobs');
     };
     r.onsuccess = () => {
       // another tab with a newer version wants to upgrade: let it, this one opens again when it needs to
@@ -25,7 +26,7 @@ const db = () =>
     };
     r.onerror = () => no(r.error);
   }));
-type Store = 'data' | 'pictures' | 'backups' | 'records';
+type Store = 'data' | 'pictures' | 'backups' | 'records' | 'blobs';
 async function run<T>(s: Store, mode: IDBTransactionMode, f: (o: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
   const t = (await db()).transaction(s, mode),
     r = f(t.objectStore(s));
@@ -95,5 +96,69 @@ export const records = {
     run<void>('records', 'readwrite', o => {
       if (id === undefined) o.clear();
       else if (validRecordId(id)) o.delete(id);
+    }),
+};
+
+// ---- files, diagnostics and logs (engine-client.ts, blobs) -----------------------------------------------------------------------------
+// Each thing is a run of pieces under "area/name/00000001", so that appending writes only the new piece. Browsers keep Blobs as files of their own.
+type Area = 'files' | 'diag' | 'logs';
+const okName = (n: unknown): n is string => typeof n === 'string' && /^[\w.-]{1,100}$/.test(n);
+const range = (area: Area, name?: string) =>
+  IDBKeyRange.bound(`${area}/${name ? name + '/' : ''}`, `${area}/${name ? name + '/' : ''}\uffff`);
+interface Piece {
+  d: Blob;
+  at: number;
+}
+async function pieces(area: Area, name: string): Promise<{ keys: string[]; vals: Piece[] }> {
+  const keys = (await run('blobs', 'readonly', o => o.getAllKeys(range(area, name)))) as string[],
+    vals = (await run('blobs', 'readonly', o => o.getAll(range(area, name)))) as Piece[];
+  return { keys, vals };
+}
+export const blobs = {
+  async put(area: Area, name: string, data: string | Uint8Array, append = false) {
+    if (!okName(name)) return;
+    const d = new Blob([data as BlobPart]);
+    const { keys } = append ? await pieces(area, name) : { keys: [] as string[] };
+    const last = keys.length ? +keys[keys.length - 1].split('/').pop()! : 0;
+    await run('blobs', 'readwrite', o => {
+      if (!append) o.delete(range(area, name));
+      o.put({ d, at: Date.now() } satisfies Piece, `${area}/${name}/${String(last + 1).padStart(8, '0')}`);
+    });
+  },
+  async whole(area: Area, name: string): Promise<Blob | undefined> {
+    if (!okName(name)) return undefined;
+    const { vals } = await pieces(area, name);
+    return vals.length ? new Blob(vals.map(v => v.d)) : undefined;
+  },
+  async read(area: Area, name: string, from = 0, to?: number) {
+    const b = await blobs.whole(area, name);
+    return b && new Uint8Array(await b.slice(from, to ?? b.size).arrayBuffer());
+  },
+  async list(area: Area) {
+    const keys = (await run('blobs', 'readonly', o => o.getAllKeys(range(area)))) as string[],
+      vals = (await run('blobs', 'readonly', o => o.getAll(range(area)))) as Piece[],
+      out = new Map<string, { name: string; size: number; at: number }>();
+    keys.forEach((k, i) => {
+      const name = k.split('/')[1],
+        x = out.get(name) ?? { name, size: 0, at: 0 };
+      x.size += vals[i].d.size;
+      x.at = Math.max(x.at, vals[i].at);
+      out.set(name, x);
+    });
+    return [...out.values()];
+  },
+  async move(area: Area, from: string, to: string) {
+    if (!okName(from) || !okName(to)) return;
+    const { vals } = await pieces(area, from);
+    await run('blobs', 'readwrite', o => {
+      o.delete(range(area, to));
+      vals.forEach((v, i) => o.put(v, `${area}/${to}/${String(i + 1).padStart(8, '0')}`));
+      o.delete(range(area, from));
+    });
+  },
+  drop: (area: Area, names?: string[]) =>
+    run<void>('blobs', 'readwrite', o => {
+      if (!names) o.delete(range(area));
+      else for (const n of names) if (okName(n)) o.delete(range(area, n));
     }),
 };

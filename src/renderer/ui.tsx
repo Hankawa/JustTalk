@@ -16,6 +16,8 @@ import { Download, GiveModels, Helping, progress, Upgrade, VoiceNotes } from './
 import { KeepSafe, Start } from './ui/web.tsx';
 import './styles.css';
 import { KeptStrip, RecordsDialog, ResearchAsk } from './ui/records.tsx';
+import { FeedbackDialog } from './ui/feedback.tsx';
+import { CallFeedback, RateStrip } from './ui/rate.tsx';
 
 /** Tells about a new version once; never in the middle of a call. */
 function UpdateStrip({ ask }: { ask: (d: string) => void }) {
@@ -136,6 +138,7 @@ function Root() {
           <div className="view">
             <UpdateStrip ask={ask} />
             <KeptStrip ask={ask} />
+            <RateStrip ask={ask} />
             <GiveModels />
             <Helping />
             <VoiceNotes />
@@ -159,6 +162,8 @@ function Root() {
       {dlg?.startsWith('settings') && <SettingsView tab={dlg.split(':')[1] ?? 'me'} close={close} />}
       {dlg?.startsWith('records') && <RecordsDialog id={dlg.split(':')[1]} close={close} />}
       {dlg === 'research' && <ResearchAsk close={close} />}
+      {dlg === 'feedback' && <FeedbackDialog close={close} />}
+      {dlg === 'feedback:call' && <CallFeedback close={close} />}
       {dlg === 'handoff' && <HandoffDialog close={close} />}
       {s.handoffIn && !s.cardIn && <HandoffWait />}
       {s.cardIn && <CardDialog info={s.cardIn} />}

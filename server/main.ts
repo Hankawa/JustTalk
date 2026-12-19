@@ -15,6 +15,7 @@ import { cloud } from './cloud/setup.ts';
 import { Files } from './files.ts';
 import { Downloads } from './downloads.ts';
 import { Push } from './push.ts';
+import { Drop, dropRoutes } from './drop.ts';
 import { Usage } from './usage.ts';
 import { limiter, log } from './util.ts';
 import { lexicon } from './lexicon/serve.ts';
@@ -35,6 +36,12 @@ export interface Options {
   /** web push (push.ts): its keys and subscriptions live here */ pushDir?: string;
   /** counts for the operator (usage.ts); none: nothing is counted */ usageDir?: string;
   /** public language knowledge made by lexicon/collect.ts, handed out under /k/ */ lexicon?: string;
+  /** files that wait for somebody who is offline (drop.ts), and how much of them may be kept at most */ drop?: {
+    dir: string;
+    capBytes?: number;
+  };
+  /** where feedback from inside the app goes: the developer's public key, checked by every client against the hash it carries (renderer/research.ts) */
+  feedback?: string;
   /** thanks for gifts on Ko-fi (supporters.ts): where they are kept, and the token Ko-fi's webhook carries */ supporters?: {
     dir: string;
     kofiToken: string;
@@ -46,6 +53,7 @@ export async function start(o: Options) {
     count = (k: string) => usage?.count(k),
     downloads = o.downloads ? new Downloads(o.downloads, count) : undefined,
     push = o.pushDir ? new Push(o.pushDir) : undefined,
+    drop = o.drop ? new Drop(o.drop.dir, o.drop.capBytes) : undefined,
     supporters = o.supporters ? new Supporters(o.supporters.dir, o.supporters.kofiToken) : undefined,
     relay = createRelay({
       maxConnections: 3000,
@@ -128,6 +136,7 @@ export async function start(o: Options) {
   const server = http.createServer(async (q, r) => {
     const p = pathOf(q);
     if (manage && p.startsWith('/admin') && (await manage(q, r, p, address(q)))) return;
+    if (await dropRoutes(drop, q, r, p, address(q))) return;
     if (p === '/api/push' && q.method === 'POST' && push) {
       if (!ask(address(q))) return json(r, 429, { error: 'slow-down' });
       let body = '';
@@ -191,7 +200,23 @@ export async function start(o: Options) {
       }
       return json(r, 200, {});
     }
-    if (q.method === 'OPTIONS' && p === '/api/stat') {
+    if (p === '/api/rate' && q.method === 'POST') {
+      // how a call was, as one of three, chosen by the person after it ended (0.6.1). No identity, no call, no words: a count of the day.
+      r.setHeader('access-control-allow-origin', '*');
+      if (!ask(address(q)) || !usage) return json(r, usage ? 429 : 200, {});
+      let body = '';
+      for await (const c of q) {
+        body += c;
+        if (body.length > 256) return json(r, 413, {});
+      }
+      try {
+        rateStat(JSON.parse(body), count);
+      } catch {
+        /* ignored */
+      }
+      return json(r, 200, {});
+    }
+    if (q.method === 'OPTIONS' && (p === '/api/stat' || p === '/api/rate')) {
       r.writeHead(204, {
         'access-control-allow-origin': '*',
         'access-control-allow-methods': 'POST',
@@ -208,6 +233,8 @@ export async function start(o: Options) {
         ice: !!o.turn,
         cloud: o.cloud?.public,
         ...(push ? { push: push.vapid } : {}),
+        ...(drop ? { drop: true } : {}),
+        ...(o.feedback ? { feedback: o.feedback } : {}),
       });
     }
     if (p === '/api/ice') {
@@ -245,6 +272,7 @@ export async function start(o: Options) {
       new Promise<void>(ok => {
         relay.close();
         push?.close();
+        drop?.close();
         usage?.close();
         o.cloud?.close();
         server.closeAllConnections();
@@ -271,6 +299,13 @@ export function callStat(b: any, count: (k: string, n?: number) => void) {
   if (langs.length > 1) count('call.mixed');
   for (const l of langs) count('lang.' + l);
 }
+/** One rating: 1 poor, 2 fine, 3 good; and whether it came from a browser. */
+export function rateStat(b: any, count: (k: string, n?: number) => void) {
+  const r = b?.r;
+  if (r !== 1 && r !== 2 && r !== 3) return;
+  count('rate.' + r);
+  if (b?.web) count('rate.web.' + r);
+}
 const LANG_CODES = new Set(['zh', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'id', 'th', 'vi']);
 /** The usual scheme of coturn: the name is the time it ends, the password its signature. Nobody can use it for long, and nothing has to be stored. */
 export function turn(t: { urls: string[]; secret: string }, now = Date.now()) {
@@ -293,9 +328,18 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
           mailbox: path.join(path.resolve(e.DATA_DIR), 'mailbox.db'),
           lexicon: path.join(path.resolve(e.DATA_DIR), 'lexicon'),
           pushDir: path.resolve(e.DATA_DIR),
+          ...(e.DROP === 'off'
+            ? {}
+            : {
+                drop: {
+                  dir: path.join(path.resolve(e.DATA_DIR), 'drop'),
+                  capBytes: (+(e.DROP_GB ?? 5) || 5) * 1024 ** 3,
+                },
+              }),
           ...(e.USAGE === 'off' ? {} : { usageDir: path.resolve(e.DATA_DIR) }),
         }
       : {}),
+    ...(/^[0-9a-f]{64}$/.test(e.FEEDBACK_PK ?? '') ? { feedback: e.FEEDBACK_PK } : {}),
     ...(e.TURN_SECRET && e.TURN_URLS ? { turn: { urls: list(e.TURN_URLS), secret: e.TURN_SECRET } } : {}),
     ...(e.DATA_DIR && (e.KOFI_VERIFICATION_TOKEN ?? '').length >= 8
       ? { supporters: { dir: path.resolve(e.DATA_DIR), kofiToken: e.KOFI_VERIFICATION_TOKEN! } }

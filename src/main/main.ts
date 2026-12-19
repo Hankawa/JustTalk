@@ -85,6 +85,81 @@ ipcMain.handle('res:put', (_e, id: unknown, file: unknown, data: unknown, append
   const b = typeof data === 'string' ? data : data instanceof Uint8Array ? Buffer.from(data) : undefined;
   if (b !== undefined) (append ? fs.appendFileSync : fs.writeFileSync)(path.join(dir, file), b);
 });
+// ---- files sent and received, diagnostics and logs (renderer/engine-client.ts, blobs) ------------------------------------------------
+const AREAS = new Set(['files', 'diag', 'logs']);
+const blobPath = (area: unknown, name: unknown) =>
+  typeof area === 'string' &&
+  AREAS.has(area) &&
+  typeof name === 'string' &&
+  /^[\w.-]{1,100}$/.test(name) &&
+  !/^\.+$/.test(name)
+    ? path.join(app.getPath('userData'), area, name)
+    : undefined;
+/** the program's own logs are written by the program, never through the window */
+const writable = (area: unknown) => area === 'files' || area === 'diag';
+ipcMain.handle('blob:put', (_e, area, name, data, append) => {
+  const f = writable(area) ? blobPath(area, name) : undefined;
+  const b = typeof data === 'string' ? data : data instanceof Uint8Array ? Buffer.from(data) : undefined;
+  if (!f || b === undefined) return;
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  (append ? fs.appendFileSync : fs.writeFileSync)(f, b);
+});
+ipcMain.handle('blob:read', (_e, area, name, from, to) => {
+  const f = blobPath(area, name);
+  if (!f) return undefined;
+  try {
+    const size = fs.statSync(f).size,
+      a = Number.isSafeInteger(from) ? Math.max(0, from) : 0,
+      b = Number.isSafeInteger(to) ? Math.min(size, to) : size;
+    if (b - a > 64 << 20) return undefined; // read big files in parts
+    const out = Buffer.alloc(Math.max(0, b - a)),
+      fd = fs.openSync(f, 'r');
+    try {
+      fs.readSync(fd, out, 0, out.length, a);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return new Uint8Array(out);
+  } catch {
+    return undefined;
+  }
+});
+ipcMain.handle('blob:list', (_e, area) => {
+  const dir = blobPath(area, 'x') && path.join(app.getPath('userData'), area);
+  try {
+    return fs.readdirSync(dir!).flatMap(name => {
+      const st = fs.statSync(path.join(dir!, name));
+      return st.isFile() ? [{ name, size: st.size, at: st.mtimeMs }] : [];
+    });
+  } catch {
+    return [];
+  }
+});
+ipcMain.handle('blob:move', (_e, area, from, to) => {
+  const a = writable(area) ? blobPath(area, from) : undefined,
+    b = writable(area) ? blobPath(area, to) : undefined;
+  if (a && b) fs.renameSync(a, b);
+});
+ipcMain.handle('blob:drop', (_e, area, names) => {
+  if (!writable(area)) return;
+  if (names === undefined || names === null)
+    return fs.rmSync(path.join(app.getPath('userData'), area), { recursive: true, force: true });
+  if (Array.isArray(names))
+    for (const n of names) {
+      const f = blobPath(area, n);
+      if (f) fs.rmSync(f, { force: true });
+    }
+});
+ipcMain.handle('blob:saveAs', async (_e, area, name, as) => {
+  const f = blobPath(area, name);
+  if (!f || !fs.existsSync(f) || typeof as !== 'string') return false;
+  const r = await dialog.showSaveDialog(win!, {
+    defaultPath: path.join(app.getPath('downloads'), as.replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').slice(-120) || 'file'),
+  });
+  if (r.canceled || !r.filePath) return false;
+  fs.copyFileSync(f, r.filePath);
+  return true;
+});
 ipcMain.handle('rec:get', (_e, id) => store.record(id));
 ipcMain.handle('rec:put', (_e, r) => store.saveRecord(r));
 ipcMain.handle('rec:drop', (_e, id) => store.dropRecord(id));

@@ -13,7 +13,7 @@ import {
 } from '../shared/card.ts';
 import { getPublicKey, hexToBytes, token } from '../net/crypto.ts';
 import type { UpdateState } from '../shared/update.ts';
-import { data, pictures, records } from './db.ts';
+import { blobs, data, pictures, records } from './db.ts';
 import { WebEngine } from './engine.ts';
 
 declare const __VERSION__: string;
@@ -23,6 +23,8 @@ interface Config {
   ice?: boolean;
   cloud?: { by: string; voices: boolean; ours?: boolean };
   /** the server's public key for web push, when it offers it */ push?: string;
+  /** files wait there for people who are offline (server/drop.ts) */ drop?: boolean;
+  /** where feedback goes, checked against the hash the app carries */ feedback?: string;
 }
 const base = new URL('./', location.href.split('#')[0]).href;
 let config: Config = {};
@@ -51,9 +53,9 @@ function pick(accept: string): Promise<File | undefined> {
     i.click();
   });
 }
-function give(name: string, b: Uint8Array<ArrayBuffer>) {
+function give(name: string, b: Uint8Array<ArrayBuffer> | Blob, type = 'image/png') {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([b], { type: 'image/png' }));
+  a.href = URL.createObjectURL(b instanceof Blob ? b : new Blob([b], { type }));
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
@@ -99,6 +101,34 @@ void look();
 setInterval(() => void look(), 20 * 60e3);
 document.addEventListener('visibilitychange', () => void look());
 
+// ---- a log like the desktop program's logs/call.log, for fault reports: decisions, never what people said. The newest 512 KB. --------
+let logBuf = '',
+  logging: Promise<void> | undefined,
+  logWrites = 0;
+function weblog(line: string) {
+  logBuf += `${new Date().toISOString()} ${String(line).slice(0, 2000)}\n`;
+  // one write at a time; what comes meanwhile goes with the next
+  return (logging ??= flushLog().finally(() => (logging = undefined)));
+}
+async function flushLog() {
+  while (logBuf) {
+    const b = logBuf;
+    logBuf = '';
+    try {
+      await blobs.put('logs', 'call.log', b, true);
+      if (++logWrites % 40) continue;
+      const l = (await blobs.list('logs')).find(x => x.name === 'call.log');
+      if (l && l.size > 1 << 20) {
+        const all = await blobs.read('logs', 'call.log', l.size - (512 << 10));
+        if (all) await blobs.put('logs', 'call.log', all);
+      }
+    } catch {
+      /* a log must never take anything down */
+    }
+  }
+}
+addEventListener('pagehide', () => void flushLog());
+
 const engine = new WebEngine(base);
 const nothing = async () => {};
 const never = () => () => {};
@@ -106,6 +136,7 @@ export const web: WebInfo = {
   base,
   relays: () => config.relays ?? [],
   cloud: () => config.cloud,
+  home: () => ({ drop: !!config.drop, ...(config.feedback ? { feedback: config.feedback } : {}) }),
   canText: () => engine.canText,
   desktop: /Windows NT/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches,
   canPush() {
@@ -171,6 +202,20 @@ const bridge: Bridge = {
   savePicture: (h, b) => pictures.save(h, b),
   keepPictures: h => pictures.keep(h),
   records,
+  blobs: {
+    put: (a, n, d, append) => blobs.put(a, n, d, append),
+    read: (a, n, f, t) => blobs.read(a, n, f, t),
+    list: a => blobs.list(a),
+    move: (a, f, t) => blobs.move(a, f, t),
+    drop: (a, n) => blobs.drop(a, n),
+    async saveAs(a, n, as, type) {
+      const b = await blobs.whole(a, n);
+      if (!b) return false;
+      give(as.replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').slice(-120) || 'file', type ? new Blob([b], { type }) : b);
+      return true;
+    },
+  },
+  log: line => weblog(line),
   reload: async () => location.reload(),
   linkTaken: taken,
   openExternal: u => {

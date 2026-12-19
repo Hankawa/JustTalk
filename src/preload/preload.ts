@@ -22,6 +22,14 @@ contextBridge.exposeInMainWorld('jt', {
   savePicture: call('pic:save'),
   keepPictures: call('pic:keep'),
   research: { put: call('res:put') },
+  blobs: {
+    put: call('blob:put'),
+    read: call('blob:read'),
+    list: call('blob:list'),
+    move: call('blob:move'),
+    drop: call('blob:drop'),
+    saveAs: call('blob:saveAs'),
+  },
   records: {
     list: call('rec:list'),
     get: call('rec:get'),

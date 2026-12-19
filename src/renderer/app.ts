@@ -41,6 +41,8 @@ import {
   WEB_HOME,
 } from '../net/crypto.ts';
 import { ModelShare } from '../net/share.ts';
+import { FileShare, MAX_DROP, MAX_FILE, readFileRef, type FileRef } from '../net/files.ts';
+import { AUTO_BYTES, FileBox, type FileProgress } from './filebox.ts';
 import { fromB64, isPicture, pictureHash, Pictures, toB64 } from '../net/pictures.ts';
 import {
   checkMessage,
@@ -55,7 +57,7 @@ import {
 import { isLang, LANG, scriptLang, speechUnits, type Lang } from '../shared/langs.ts';
 import { latinLang } from '../shared/latin.ts';
 import { CATALOG, filesFor, type Stage } from '../shared/catalog.ts';
-import { fit, OLDEST } from '../shared/compat.ts';
+import { fit, knows, OLDEST } from '../shared/compat.ts';
 import { akas, background, caps, langs, num, ownWords, readPiece, region, str, writePiece } from '../net/wire.ts';
 import { fromEngine, Lend, LENT } from './lend.ts';
 import {
@@ -88,7 +90,8 @@ import type { ModelState } from '../engine/models.ts';
 import { makeT, UI_LANGS, type UiLang } from './i18n.ts';
 import type { UpdateState } from '../shared/update.ts';
 import type { CallRecord, RecLine, RecordHead } from '../shared/records.ts';
-import { mayResearch, Research } from './research.ts';
+import { isDeveloper, mayResearch, Research } from './research.ts';
+import { Diag, type CallScope, type DiagKind } from './diag.ts';
 
 export interface Settings {
   mic: string;
@@ -115,6 +118,7 @@ export interface Settings {
   replay: boolean;
   /** keep the transcript of every call, without asking each time (shared/records.ts) */ keepCalls: boolean;
   /** research recordings may be started in a call; only offered to the owner (renderer/research.ts) */ research: boolean;
+  /** keep recent logs, call lines and my own microphone for fault reports (renderer/diag.ts), 0.6.1 */ diag: boolean;
   ptt: boolean;
   device: string;
   /** system notifications while the window is not in front */
@@ -217,7 +221,13 @@ export interface Dm {
   /** stored: waits in a mailbox until they come online */
   state?: 'sending' | 'stored' | 'sent';
   out?: string;
+  /** a file (net/files.ts), 0.6.1 */ f?: FileRef;
+  /** written with "Send feedback": what kind (0.6.1) */ fb?: FeedbackKind;
 }
+export type FeedbackKind = 'bug' | 'idea' | 'note';
+const isFeedback = (x: unknown): x is FeedbackKind => x === 'bug' || x === 'idea' || x === 'note';
+/** what a message with a file but no words says, for versions before 0.6.1 that do not know files */
+export const fileLine = (f: FileRef) => '📎 ' + f.n;
 export interface Person extends Look {
   id: string;
   name: string;
@@ -240,6 +250,7 @@ export interface Person extends Look {
   /** keeps a transcript of this call */ keeps?: boolean;
   /** records this call for research; asked that their voice is not recorded */ researching?: boolean;
   noRec?: boolean;
+  /** keeps recent diagnostics of this call on their computer (0.6.1, renderer/diag.ts) */ diag?: boolean;
 }
 export interface ChatMsg {
   id: string;
@@ -314,6 +325,10 @@ export interface State {
   live: Record<string, Record<string, Presence>>;
   /** picture hash -> data URL */
   pics: Record<string, string>;
+  /** a call with somebody just ended: how was it? Chosen or skipped by the person, never asked twice (0.6.1) */
+  rate?: CallScope & { place: string; r?: 1 | 2 | 3 };
+  /** files on their way, by hash: how far (0 to 1), being put on the server, or failed (filebox.ts) */
+  files: Record<string, FileProgress>;
   /** who is writing something, by place ('call', 'g:<secret>:<channel>', 'd:<pk>'): only that they are, never what */
   typing: Record<string, string[]>;
   /** people who supported JustChat on Ko-fi and show it: a small badge, nothing else (server/supporters.ts) */ badges: Record<
@@ -441,6 +456,7 @@ const DEF: Settings = {
   replay: true,
   keepCalls: false,
   research: false,
+  diag: true,
   ptt: false,
   device: 'auto',
   notify: true,
@@ -597,6 +613,7 @@ export class App {
       live: {},
       records: [],
       pics: {},
+      files: {},
       badges: {},
       typing: {},
       update: { state: 'idle' },
@@ -724,6 +741,7 @@ export class App {
         ),
     });
     this.bindShare();
+    this.bindFiles();
     this.signal = new Signal(this.sk, this.relayUrls());
     this.signal.mailSince = num(db.mailSince, 0, Date.now() / 1000 + 900, 0);
     this.profileAt = num(db.profileAt, 0, Date.now() + 6e4, 0);
@@ -742,6 +760,13 @@ export class App {
     this.up({ relays: this.signal.states() });
     for (const g of [...this.state.groups, ...this.state.moved]) this.signal.enter(g.secret);
     void jt.keepPictures(this.picturesInUse());
+    void this.box.load().then(() => this.sweepFiles());
+    this.diag.on = set.diag;
+    void this.diag.sweep();
+    setInterval(() => {
+      this.sweepFiles();
+      void this.diag.sweep();
+    }, 3600e3);
     jt.onUpdate(update => this.up({ update }));
     jt.onHidden(h => this.background(h));
     jt.onDnd(dnd => this.setProfile({ dnd }));
@@ -956,6 +981,11 @@ export class App {
       this.signal.setMailboxes(this.mailboxes());
     }
     if (p.holdBack !== undefined) void this.refreshCaps();
+    if (p.diag !== undefined) {
+      this.diag.on = p.diag;
+      if (!p.diag) void this.diag.clear(); // switched off: what was kept goes as well
+      this.mesh?.sendAll(this.card());
+    }
     if (p.pace !== undefined) void this.ai.call('pace', { pace: p.pace }).catch(() => {});
     if (
       p.voiceShare !== undefined ||
@@ -1233,6 +1263,105 @@ export class App {
     return { pk, name: this.nameOf(pk), hue: x?.hue ?? hueOf(pk), av: x?.av, face: x?.face };
   }
 
+  // ---- files (net/files.ts, renderer/filebox.ts) -------------------------------------------------------------------------------
+  private fileShare!: FileShare;
+  private box!: FileBox;
+  private homeConf?: Promise<{ drop?: boolean; feedback?: string }>;
+  /** What our server offers besides relaying: files that wait for somebody, where feedback goes. The desktop asks once, when it needs it, and not
+   *  at all when it uses no servers of ours (AGENTS.md, principle 1). */
+  homeOffers(): Promise<{ drop?: boolean; feedback?: string }> {
+    if (jt.web) return Promise.resolve(jt.web.home());
+    if (!this.mayAskHome) return Promise.resolve({});
+    return (this.homeConf ??= fetch(WEB_HOME + 'config.json', { signal: AbortSignal.timeout(6000) })
+      .then(r => r.json())
+      .then(j => ({ drop: !!j?.drop, ...(typeof j?.feedback === 'string' ? { feedback: j.feedback } : {}) }))
+      .catch(() => {
+        this.homeConf = undefined;
+        return {};
+      }));
+  }
+  private bindFiles() {
+    this.fileShare = new FileShare({
+      send: (to, m) => this.signal.send(to, m, 20e3),
+      ice: () => this.iceServers(),
+      offers: (from, h, proof) => this.offersFile(from, h, proof),
+      read: (h, a, b) => this.box.read(h, a, b),
+      calling: () => !!this.state.call,
+      drop: h => this.box.upload(h),
+    });
+    this.box = new FileBox({
+      share: this.fileShare,
+      dropBase: async () => ((await this.homeOffers()).drop ? (jt.web ? jt.web.base : WEB_HOME) : undefined),
+      changed: (h, p) => {
+        const files = { ...this.state.files };
+        if (p === undefined) delete files[h];
+        else files[h] = p;
+        this.up({ files });
+      },
+    });
+  }
+  /** Who may have a file of mine: the friend it was written to or by, and members of a group where it was sent. */
+  private offersFile(from: string, h: string, proof?: unknown) {
+    if (this.blocked(from) || !this.box.has(h)) return false;
+    if (this.state.dms[from]?.some(d => d.f?.h === h)) return true;
+    return this.state.groups.some(
+      g =>
+        (g.members.some(m => m.pk === from) || proof === groupProof(g.secret)) &&
+        !!this.state.gmsgs[g.secret]?.some(m => m.f?.h === h),
+    );
+  }
+  hasFile(h: string) {
+    return !!this.box?.has(h);
+  }
+  private sweepFiles() {
+    const used = new Set<string>();
+    for (const l of Object.values(this.state.dms)) for (const d of l) if (d.f) used.add(d.f.h);
+    for (const l of Object.values(this.state.gmsgs)) for (const m of l) if (m.f) used.add(m.f.h);
+    void this.box.sweep(used).catch(() => {});
+  }
+  /** A file in a message: here already, or fetched from its sender, then from others in the group, then from our server. */
+  getFile(f: FileRef, who: string, secret?: string) {
+    const g = secret ? this.group(secret) : undefined,
+      me = this.state.me.pk,
+      from = [...new Set([who, ...(g ? [...this.around(g.secret), ...g.members.map(m => m.pk)] : [])])].filter(
+        p => p !== me,
+      );
+    return this.box.get(f, from, g && groupProof(g.secret));
+  }
+  async saveFile(f: FileRef, who: string, secret?: string) {
+    if (!(await this.getFile(f, who, secret))) return void this.toast(this.t('file.gone'), 'bad');
+    await this.box.save(f);
+  }
+  /** A file the person chose, into a direct message or a group's channel. When nobody there is online it also waits on our server. */
+  /** `keep`: on the server as well even when they are online, so that it arrives whenever they open it (feedback) */
+  async sendFile(where: Where, file: Blob & { name?: string }, text = '', fb?: FeedbackKind, keep = false) {
+    if (where.k === 'call') return;
+    if (file.size > MAX_FILE) return void this.toast(this.t('file.big', { a: Math.round(MAX_FILE / 1048576) }), 'bad');
+    let f: FileRef;
+    try {
+      f = await this.box.add(file, file.name ?? 'file');
+    } catch {
+      return void this.toast(this.t('file.bad'), 'bad');
+    }
+    const me = this.state.me.pk,
+      away = where.k === 'd' ? !this.online(where.pk) : !this.around(where.secret).some(p => p !== me);
+    if ((away || keep) && f.s <= MAX_DROP) {
+      const u = await this.box.upload(f.h);
+      if (u) f = { ...f, ...u };
+    }
+    if (where.k === 'd') this.sendDm(where.pk, text, f, fb);
+    else this.sendGroup(where.secret, text, where.ch, undefined, f);
+    // whoever cannot open it is named, so that nobody waits for an answer about a file the other never saw (PROTOCOL.md, rule 3)
+    const old =
+      where.k === 'd'
+        ? [where.pk].filter(pk => this.friend(pk)?.ver && !knows(this.friend(pk)!.ver, 'files'))
+        : Object.entries(this.state.live[where.secret] ?? {}).flatMap(([pk, p]) =>
+            pk !== me && p.ver && !knows(p.ver, 'files') ? [pk] : [],
+          );
+    if (old.length && !fb) this.toast(this.t('file.old', { a: old.map(pk => this.nameOf(pk)).join(', ') }));
+    this.up({});
+  }
+
   // ---- pictures -----------------------------------------------------------------------------------------------------------
   private keepPicture(h: string, b: Uint8Array) {
     const s = toB64(b);
@@ -1325,8 +1454,7 @@ export class App {
       else if (f.state === 'out') this.signal.send(f.pk, { t: 'freq', ...this.meCard(), ...this.former }, 0);
     for (const [pk, l] of Object.entries(this.state.dms))
       if (this.online(pk))
-        for (const d of l)
-          if (d.mine && d.state === 'sending') this.signal.send(pk, { t: 'dm', id: d.id, text: d.text, at: d.at }, 0);
+        for (const d of l) if (d.mine && d.state === 'sending') this.signal.send(pk, this.dmWire(d), 0);
   }
   online(pk: string) {
     const f = this.friend(pk);
@@ -1336,16 +1464,37 @@ export class App {
     if (this.state.incoming && Date.now() - this.state.incoming.at > 45e3) this.up({ incoming: undefined });
     else if (!this.state.call) this.up({});
   }
-  sendDm(pk: string, text: string) {
-    const t = text.trim().slice(0, 4000);
+  /** A message as it travels. With a file and no words, versions before 0.6.1 show the file's name (fileLine). */
+  private dmWire(d: Dm) {
+    const me = this.state.me;
+    return {
+      t: 'dm',
+      id: d.id,
+      text: d.text,
+      at: d.at,
+      ...(d.f ? { f: d.f } : {}),
+      // feedback may reach somebody who does not know me yet: who I am comes along
+      ...(d.fb ? { fb: d.fb, name: me.name, hue: me.hue, hears: me.hears, ver: this.state.info?.version } : {}),
+    };
+  }
+  sendDm(pk: string, text: string, f?: FileRef, fb?: FeedbackKind) {
+    const t = text.trim().slice(0, 4000) || (f ? fileLine(f) : '');
     if (!t) return;
-    const d: Dm = { id: token(12), mine: true, text: t, at: Date.now(), state: 'sending' };
+    const d: Dm = {
+      id: token(12),
+      mine: true,
+      text: t,
+      at: Date.now(),
+      state: 'sending',
+      ...(f ? { f } : {}),
+      ...(fb ? { fb } : {}),
+    };
     this.putDm(pk, d);
-    if (this.several) this.signal.mail(this.state.me.pk, { t: 'mine', to: pk, id: d.id, text: d.text, at: d.at });
+    if (this.several) this.signal.mail(this.state.me.pk, { ...this.dmWire(d), t: 'mine', to: pk });
     // live if they are there, and in the mailbox for when they are not
     this.signal.mail(
       pk,
-      { t: 'dm', id: d.id, text: d.text, at: d.at },
+      this.dmWire(d),
       () => {
         if (this.state.dms[pk]?.find(x => x.id === d.id)?.state === 'sending')
           this.patchDm(pk, d.id, { state: 'stored' });
@@ -1795,11 +1944,14 @@ export class App {
   /** A message I wrote on another device. */
   private mineElsewhere(d: any) {
     if (!isPk(d.to) || typeof d.id !== 'string' || typeof d.text !== 'string' || !this.friend(d.to)) return;
+    const f = readFileRef(d.f);
     this.putDm(d.to, {
       id: str(d.id, 20),
       mine: true,
       text: str(d.text, 4000),
       at: num(d.at, 0, Date.now() + 6e4, Date.now()),
+      ...(f ? { f } : {}),
+      ...(isFeedback(d.fb) ? { fb: d.fb } : {}),
     });
   }
   private forget(k: 'f' | 'g', id: string) {
@@ -2079,6 +2231,7 @@ export class App {
     if (this.mesh?.handle(from, d, room) || this.lend?.handle(from, d, room)) return;
     if (room) return;
     if (this.pictures.handle(from, d)) return;
+    if (this.fileShare.handle(from, d)) return;
     if (this.share.handle(from, d, this.friend(from)?.state === 'friend')) return;
     const f = this.friend(from),
       card = readCard(from, d),
@@ -2144,21 +2297,32 @@ export class App {
         break;
       case 'dm':
         if (this.blocked(from)) break;
-        if (isFriend && typeof d.text === 'string' && typeof d.id === 'string') {
+        if (!isFriend && isFeedback(d.fb) && this.takesFeedback && typeof d.id === 'string')
+          this.feedbackFrom(from, card);
+        if (
+          (isFriend || this.friend(from)?.state === 'friend') &&
+          typeof d.text === 'string' &&
+          typeof d.id === 'string'
+        ) {
           // the writer may be gone by now: the receipt waits for them as well
           this.signal.mail(from, { t: 'dmok', id: d.id });
+          const file = readFileRef(d.f);
           const m: Dm = {
             id: str(d.id, 20),
             mine: false,
             text: str(d.text, 4000),
             at: num(d.at, 0, Date.now() + 6e4, Date.now()),
+            ...(file ? { f: file } : {}),
+            ...(isFeedback(d.fb) ? { fb: d.fb } : {}),
           };
           if (this.putDm(from, m)) {
+            if (file && (file.s <= AUTO_BYTES || file.u)) void this.getFile(file, from);
             this.heardTyping(placeKey({ k: 'd', pk: from }), from, false);
             this.count(from);
             // a pile of old mail after a long time away is counted, not announced one by one
             if (!late || Date.now() - m.at < 3600e3)
-              this.notify(this.nameOf(from), m.text, { k: 'dm', pk: from }, f.av);
+              this.notify(this.nameOf(from), m.text, { k: 'dm', pk: from }, this.friend(from)?.av);
+            if (file && m.text === fileLine(file)) break;
             void (this.state.call ? Promise.resolve() : this.pushLore({ kind: 'friend', id: from }))
               .then(() => this.translateText(m.text, this.aroundDm(from, m.id)))
               .then(out => {
@@ -2443,12 +2607,12 @@ export class App {
     const now = this.group(secret)!;
     this.signal.broadcast(secret, { t: 'gmeta', ...this.metaOf(now) }); // for versions before 0.3.0
   }
-  sendGroup(secret: string, text: string, ch?: string, picture?: Uint8Array) {
+  sendGroup(secret: string, text: string, ch?: string, picture?: Uint8Array, f?: FileRef) {
     const t = text.trim();
-    if (!t && !picture) return;
+    if (!t && !picture && !f) return;
     const p = picture && pictureHash(picture);
     if (picture && p) this.keepPicture(p, picture);
-    const m = signMessage(secret, this.sk, t, Date.now(), ch || undefined, p);
+    const m = signMessage(secret, this.sk, t, Date.now(), ch || undefined, p, f);
     this.learnWord(t, { kind: 'group', id: secret });
     this.addGroup(secret, [m]);
     this.signal.broadcast(secret, { t: 'gm', m: wire(m) });
@@ -2472,6 +2636,7 @@ export class App {
     for (const m of fresh) {
       if (m.who !== me) this.heardTyping(placeKey({ k: 'g', secret, ch: m.c ?? '' }), m.who, false);
       if (m.p) this.pictures.want(from ?? m.who, m.p, groupProof(secret), true);
+      if (m.f && m.who !== me && (m.f.s <= AUTO_BYTES / 8 || m.f.u)) void this.getFile(m.f, m.who, secret);
       if (this.state.call?.group === secret && (this.state.call.ch ?? '') === (m.c ?? ''))
         this.putChat({ id: m.id.slice(0, 16), who: m.who, text: clean(m.text), at: m.at, mine: m.who === me });
       if (m.who === me) continue;
@@ -2482,7 +2647,7 @@ export class App {
     if (last && live && !g.mute)
       this.notify(
         [g.name, this.channel(g, last.c)?.name].filter(Boolean).join(' · '),
-        `${this.nameOf(last.who)}: ${clean(last.text) || '🖼'}`,
+        `${this.nameOf(last.who)}: ${clean(last.text) || (last.f ? fileLine(last.f) : '🖼')}`,
         { k: 'group', secret, ch: last.c },
         g.av,
       );
@@ -3280,6 +3445,7 @@ export class App {
     this.up({
       invite: undefined,
       incoming: undefined,
+      rate: undefined,
       call: {
         secret,
         name,
@@ -3307,6 +3473,7 @@ export class App {
     this.listening.clear();
     this.callVoiceOk.clear();
     this.callStat = { min: 0, helped: 0, served: 0, most: 0, langs: new Set() };
+    this.met = false;
     clearInterval(this.statTimer);
     this.statTimer = setInterval(() => this.tickCall(), 60e3);
     this.talk = new Interpreter(me, this.ai, {
@@ -3340,6 +3507,23 @@ export class App {
       this.patchCall({ micError: (e as Error).name });
     }
     if (this.state.call?.secret !== secret) return;
+    this.diag.on = s.diag;
+    this.diag.begin({
+      place: [...new Set([this.group(at.group)?.name, name])].filter(Boolean).join(' · '),
+      app: this.state.info?.version,
+      web: !!jt.web,
+      kind,
+      me: { hears: this.state.me.hears, from: this.state.me.from },
+      device: this.state.engine?.device,
+      caps: this.caps,
+      pace: s.pace,
+      aloud: s.aloud,
+    });
+    this.diagMic();
+    this.mesh?.sendAll(this.card());
+    void jt
+      .log?.(`call began: ${kind}, version ${this.state.info?.version}${jt.web ? ', browser' : ''}`)
+      .catch(() => {});
     this.setSince(this.state.call?.since);
     const ice = [...this.iceServers(), ...(await this.homeIce())];
     this.screens = new Screens({
@@ -3503,6 +3687,139 @@ export class App {
     if (!id || this.state.kept?.id === id) this.up({ kept: undefined });
     await this.loadRecords();
   }
+  // ---- diagnostics that keep themselves, for fault reports (renderer/diag.ts) ----------------------------------------------------
+  readonly diag = new Diag();
+  /** somebody (not a helper) was in this call with me: then it is worth asking how it was */
+  private met = false;
+  /** my microphone, unless somebody in the call asked not to be recorded: it may hear them */
+  private diagMic() {
+    const c = this.state.call;
+    this.diag.mic(this.mixer.sent(), !!c && !c.people.some(p => p.noRec));
+  }
+  private diagLine(l: Line) {
+    const c = this.state.call,
+      mine = l.who === this.state.me.pk;
+    if (!c || (!mine && c.people.find(p => p.id === l.who)?.noRec)) return;
+    this.diag.line(l, { mine, name: mine ? this.state.me.name : this.nameOf(l.who) });
+  }
+  /** what goes with every bundle: version, abilities and settings, nothing about other people */
+  private about() {
+    const s = this.state.set;
+    return {
+      app: this.state.info?.version,
+      web: !!jt.web,
+      agent: navigator.userAgent,
+      cpu: this.state.info?.cpu,
+      cores: this.state.info?.cores,
+      ramGB: this.state.info?.ramGB,
+      engine: this.state.engine,
+      models: this.state.models.map(m => ({ id: m.id, status: m.status })),
+      caps: this.caps,
+      relays: this.state.relays.map(r => ({ url: r.url, up: r.up, ms: r.ms })),
+      set: {
+        ui: s.ui,
+        pace: s.pace,
+        aloud: s.aloud,
+        echo: s.echo,
+        noise: s.noise,
+        ptt: s.ptt,
+        device: s.device,
+        relayOnly: s.relayOnly,
+        publicRelays: s.publicRelays,
+        turn: !!s.turn.url,
+      },
+      me: { hears: this.state.me.hears, learning: this.state.me.learning, from: this.state.me.from },
+    };
+  }
+  // ---- feedback from inside the app (ui/feedback.tsx): a direct message to the developer, who becomes a friend ----------------------------
+  /** tests replace this */
+  isDeveloper = (pk: unknown) => isDeveloper(pk);
+  get takesFeedback() {
+    return this.isDeveloper(this.state.me.pk);
+  }
+  /** The developer's key, as our server names it and only if it is his (research.ts). */
+  async developer(): Promise<string | undefined> {
+    const pk = (await this.homeOffers()).feedback;
+    return pk && this.isDeveloper(pk) && pk !== this.state.me.pk ? pk : undefined;
+  }
+  private fbToday = { day: '', n: 0 };
+  /** The developer's side: somebody who is not a friend yet sent feedback. They become one, as if he had accepted their request. */
+  private feedbackFrom(from: string, card: ReturnType<typeof readCard>) {
+    const f = this.friend(from),
+      day = new Date().toDateString();
+    if (f?.state === 'friend') return;
+    if (this.fbToday.day !== day) this.fbToday = { day, n: 0 };
+    if (++this.fbToday.n > 200) return; // a flood is no feedback
+    if (f) this.patchFriend(from, { ...card, state: 'friend', seen: Date.now() }, true);
+    else
+      this.saveFriends([
+        ...this.state.friends,
+        { pk: from, ...card, name: card.name || '…', state: 'friend', added: Date.now() },
+      ]);
+    this.signal.send(from, { t: 'fok', ...this.meCard() }, 30e3);
+  }
+  /** Sends feedback, with what the person chose of the diagnostics. Asks for nothing more: the form said what goes where. */
+  async sendFeedback(
+    kind: FeedbackKind,
+    text: string,
+    kinds: DiagKind[],
+    call?: CallScope,
+  ): Promise<'ok' | 'off' | 'failed'> {
+    const to = await this.developer();
+    if (!to) return 'off';
+    const f = this.friend(to);
+    if (!f || f.state === 'in') {
+      const r = this.addFriend(friendCode(to));
+      if (r === 'bad' || r === 'self') return 'failed';
+    }
+    // their name, in case the developer is not online to say it himself
+    if (!this.friend(to)?.name) this.patchFriend(to, { name: 'Hankawa' }, true);
+    const words = text.trim().slice(0, 4000);
+    try {
+      if (!kinds.length) this.sendDm(to, words, undefined, kind);
+      else {
+        const b = await this.diag.bundle(new Set(kinds), { ...this.about(), ...(call ? { call } : {}) }, call),
+          name = `JustChat-${kind}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.zip`;
+        await this.sendFile(
+          { k: 'd', pk: to },
+          new File([b as Uint8Array<ArrayBuffer>], name, { type: 'application/zip' }),
+          words,
+          kind,
+          true,
+        );
+      }
+    } catch {
+      return 'failed';
+    }
+    void jt.log?.(`feedback sent: ${kind}, with ${kinds.join(' ') || 'nothing attached'}`).catch(() => {});
+    return 'ok';
+  }
+  diagSummary(call?: CallScope) {
+    return this.diag.summary(call);
+  }
+  // ---- after a call: how was it? (0.6.1) ---------------------------------------------------------------------------------------------
+  /** One of three, voluntarily. Only the choice is counted on our server, for the day: no identity, no call, no words (server/main.ts rateStat). */
+  rateCall(r: 1 | 2 | 3) {
+    const x = this.state.rate;
+    if (!x || x.r) return;
+    this.up({ rate: { ...x, r } });
+    if (!this.mayAskHome) return;
+    void fetch((jt.web && typeof location !== 'undefined' ? location.origin + '/' : WEB_HOME) + 'api/rate', {
+      method: 'POST',
+      body: JSON.stringify({ r, web: !!jt.web }),
+      keepalive: true,
+      headers: { 'content-type': 'application/json' },
+    }).catch(() => {});
+  }
+  /** Skipped, or done with: nothing more is sent. */
+  dropRate() {
+    if (this.state.rate) this.up({ rate: undefined });
+  }
+  async clearDiag() {
+    await this.diag.clear();
+    this.toast(this.t('diag.cleared'));
+  }
+
   // ---- research recordings, the owner only (renderer/research.ts) --------------------------------------------------------------
   private research?: Research;
   /** the newest stream of every person, so that a recording started later finds it */
@@ -3574,6 +3891,7 @@ export class App {
   }
   /** Every voice that may be recorded is, those who asked not to be are not. */
   private researchTracks() {
+    this.diagMic();
     const r = this.research,
       c = this.state.call;
     if (!r || !c) return;
@@ -3649,6 +3967,17 @@ export class App {
   hangup() {
     const c = this.state.call;
     if (!c) return;
+    const diagId = this.diag.end({
+        people: c.people.map(p => ({ who: p.id.slice(0, 8), hears: p.hears, ver: p.ver, helper: p.helper })),
+      }),
+      // worth asking about: a call with somebody, long enough to have been one
+      rate =
+        Date.now() - c.since >= 20e3 && (this.met || c.people.some(p => p.ready && !p.helper)) && !this.state.lending
+          ? { id: diagId, since: c.since, end: Date.now(), place: c.name }
+          : undefined;
+    void jt
+      .log?.(`call ended after ${Math.round((Date.now() - c.since) / 1000)} s, ${c.people.length} others`)
+      .catch(() => {});
     this.links.clear();
     this.researchCall(false);
     this.remote.clear();
@@ -3680,7 +4009,7 @@ export class App {
     jt.inCall(false);
     const back = this.state.view.k === 'call',
       group = this.group(c.group);
-    this.up({ call: undefined });
+    this.up({ call: undefined, rate });
     this.useCloud();
     if (back && c.with && this.friend(c.with)) this.go({ k: 'dm', pk: c.with });
     else if (back) this.go(group ? { k: 'group', secret: group.secret, ch: c.ch || undefined } : { k: 'home' });
@@ -3908,6 +4237,8 @@ export class App {
       ...(this.state.call?.rec ? { rec: 1 } : {}),
       ...(this.state.call?.research ? { ra: 1 } : {}),
       ...(this.state.call?.noRec ? { nr: 1 } : {}),
+      // keeps recent diagnostics of this call here: the lines as text, my own microphone (0.6.1; earlier versions ignore it)
+      ...(this.diag.active ? { dg: 1 } : {}),
       // the group whose voice channel this is, for those who came by a link that only names the room (0.4.10; earlier versions ignore it)
       ...(this.state.call?.group && this.state.call.group === this.state.call.secret
         ? { gn: this.group(this.state.call.group)?.name }
@@ -3970,6 +4301,7 @@ export class App {
   private peerOut(id: string) {
     const c = this.state.call,
       p = c?.people.find(x => x.id === id);
+    if (p?.ready && !p.helper) this.met = true;
     this.remote.delete(id);
     this.research?.stop(id.slice(0, 8));
     this.research?.event({ ev: 'leave', who: id });
@@ -4071,6 +4403,7 @@ export class App {
         }
         if (typeof m.gn === 'string' && m.gn.trim() && !c.group && !c.offerGroup && c.kind === 'room')
           this.patchCall({ offerGroup: m.gn.trim().slice(0, 40) });
+        if (!!m.dg !== !!person.diag) this.patchPerson(id, { diag: !!m.dg });
         if (!!m.nr !== !!person.noRec) {
           this.patchPerson(id, { noRec: !!m.nr });
           if (m.nr && this.research) this.system('res.skip', { ...person, name });
@@ -4397,6 +4730,7 @@ export class App {
     if (!c) return;
     this.rxTrack(l);
     this.recLine(l);
+    this.diagLine(l);
     this.research?.event({ ev: 'line', ...l });
     if (l.gone) return this.patchCall({ lines: c.lines.filter(x => x.key !== l.key) });
     const i = c.lines.findIndex(x => x.key === l.key);

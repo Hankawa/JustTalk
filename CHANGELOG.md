@@ -2,6 +2,23 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.1 – 2026-12-19
+
+Patch: everything is added. Peers on 0.6.0 and earlier see a direct message with a file as its name ("📎 name") and leave a group message with a file out (the file is part of its signature); the sender is told who (`knows(ver, 'files')`). Checked with a real 0.5.0 program (`test/e2e/oldfiles.mjs`).
+
+### Added
+- Files in direct messages and groups (`src/net/files.ts`, `src/renderer/filebox.ts`): `FileRef {h, n, s, m, u?, k?}` in `dm.f` and as tag `f` of a group message's signature; `fq` `fh` `fc` `fu` `fd`; a connection of its own like model sharing, 64 KB blocks, at most six in flight (two in a call). Up to 100 MB; small ones fetched at once (8 MB in DMs, 1 MB in groups). Kept under their hash in `files/` (`jt.blobs`), 3 GB at most (600 MB in a browser)
+- The server's drop (`server/drop.ts`, `/api/drop`): sealed files (AES-256-GCM, key only in the message) for people who are offline or unreachable, 25 MB each, 14 days, 5 GB together, uploaded in 56 KB pieces because nginx takes no larger bodies. `DROP`, `DROP_GB` in the server's env; `config.json` says `drop: true`
+- Diagnostics that keep themselves (`src/renderer/diag.ts`): per call the lines with translation and times (7 days) and one's own microphone, Opus 24 kbit/s (2 days), at most 300 MB (48 MB in a browser); never other people's voices; the browser now keeps its own log (`logs/call.log` in IndexedDB, 512 KB). Card flag `dg`: the others are told in the call and can answer with `nr`. Setting `diag` in Privacy, off deletes everything
+- Feedback (`ui/feedback.tsx`): one text box; Send bundles everything kept into a ZIP (`src/shared/zip.ts`) and sends it as a DM with `fb` to the developer, whose key the server names (`FEEDBACK_PK` → `config.json` `feedback`) and every client checks against the hash in `research.ts`. The developer's program takes such a DM from a stranger and makes them a friend. Works while he is offline (mailbox + drop)
+- After a call with somebody: "How was this call?" (`ui/rate.tsx`), three answers, skippable, gone after three minutes; `POST /api/rate` counts `rate.N` per day, shown on `/admin`. After rating, feedback about that call only
+- `jt.blobs` (put, read, list, move, drop, saveAs) on both clients; IndexedDB version 3 with a `blobs` store
+- Tests: `test/unit/files.test.ts`, `test/e2e/feedback.mjs`, `test/e2e/oldfiles.mjs`; the gallery shows files, the form and the rating strip
+
+### Changed
+- The composer's picture button is a paper clip: pictures still go as pictures where they can, anything else as a file
+- `call.log` notes when a call begins and ends
+
 ## 0.6.0 – 2026-12-19
 
 Minor: peers on 0.5.x drop the new language codes and do nothing for somebody whose only language is new (docs/PROTOCOL.md, "Languages").

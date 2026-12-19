@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { reportText, type NetReport } from '../../net/netcheck.ts';
 import { app, type Settings } from '../app.ts';
 import { jt } from '../engine-client.ts';
+import { AUDIO_DAYS, TEXT_DAYS } from '../diag.ts';
 import { UI_LANGS, type UiLang } from '../i18n.ts';
 import type { Lang } from '../../shared/langs.ts';
 import { REGIONS, regionName, speaksThere } from '../../shared/regions.ts';
@@ -275,6 +276,17 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
         </dl>
         <Switch label={t('priv.replay')} hint={t('priv.replay.d')} on={x.replay} set={v => put({ replay: v })} />
         <Switch label={t('rec.auto')} hint={t('rec.auto.d')} on={x.keepCalls} set={v => put({ keepCalls: v })} />
+        <Switch
+          label={t('diag.set')}
+          hint={t('diag.set.d', { a: TEXT_DAYS, b: AUDIO_DAYS })}
+          on={x.diag}
+          set={v => put({ diag: v })}
+        />
+        {x.diag && (
+          <button className="btn text" onClick={() => void app.clearDiag()}>
+            {t('diag.clear')}
+          </button>
+        )}
         {app.mayResearch && (
           <>
             <Switch label={t('res.set')} hint={t('res.set.d')} on={x.research} set={v => put({ research: v })} />
@@ -680,6 +692,13 @@ function About() {
           set={v => app.setSetting({ autoUpdate: v })}
         />
       )}
+      <div className="note">
+        <p>{t('fb.about')}</p>
+        <button className="btn main" onClick={() => app.ask?.('feedback')}>
+          <I n="chat" s={16} />
+          {t('fb.title')}
+        </button>
+      </div>
       <div className="acts">
         {jt.web ? (
           <button className="btn text" onClick={() => jt.openExternal(WEB_HOME + 'download/')}>
