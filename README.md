@@ -90,6 +90,15 @@ npm start
 
 See [CONTRIBUTING](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md), [self-hosting](docs/SELF-HOSTING.md) and the [research notes](docs/research) (in Chinese).
 
+## What is open
+
+JustChat is here so that people who don't share a language can talk naturally. We would be glad to see others build on it, and to see them do better than we do.
+
+- **The program, the browser version, the protocol and the server** are open source under the Apache License 2.0: read how your voice is handled, build it yourself, run your own server, make your own version.
+- **Research** on how JustChat behaves is in [docs/research](docs/research) (mostly in Chinese). Other research, such as models we train and how translations are evaluated, is published case by case, as code, papers, reports or model files, with its terms stated each time.
+- **Your conversations are never published.** Allowing JustChat to keep a call for a problem report, or to use it for research and training, does not include publishing it.
+- **The name JustChat** is not covered by the licence: see [TRADEMARKS](TRADEMARKS.md). To cite JustChat: [CITATION.cff](CITATION.cff).
+
 ## Licence
 
 JustChat's own code: [Apache License 2.0](LICENSE), © 2026 Hankawa ([NOTICE](NOTICE)). Components and models: [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).

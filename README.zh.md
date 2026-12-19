@@ -88,6 +88,15 @@ npm start
 
 另见[参与开发](CONTRIBUTING.md)、[架构](docs/zh/ARCHITECTURE.md)、[自建服务器](docs/SELF-HOSTING.md)、[当前状态与已知问题](docs/STATUS.md)和[研究记录](docs/research)。
 
+## 开放范围
+
+JustChat 想让语言不通的人也能自然地交流。我们很乐意看到别人在它的基础上继续做，做得比我们更好。
+
+- **程序、网页版、协议和服务器**以 Apache License 2.0 开源：你可以查看自己的声音是怎么处理的，自己编译，自己架服务器，做自己的版本。
+- **关于 JustChat 实际表现的研究**在 [docs/research](docs/research)。其他研究，例如我们训练的模型和译文的评价方法，逐项决定是否、何时、以什么形式公开（代码、论文、报告或模型文件），每次注明条件。
+- **你的对话不会被公开。** 允许为反馈保留通话，或允许用于研究和训练，都不包括公开。
+- **“JustChat”这个名字**不在许可范围内，见 [TRADEMARKS](TRADEMARKS.md)（英文）。引用方式：[CITATION.cff](CITATION.cff)。
+
 ## 许可
 
 JustChat 自身代码采用 [Apache License 2.0](LICENSE) 许可，版权所有 © 2026 Hankawa（[NOTICE](NOTICE)）。组件与模型见 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md)。
