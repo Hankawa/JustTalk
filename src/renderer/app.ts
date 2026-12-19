@@ -39,6 +39,7 @@ import {
   finalizeEvent,
   verifyEvent,
   WEB_HOME,
+  tagHash,
 } from '../net/crypto.ts';
 import { ModelShare } from '../net/share.ts';
 import { FileShare, MAX_DROP, MAX_FILE, readFileRef, type FileRef } from '../net/files.ts';
@@ -660,6 +661,10 @@ export class App {
     const [db, info, pics] = await Promise.all([jt.load(), jt.info(), jt.pictures()]);
     // a program driven by a test is not somebody using the service: it says so to our server, which then does not count it
     this.uncounted = !!info.e2e || (typeof navigator !== 'undefined' && navigator.webdriver === true);
+    this.version = info.version;
+    // what this program tells our relays when it connects (server/usage.ts): its version, and that a new identity came by a link
+    this.hello = `v=${encodeURIComponent(info.version)}${!db.sk && info.link ? '&via=link' : ''}`;
+    this.statQ = Array.isArray(db.statq) ? db.statq.filter((x: any) => x && typeof x.p === 'string').slice(-50) : [];
     this.sk = typeof db.sk === 'string' ? hexToBytes(db.sk) : generateSecretKey();
     if (!db.sk) await jt.save('sk', bytesToHex(this.sk));
     const pk = getPublicKey(this.sk);
@@ -752,7 +757,8 @@ export class App {
     });
     this.bindShare();
     this.bindFiles();
-    this.signal = new Signal(this.sk, this.relayUrls(), { uncounted: this.uncounted });
+    this.signal = new Signal(this.sk, this.relayUrls(), { uncounted: this.uncounted, about: this.hello });
+    setTimeout(() => this.sendStats(), 20e3);
     this.signal.mailSince = num(db.mailSince, 0, Date.now() / 1000 + 900, 0);
     this.profileAt = num(db.profileAt, 0, Date.now() + 6e4, 0);
     if (db.gone && typeof db.gone === 'object') this.gone = { f: { ...db.gone.f }, g: { ...db.gone.g } };
@@ -1047,7 +1053,17 @@ export class App {
   get outdated() {
     return this.state.onboarded && this.stageReady('translate') && !this.stageReady('hear');
   }
+  /** Fetches models; how it ended goes to our relays as a count (server/usage.ts fact), never which or how big. */
   async download(stages: Stage[]) {
+    try {
+      if (await this.fetchModels(stages)) this.signal?.tell({ dl: 'ok' });
+    } catch (e) {
+      this.signal?.tell({ dl: String((e as Error).message).startsWith('disk-full') ? 'disk' : 'fail' });
+      throw e;
+    }
+  }
+  /** how many files there were to fetch */
+  private async fetchModels(stages: Stage[]): Promise<number> {
     const st = (id: string) => this.state.models.find(x => x.id === id);
     const todo = filesFor(stages, this.lite).filter(m => st(m.id)?.status !== 'ready');
     const need = todo.reduce((n, m) => n + m.bytes - (st(m.id)?.have ?? 0), 0),
@@ -1076,6 +1092,7 @@ export class App {
     });
     if (bad) throw bad;
     if (filesFor(stages, this.lite).every(m => st(m.id)?.status === 'ready')) await this.startEngine();
+    return todo.length;
   }
   // ---- models from friends ------------------------------------------------------------------------------------------------
   private share!: ModelShare;
@@ -1347,6 +1364,9 @@ export class App {
   /** `keep`: on the server as well even when they are online, so that it arrives whenever they open it (feedback) */
   async sendFile(where: Where, file: Blob & { name?: string }, text = '', fb?: FeedbackKind, keep = false) {
     if (where.k === 'call') return;
+    const c = this.state.call;
+    if (c && ((where.k === 'g' && where.secret === c.group) || (where.k === 'd' && where.pk === c.with)))
+      this.callCount('files');
     if (file.size > MAX_FILE) return void this.toast(this.t('file.big', { a: Math.round(MAX_FILE / 1048576) }), 'bad');
     let f: FileRef;
     try {
@@ -1438,6 +1458,8 @@ export class App {
     }
     this.patchFriend(pk, { state: 'friend', seen: Date.now(), added: Date.now() }, true);
     this.signal.send(pk, { t: 'fok', ...this.meCard() }, 30e3);
+    // one more friendship, counted once: by the one who accepted (server/usage.ts)
+    this.sendHome('api/stat', { k: 'friend' });
     this.presence(true);
   }
   setNote(pk: string, note: string) {
@@ -1798,38 +1820,168 @@ export class App {
   }
   // ---- what calls are like, for the operator (server/usage.ts): counts only, no identity, no names, no words ------------------------
   private uncounted = false;
-  private callStat?: { min: number; helped: number; served: number; most: number; langs: Set<string> };
+  private version = '';
+  private hello = '';
+  /** What each program saw of a call, for the operator's counts (server/activity.ts): minutes, how it was translated, what went wrong, which
+   *  features were used. Counts only: no identity, no names, no words. Reports of all who were in it become one call on the server, by a one-way
+   *  tag of the room and the time; programs that use no server of ours send nothing (`mayAskHome`). */
+  private callStat?: {
+    tag: string;
+    from: number;
+    to: number;
+    most: number;
+    own: boolean;
+    told: boolean;
+    langs: Set<string>;
+    n: Record<string, number>;
+    lines: Map<string, { pair: string; state: string }>;
+  };
   private statTimer?: any;
+  private beginCallStat(secret: string) {
+    this.callStat = {
+      tag: tagHash('stat-call:' + secret).slice(0, 24),
+      from: 0,
+      to: 0,
+      most: 0,
+      own: isDeveloper(this.state.me.pk),
+      told: false,
+      langs: new Set(),
+      n: {},
+      lines: new Map(),
+    };
+  }
+  /** something happened in the call once more: huh, fixes, text, pics, files, scrOk, scrFail */
+  private callCount(k: string) {
+    const s = this.callStat;
+    if (s) s.n[k] = (s.n[k] ?? 0) + 1;
+  }
   private tickCall() {
     const c = this.state.call,
       s = this.callStat;
     if (!c || !s || c.people.length === 0) return;
-    s.min++;
-    if (c.via?.length) s.helped++;
-    s.served += c.serving ?? 0;
+    const add = (k: string, n = 1) => (s.n[k] = (s.n[k] ?? 0) + n),
+      now = Date.now();
+    if (!s.from) s.from = now - 60e3;
+    s.to = now;
+    add('min');
+    // who translated for me this minute: another person's computer, the community cloud, this computer, or nobody
+    if (c.via?.length) {
+      add('helped');
+      if (c.viaWhy === 'via.cpu') add('weak');
+      if (c.viaWhy === 'via.get' || c.viaWhy === 'via.broken' || c.viaWhy === 'via.starting') add('nomodel');
+    } else if (this.ai.onCloud) add('cloud');
+    else if (c.lost) add('none');
+    else {
+      add('local');
+      if (this.state.engine?.onGpu) add('gpu');
+    }
+    add('served', c.serving ?? 0);
     s.most = Math.max(s.most, c.people.length + 1);
+    s.own ||= c.people.some(p => isDeveloper(p.id));
     for (const l of [this.state.me.hears[0], ...c.people.map(p => p.hears[0])]) if (l) s.langs.add(l);
+    // in a call with somebody today, listening only included (server/usage.ts fact)
+    if (!s.told) {
+      s.told = true;
+      this.signal.tell({ call: 1 });
+    }
+  }
+  /** a line from somebody else that needed translating for me: its languages and how it ended */
+  private statLine(l: Line) {
+    const s = this.callStat;
+    if (!s || l.who === this.state.me.pk || !l.lang || !l.outLang || l.lang === l.outLang || l.nonverbal) return;
+    if (s.lines.size < 20000) s.lines.set(l.key, { pair: `${l.lang}>${l.outLang}`, state: l.state ?? '' });
   }
   private reportCall() {
     clearInterval(this.statTimer);
-    const s = this.callStat;
+    const s = this.callStat,
+      c = this.state.call;
     this.callStat = undefined;
-    if (!s || s.min < 1 || !this.mayAskHome) return;
-    const body = JSON.stringify({
-      min: s.min,
-      helped: s.helped,
-      served: s.served,
+    if (!s || !s.n.min) return;
+    if (c?.people.length) s.to = Date.now();
+    const pairs: Record<string, number> = {},
+      lat = [0, 0, 0, 0, 0, 0];
+    let failed = 0,
+      skipped = 0;
+    for (const x of s.lines.values()) {
+      pairs[x.pair] = (pairs[x.pair] ?? 0) + 1;
+      if (x.state === 'failed') failed++;
+      if (x.state === 'skipped') skipped++;
+    }
+    // first sound of each voice this computer made, after its words were there (interpreter.ts metric)
+    for (const m of this.metrics)
+      if (m.at >= s.from - 60e3) {
+        const i = [500, 1000, 1500, 2500, 4000].findIndex(b => m.firstAudioMs < b);
+        lat[i < 0 ? 5 : i]++;
+      }
+    this.sendHome('api/stat', {
+      call: s.tag,
+      from: s.from,
+      to: s.to,
       people: s.most,
+      own: s.own,
       langs: [...s.langs].slice(0, 8),
-      web: jt.web,
-      ...(this.uncounted ? { uncounted: true } : {}),
+      pairs,
+      lat,
+      ...s.n,
+      lines: s.lines.size,
+      failed,
+      skipped,
+      lost: this.mesh?.lost ?? 0,
+      never: this.mesh?.never ?? 0,
+      // what 0.6.3 and earlier sent: minutes with others, translated by another computer, translated for others, people, languages
+      min: s.n.min,
+      helped: s.n.helped ?? 0,
+      served: s.n.served ?? 0,
     });
-    void fetch((jt.web && typeof location !== 'undefined' ? location.origin + '/' : WEB_HOME) + 'api/stat', {
+  }
+  /** Reports for the operator: not now when our server cannot be reached, later then, for 30 days at most (server/main.ts). */
+  private statQ: { p: string; b: unknown; at: number }[] = [];
+  private sendHome(p: string, body: Record<string, unknown>) {
+    if (!this.mayAskHome) return;
+    const b = { ...body, v: this.version, web: !!jt.web, ...(this.uncounted ? { uncounted: true } : {}) };
+    void fetch((jt.web && typeof location !== 'undefined' ? location.origin + '/' : WEB_HOME) + p, {
       method: 'POST',
-      body,
+      body: JSON.stringify(b),
       keepalive: true,
       headers: { 'content-type': 'application/json' },
-    }).catch(() => {});
+    })
+      .then(r => {
+        if (r.status >= 500) throw new Error('later');
+        if (this.statQ.length) this.sendStats();
+      })
+      .catch(() => {
+        this.statQ = [...this.statQ, { p, b, at: Date.now() }].slice(-50);
+        void jt.save('statq', this.statQ);
+      });
+  }
+  /** what could not be sent before */
+  private sendStats() {
+    const q = this.statQ.filter(x => Date.now() - x.at < 30 * 864e5);
+    if (!q.length && !this.statQ.length) return;
+    this.statQ = [];
+    void jt.save('statq', []);
+    if (this.mayAskHome) for (const x of q) this.sendHome(x.p, x.b as Record<string, unknown>);
+  }
+  /** A group I did something in today, once a day: a one-way tag, how many are in it and how many languages they speak, whether the developer is
+   *  one of them, whether I just made it. Never who (server/activity.ts). */
+  private groupsTold = new Set<string>();
+  private groupStat(secret: string, made = false) {
+    const g = this.group(secret);
+    if (!g) return;
+    const tag = tagHash('stat-group:' + secret).slice(0, 24),
+      day = new Date().toISOString().slice(0, 10),
+      me = this.state.me;
+    if (!made && this.groupsTold.has(tag + day)) return;
+    this.groupsTold.add(tag + day);
+    const others = g.members.filter(m => m.pk !== me.pk);
+    this.sendHome('api/stat', {
+      k: 'group',
+      g: tag,
+      n: others.length + 1,
+      ln: new Set([me.hears[0], ...others.map(m => m.lang)].filter(Boolean)).size,
+      own: isDeveloper(me.pk) || others.some(m => isDeveloper(m.pk)),
+      ...(made ? { made: true } : {}),
+    });
   }
   /** Somebody who uses no public servers of ours asks nothing of ours either (AGENTS.md, principle 1). */
   private get mayAskHome() {
@@ -2461,6 +2613,7 @@ export class App {
       };
     this.addToGroups(g);
     this.inviteToGroup(g, pks);
+    this.groupStat(g.secret, true);
     return g;
   }
   private addToGroups(g: Group) {
@@ -2623,6 +2776,7 @@ export class App {
   sendGroup(secret: string, text: string, ch?: string, picture?: Uint8Array, f?: FileRef) {
     const t = text.trim();
     if (!t && !picture && !f) return;
+    this.groupStat(secret);
     const p = picture && pictureHash(picture);
     if (picture && p) this.keepPicture(p, picture);
     const m = signMessage(secret, this.sk, t, Date.now(), ch || undefined, p, f);
@@ -3255,6 +3409,7 @@ export class App {
       ch = roomOf(id);
     if (!g) return;
     if (this.inRoom(secret, id)) return;
+    this.groupStat(secret);
     return this.join(voiceRoom(secret, ch), this.callName(secret, ch), 'group', undefined, { group: secret, ch });
   }
   // ---- keeping order: only for those who manage the group, and only as far as everybody's own program agrees -----------------------
@@ -3485,7 +3640,7 @@ export class App {
     this.marks.clear();
     this.listening.clear();
     this.callVoiceOk.clear();
-    this.callStat = { min: 0, helped: 0, served: 0, most: 0, langs: new Set() };
+    this.beginCallStat(secret);
     this.met = false;
     clearInterval(this.statTimer);
     this.statTimer = setInterval(() => this.tickCall(), 60e3);
@@ -3837,13 +3992,7 @@ export class App {
     const x = this.state.rate;
     if (!x || x.r) return;
     this.up({ rate: { ...x, r } });
-    if (!this.mayAskHome) return;
-    void fetch((jt.web && typeof location !== 'undefined' ? location.origin + '/' : WEB_HOME) + 'api/rate', {
-      method: 'POST',
-      body: JSON.stringify({ r, web: !!jt.web, ...(this.uncounted ? { uncounted: true } : {}) }),
-      keepalive: true,
-      headers: { 'content-type': 'application/json' },
-    }).catch(() => {});
+    this.sendHome('api/rate', { r });
   }
   /** Skipped, or done with: nothing more is sent. */
   dropRate() {
@@ -4121,6 +4270,7 @@ export class App {
       l = c?.lines.find(x => x.key === key),
       t = text.trim().slice(0, 1200);
     if (!c || !l || l.who !== this.state.me.pk || l.live || !t || t === l.text) return;
+    this.callCount('fixes');
     const s = scriptLang(t),
       lang = !s
         ? l.lang && !/^(zh|ja|ko|ru|th|ar|hi|yue)$/.test(l.lang)
@@ -4146,6 +4296,7 @@ export class App {
     const c = this.state.call;
     if (!c || c.huh[l.key]) return;
     this.patchCall({ huh: { ...c.huh, [l.key]: [this.state.me.name] } });
+    this.callCount('huh');
     this.mesh?.send(l.who, { t: 'huh', u: l.uid, q: l.seq });
     this.talk?.again(l.key); // with the words around it, often the half of a sentence it was cut from
   }
@@ -4153,6 +4304,8 @@ export class App {
     const t = text.trim().slice(0, 4000),
       c = this.state.call;
     if ((!t && !picture) || !c) return;
+    if (t) this.callCount('text');
+    if (picture) this.callCount('pics');
     this.learnWord(t, this.scope());
     // in a group's room, or with a friend, what is typed belongs to that conversation and stays there
     if (this.group(c.group)) {
@@ -4793,6 +4946,7 @@ export class App {
   private putLine(l: Line) {
     const c = this.state.call;
     if (!c) return;
+    this.statLine(l);
     this.rxTrack(l);
     this.recLine(l);
     this.trail({ ev: 'line', ...l });
@@ -4840,7 +4994,13 @@ export class App {
     return jt.screens?.(quick) ?? Promise.resolve([]);
   }
   /** Returns why it did not work. `src`: chosen from our own list; browsers have one of theirs. */
+  /** Shows my screen; an error's text key when it could not. */
   async startShow(src?: Source): Promise<string | undefined> {
+    const e = await this.showScreen(src).catch(() => 'scr.fail');
+    this.callCount(e ? 'scrFail' : 'scrOk');
+    return e;
+  }
+  private async showScreen(src?: Source): Promise<string | undefined> {
     const s = this.state.set,
       mode = s.showMode;
     if (!this.screens) return 'scr.fail';

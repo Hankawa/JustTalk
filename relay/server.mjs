@@ -9,8 +9,8 @@ export const KIND = 25050;
 /** The relay without a web server of its own: hand it connections with `wss.handleUpgrade`. */
 /** `mailbox`: a file (or ':memory:') to keep mail in; without it mail is refused like everything else that is not signalling. */
 /** `onMail(pk, event, urgent)`: a kept letter that asks for a push (tag `push`: `msg` or `call`). */
-/** `watch`: counts for the operator (server/usage.ts): seen(pk, 'web' | 'desktop'), place(tag), count(key, n), connections(n), said(pk),
- * and kind(request): 'web', 'desktop', or nothing for a connection that is not counted as a person (a test). */
+/** `watch`: counts for the operator (server/usage.ts): seen(pk, 'web' | 'desktop'), place(tag), count(key, n), connections(n), said(pk), fact(pk, what a program
+ * says about itself), about(request) and kind(request): 'web', 'desktop', or nothing for a connection that is not counted as a person (a test). */
 export function createRelay({
   maxConnections = 2000,
   perMinute = 600,
@@ -34,6 +34,8 @@ export function createRelay({
       mt: Date.now(),
       // a page in a browser sends its address; the desktop program does not
       kind: watch?.kind ? watch.kind(req) : /^https?:/.test(req?.headers?.origin ?? '') ? 'web' : 'desktop',
+      about: watch?.about?.(req),
+      /** the identity this program listens as, once it said so */ me: undefined,
     };
     watch?.connections(clients.size + 1);
     if (watch && !c.kind) watch.count('uncounted');
@@ -74,7 +76,10 @@ export function createRelay({
         c.subs.set(m[1], new Set(tags));
         // everybody listens for letters to themselves: one key per program
         const me = m.slice(2).find(f => Array.isArray(f?.['#p']) && f['#p'].length === 1)?.['#p'][0];
-        if (watch && c.kind && typeof me === 'string' && /^[0-9a-f]{64}$/.test(me)) watch.seen(me, c.kind);
+        if (watch && c.kind && typeof me === 'string' && /^[0-9a-f]{64}$/.test(me)) {
+          c.me = me;
+          watch.seen(me, c.kind, c.about);
+        }
         // stored mail first, then the end of what is stored, as Nostr clients expect
         if (box)
           for (const f of m.slice(2))
@@ -85,7 +90,10 @@ export function createRelay({
               }
         ws.send(JSON.stringify(['EOSE', m[1]]));
       } else if (m[0] === 'CLOSE') c.subs.delete(m[1]);
-      else if (m[0] === 'EVENT') {
+      // what a program of ours says about itself, for the operator's counts (0.6.4); other relays never get it, older servers ignore it
+      else if (m[0] === 'JT') {
+        if (watch?.fact && c.kind && c.me && m[1] && typeof m[1] === 'object') watch.fact(c.me, m[1]);
+      } else if (m[0] === 'EVENT') {
         const e = m[1];
         const no = why => {
           stats.rejected++;

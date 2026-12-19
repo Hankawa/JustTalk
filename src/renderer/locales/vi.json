@@ -303,7 +303,7 @@
   "net.signal": "Máy chủ liên lạc",
   "net.signal.d": "Dùng để tìm bạn bè và chuyển tin nhắn, được mã hóa đầu cuối. Giọng nói đi thẳng giữa những người tham gia; khi không thể kết nối trực tiếp thì đi qua máy chuyển tiếp, vẫn được mã hóa.",
   "net.public": "Dùng máy chủ công cộng",
-  "net.public.d": "Bao gồm cả justchat.party của JustChat. Khi tắt, chỉ dùng các máy chủ bên dưới và không liên hệ justchat.party.",
+  "net.public.d": "Bao gồm cả justchat.party của JustChat. Khi tắt, chỉ dùng các máy chủ bên dưới và không liên hệ justchat.party. Khi bật, chương trình còn gửi số liệu sử dụng đến justchat.party: cuộc gọi dài bao lâu, mấy người, ngôn ngữ nào, chỗ nào gặp lỗi. Không bao giờ gửi tên, lời nói hay người bạn trò chuyện cùng.",
   "net.public.d@web": "Bao gồm cả máy chủ của JustChat. Khi tắt, chỉ dùng các máy chủ bên dưới; bản thân trang này vẫn được tải từ justchat.party.",
   "net.own": "Máy chủ riêng",
   "net.turn": "Máy chủ chuyển tiếp (TURN)",

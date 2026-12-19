@@ -16,7 +16,8 @@ import { Files } from './files.ts';
 import { Downloads } from './downloads.ts';
 import { Push } from './push.ts';
 import { Drop, dropRoutes } from './drop.ts';
-import { Usage } from './usage.ts';
+import { Usage, type About } from './usage.ts';
+import { LANG_CODES } from './activity.ts';
 import { limiter, log } from './util.ts';
 import { lexicon } from './lexicon/serve.ts';
 import { Supporters } from './supporters.ts';
@@ -50,7 +51,7 @@ export interface Options {
 }
 export async function start(o: Options) {
   const files = new Files(o.root),
-    usage = o.usageDir ? new Usage(o.usageDir) : undefined,
+    usage = o.usageDir ? new Usage(o.usageDir, undefined, o.feedback) : undefined,
     // the number matters: minutes, not one more call (before 0.6.4 every minute count was a count of calls)
     count = (k: string, n?: number) => usage?.count(k, n),
     downloads = o.downloads ? new Downloads(o.downloads, count) : undefined,
@@ -69,7 +70,13 @@ export async function start(o: Options) {
             : /^https?:/.test(String(q.headers.origin ?? ''))
               ? 'web'
               : 'desktop',
-        seen: (pk: string, kind: 'web' | 'desktop') => usage.seen(pk, kind),
+        seen: (pk: string, kind: 'web' | 'desktop', about?: About) => usage.seen(pk, kind, about),
+        // what the program says about itself in the address it connects to: its version, and that a new identity came by a link
+        about: (q: http.IncomingMessage): About => {
+          const p = new URL(q.url ?? '/', 'http://x').searchParams;
+          return { v: p.get('v') ?? undefined, ...(p.get('via') === 'link' ? { via: 'link' as const } : {}) };
+        },
+        fact: (pk: string, f: unknown) => usage.fact(pk, f),
         place: (tag: string) => usage.place(tag),
         said: (pk: string) => usage.said(pk),
         count: (k: string, n?: number) => usage.count(k, n),
@@ -143,6 +150,8 @@ export async function start(o: Options) {
       return '/?';
     }
   };
+  // the community cloud said no: how often a day, by reason (once per person and reason)
+  if (o.cloud && usage) o.cloud.purse.onRefuse = why => usage.count('cloud.no.' + why);
   const server = http.createServer(async (q, r) => {
     const p = pathOf(q);
     if (manage && p.startsWith('/admin') && (await manage(q, r, p, address(q)))) return;
@@ -205,7 +214,9 @@ export async function start(o: Options) {
       }
       try {
         const b = JSON.parse(body);
-        if (o.countTests || !(b?.uncounted || localOrigin(q.headers.origin))) callStat(b, count);
+        // 0.6.4 and later: one call from all its reports (activity.ts); before: one count per report, kept apart as such
+        if (o.countTests || !(b?.uncounted || localOrigin(q.headers.origin)))
+          if (usage!.stat(b) === false) callStat(b, count);
       } catch {
         /* ignored */
       }
@@ -332,13 +343,11 @@ export function callStat(b: any, count: (k: string, n?: number) => void) {
 export function rateStat(b: any, count: (k: string, n?: number) => void) {
   const r = b?.r;
   if (r !== 1 && r !== 2 && r !== 3) return;
+  // and by the version that was rated, from 0.6.4
+  if (typeof b?.v === 'string' && /^\d+\.\d+\.\d+$/.test(b.v)) count(`v.${b.v}.rate.${r}`);
   count('rate.' + r);
   if (b?.web) count('rate.web.' + r);
 }
-const LANG_CODES = new Set([
-  ...['zh', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'id', 'th', 'vi'],
-  ...['nl', 'tr', 'hi', 'ms', 'ar', 'pl', 'sv', 'yue'],
-]);
 /** The usual scheme of coturn: the name is the time it ends, the password its signature. Nobody can use it for long, and nothing has to be stored. */
 export function turn(t: { urls: string[]; secret: string }, now = Date.now()) {
   const username = `${Math.floor(now / 1000) + 6 * 3600}:jt`;

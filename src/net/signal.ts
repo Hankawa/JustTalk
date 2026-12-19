@@ -57,9 +57,14 @@ export class Signal {
   onState: (s: RelayState[]) => void = () => {};
   /** not a person to count on our relays (server/usage.ts): a program under test, or a key that lives for a moment */
   private uncounted: boolean;
-  constructor(sk: Uint8Array, urls: string[], o: { uncounted?: boolean } = {}) {
+  /** what this program says about itself to relays of ours when it connects: its version, a new identity that came by a link */
+  private about: string;
+  /** facts for relays of ours that were not connected when they happened */
+  private facts: unknown[] = [];
+  constructor(sk: Uint8Array, urls: string[], o: { uncounted?: boolean; about?: string } = {}) {
     this.sk = sk;
     this.uncounted = !!o.uncounted;
+    this.about = o.about ?? '';
     this.pk = getPublicKey(sk);
     this.setRelays(urls);
     this.sweeper = setInterval(() => {
@@ -99,7 +104,9 @@ export class Signal {
     const t0 = Date.now();
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.uncounted && /\/relay$/.test(url) ? url + '?uncounted' : url);
+      ws = new WebSocket(
+        this.ours(url) ? url + '?' + [this.about, this.uncounted ? 'uncounted' : ''].filter(Boolean).join('&') : url,
+      );
     } catch {
       return;
     }
@@ -113,6 +120,7 @@ export class Signal {
       s.ms = Date.now() - t0;
       s.openedAt = Date.now();
       this.subscribe(ws);
+      if (this.ours(url) && this.facts.length) for (const f of this.facts.splice(0)) ws.send(JSON.stringify(['JT', f]));
       const now = Date.now();
       for (const q of this.queue) if (q.until > now) ws.send(q.e);
       if (this.boxes.has(url)) for (const q of this.outbox.values()) if (q.until > now) ws.send(q.e);
@@ -143,6 +151,20 @@ export class Signal {
       this.onState(this.states());
     };
     ws.onerror = () => {};
+  }
+  /** a relay of a JustChat server (relay/server.mjs), not a public Nostr relay */
+  private ours(url: string) {
+    return /\/relay$/.test(url);
+  }
+  /** Tells relays of ours a fact about this program, for the operator's counts: never what, where or with whom (server/usage.ts fact). */
+  tell(f: Record<string, unknown>) {
+    let sent = false;
+    for (const [u, s] of this.socks)
+      if (this.ours(u) && s.up && s.ws?.readyState === 1) {
+        s.ws.send(JSON.stringify(['JT', f]));
+        sent = true;
+      }
+    if (!sent && this.facts.length < 20) this.facts.push(f);
   }
   private subscribe(ws?: WebSocket) {
     const f: any[] = [{ kinds: [KIND], '#p': [this.pk], limit: 0 }];

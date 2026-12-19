@@ -74,6 +74,7 @@ The desktop program and the browser version are one product. They share identity
 - Nothing may call a paid provider outside `server/cloud/gateway.ts` and `server/lexicon/deepseek.ts`, and neither before its purse has agreed (the gateway's purse; the curator's day and month limits, set on `/admin`). The curator sends only public words and public pages, never anything people said or wrote. Never put keys into the repository, a test or a log; the curator's key lives in `~/justtalk-web/lexicon.env` on the server (mode 600), read only by `justtalk-lexicon.service`.
 - `test/mock/vendors.ts` proves that our messages follow the documentation, not that a provider is good, fast or behaves as documented.
 - Peers on 0.2.0 drop languages they don't know from `hears`, and then do nothing for that person.
+- **Counts for the operator are counts, and tests are not people** (research 31). Every new statistic goes through `Usage` (`count`, `stat`, `fact` in `server/usage.ts`) and, on the client, `sendHome` or `signal.tell` in `app.ts`, which carry `uncounted` for programs under test; the tests' own servers set `countTests`. Never send names, words, files, contacts or who with, and never store anything that links an identity to a call or a group. Programs that use no server of ours send nothing, also not later.
 
 ## Changing a model
 

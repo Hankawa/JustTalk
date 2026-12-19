@@ -77,7 +77,7 @@ ssh -t ld sudo bash ~/justtalk-web/root-setup.sh justchat.party
 - 日志：nginx 不记访问日志；服务日志只有事件，没有内容、昵称、地址。`node scripts/deploy.mjs ld --status` 查看版本、内存、连接数。
 - 限制：请求体 64 KB，信令中继按连接和按事件限速（`relay/server.mjs`）。
 - 更新：`node scripts/deploy.mjs ld`，不需要 root；失败自动退回上一版。
-- 使用统计（`/admin`）：身份是“一个安装或一个浏览器”，不是人数；“发出过东西”是打过电话、发过消息或加过好友的身份。受测试驱动的程序（`--e2e`、`navigator.webdriver`）和本机或局域网地址上的页面不计入。2026-12-19 以前的数据含测试，分钟数没有记录。见 [研究 31](research/31-usage-counts.md)。
+- 使用统计（`/admin`）：分为一览、增长与留存、社区、通话、体验、翻译在哪里算、每日数据，每块都写明覆盖范围。身份是“一个人的密钥，不分设备”，不是人数；“参与”指发出过东西或和人通过话（只听也算）。同一场通话的各份报告合并成一场。受测试驱动的程序（`--e2e`、`navigator.webdriver`）和本机或局域网地址上的页面不计入。2026-12-19 09:50 UTC 以前的数据含测试。见 [研究 31](research/31-usage-counts.md)。
 
 浏览器的数据跟随域名。从临时地址换到 justchat.party 时，已在临时地址上使用的人需要用身份卡把身份带过来。
 

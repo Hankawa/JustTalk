@@ -303,7 +303,7 @@
   "net.signal": "Contact servers",
   "net.signal.d": "Used to find friends and pass on messages, end-to-end encrypted. Voice goes directly between participants; when that is impossible it passes through a relay, still encrypted.",
   "net.public": "Use public servers",
-  "net.public.d": "Includes JustChat's own justchat.party. When off, only the servers below are used, and justchat.party is not contacted.",
+  "net.public.d": "Includes JustChat's own justchat.party. When off, only the servers below are used, and justchat.party is not contacted. While on, the program also tells justchat.party counts of how it is used: how long calls were, how many people and which languages, what went wrong. Never names, words or who with.",
   "net.public.d@web": "Includes JustChat's own server. When off, only the servers below are used; this page itself still comes from justchat.party.",
   "net.own": "Your own servers",
   "net.turn": "Relay server (TURN)",

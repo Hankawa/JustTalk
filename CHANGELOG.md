@@ -2,6 +2,22 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.4 – 2026-12-19
+
+Patch: only between programs and our server; nothing changes between people. Older servers ignore what is new, older programs keep reporting as before.
+
+### Server
+- Usage counts fixed (research 31): `count()` dropped the number, so every minute figure was a count of reports; a restart split the day's people; programs under test and pages on one's own computer were counted. Baseline `meta.rules2`; earlier days are marked on `/admin`
+- One call from all its reports (`server/activity.ts`): reports of the same room tag whose times overlap are merged; call time, participant time, people, languages, translation directions, first-sound latency, failed and skipped lines, huh, corrections, features, lost links, where translation ran (local, GPU, another computer and why, community cloud, nobody), minutes served to others
+- Identities (`who`): web/desktop/both, first kind, a bit per day of the first 60 (coming back after 1, 7–13, 30–44 days), first/last day sent something and in a call (listening included), came by a link, version; the developer's identity (`FEEDBACK_PK`) is left out
+- Groups by a keyed tag: first and last day, members, whether the developer is in it, made; friendships; ratings, latency and failures by version; community-cloud refusals by reason, once per person and day; model downloads
+- `/admin` reorganised: at a glance, growth and coming back, community, calls, experience, where translation runs, days, each with what it covers; the token field takes only the token
+
+### Clients
+- The relay address of our servers carries `v`, `via=link` for a new identity from a link, `uncounted` under test; `["JT", {call:1}]` once per call, `{dl}` after fetching models
+- Call reports with the room tag and times (`sendHome`), group reports once a day per group, friendship on accept; unsent reports wait 30 days (`statq`)
+- "Use public servers" says what it sends, in all languages; READMEs too
+
 ## 0.6.3 – 2026-12-19
 
 Patch: card flag `st` added, `rx` also goes to people who keep diagnostics (`dg`); earlier versions ignore both.

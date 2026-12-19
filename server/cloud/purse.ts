@@ -167,7 +167,22 @@ export class Purse {
     );
   }
   /** May this person spend this much now? Calls that are still running count with what they may cost at most. */
+  /** somebody was refused, once a day per person and reason (for the operator's counts, server/usage.ts) */
+  onRefuse?: (why: Refusal) => void;
+  private refused = new Set<string>();
   refuse(pk: string, usd = 0): Refusal | undefined {
+    const no = this.why(pk, usd);
+    if (no && this.onRefuse) {
+      const k = `${dayOf(this.now())}:${no}:${pk}`;
+      if (!this.refused.has(k)) {
+        if (this.refused.size > 50000) this.refused.clear();
+        this.refused.add(k);
+        this.onRefuse(no);
+      }
+    }
+    return no;
+  }
+  private why(pk: string, usd: number): Refusal | undefined {
     if (!this.on) return 'off';
     const p = this.person(pk),
       n = micro(usd),

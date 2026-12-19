@@ -303,7 +303,7 @@
   "net.signal": "联络服务器",
   "net.signal.d": "用于查找好友和传递消息，内容端到端加密。语音在参与者之间直接传输；无法直连时经中继转发，仍然加密。",
   "net.public": "使用公共服务器",
-  "net.public.d": "包括 JustChat 自己的 justchat.party。关闭后只使用下面填写的服务器，也不会联系 justchat.party。",
+  "net.public.d": "包括 JustChat 自己的 justchat.party。关闭后只使用下面填写的服务器，也不会联系 justchat.party。开启时，程序还会向 justchat.party 发送使用情况的计数：通话多长、几个人、哪些语言、哪里出了问题。不发送名字、说的话或和谁通话。",
   "net.public.d@web": "包括 JustChat 自己的服务器。关闭后只使用下面填写的服务器；这个网页本身仍然来自 justchat.party。",
   "net.own": "自己的服务器",
   "net.turn": "中继服务器（TURN）",

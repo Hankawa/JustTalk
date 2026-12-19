@@ -73,7 +73,7 @@ Upgrading: run the new installer, or use **Settings › About and updates**. Fri
 
 ## Privacy
 
-Recordings, chats and keys stay on your computer. People in a call receive your voice, captions and profile, and, if you allow it, a description of your voice (1024 numbers, no recording). Public Nostr relays carry encrypted messages so that friends can find each other. Details: [architecture and security](docs/ARCHITECTURE.md).
+Recordings, chats and keys stay on your computer. People in a call receive your voice, captions and profile, and, if you allow it, a description of your voice (1024 numbers, no recording). Public Nostr relays carry encrypted messages so that friends can find each other. Programs that use justchat.party tell it counts of how JustChat is used (how long calls were, how many people, which languages, what went wrong), never names, words or who with; turn off "Use public servers" in the settings and nothing is sent. Details: [architecture and security](docs/ARCHITECTURE.md).
 
 Please only use voices of people who agree.
 

@@ -303,7 +303,7 @@
   "net.signal": "연락 서버",
   "net.signal.d": "친구를 찾고 메시지를 전달하는 데 쓰며, 내용은 종단 간 암호화됩니다. 음성은 참가자끼리 직접 오가고, 직접 연결할 수 없을 때는 중계를 거치지만 여전히 암호화됩니다.",
   "net.public": "공개 서버 사용",
-  "net.public.d": "JustChat 자체 서버인 justchat.party도 포함됩니다. 끄면 아래에 입력한 서버만 쓰고 justchat.party에도 연결하지 않습니다.",
+  "net.public.d": "JustChat 자체 서버인 justchat.party도 포함됩니다. 끄면 아래에 입력한 서버만 쓰고 justchat.party에도 연결하지 않습니다. 켜 두면 사용 현황 집계(통화 길이, 인원과 언어, 잘 안 된 점)도 justchat.party에 보냅니다. 이름, 대화 내용, 상대는 보내지 않습니다.",
   "net.public.d@web": "JustChat 자체 서버도 포함됩니다. 끄면 아래에 입력한 서버만 씁니다. 이 페이지 자체는 계속 justchat.party에서 불러옵니다.",
   "net.own": "내 서버",
   "net.turn": "중계 서버(TURN)",

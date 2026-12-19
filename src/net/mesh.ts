@@ -274,7 +274,10 @@ export class Mesh {
       }
       const down = now - (p.downSince ?? p.lastRestart);
       if (down > 3500 && now - p.lastRestart > 4500 + 2500 * Math.min(5, p.restarts)) this.requestRestart(p);
-      if (!p.opened && p.restarts >= 4) this.set(p, { state: 'failed' });
+      if (!p.opened && p.restarts >= 4 && p.stats?.state !== 'failed') {
+        this.never++;
+        this.set(p, { state: 'failed' });
+      }
       if (p.opened ? now - p.lastSeen > 75_000 : p.restarts > 12 && now - p.lastSeen > 45_000) this.drop(p.id, false);
     }
   }
@@ -377,6 +380,7 @@ export class Mesh {
   private drop(id: string, forGood: boolean) {
     const p = this.peers.get(id);
     if (!p) return;
+    if (!forGood && p.opened) this.lost++;
     if (forGood) this.gone.set(id, p.sid);
     this.peers.delete(id);
     clearTimeout(p.sendTimer);
@@ -384,6 +388,9 @@ export class Mesh {
     p.pc.close();
     this.ev.leave(id);
   }
+  /** links that broke and did not come back, and links that never came up: for the call's report (app.ts reportCall) */
+  lost = 0;
+  never = 0;
   /** Test hook: simulate a network change on every link. */
   _breakLinks() {
     for (const p of this.peers.values()) p.pc.setConfiguration({ ...p.pc.getConfiguration() });

@@ -303,7 +303,7 @@
   "net.signal": "Server kontak",
   "net.signal.d": "Dipakai untuk menemukan teman dan meneruskan pesan, terenkripsi ujung ke ujung. Suara dikirim langsung antar peserta; jika tidak bisa, lewat relai dan tetap terenkripsi.",
   "net.public": "Pakai server publik",
-  "net.public.d": "Termasuk justchat.party milik JustChat. Jika dimatikan, hanya server di bawah yang dipakai dan justchat.party tidak dihubungi.",
+  "net.public.d": "Termasuk justchat.party milik JustChat. Jika dimatikan, hanya server di bawah yang dipakai dan justchat.party tidak dihubungi. Selama aktif, program juga mengirim hitungan pemakaian ke justchat.party: lama panggilan, jumlah orang dan bahasanya, serta apa yang gagal. Tidak pernah nama, isi percakapan, atau dengan siapa.",
   "net.public.d@web": "Termasuk server milik JustChat. Jika dimatikan, hanya server di bawah yang dipakai; halaman ini sendiri tetap dimuat dari justchat.party.",
   "net.own": "Server sendiri",
   "net.turn": "Server relai (TURN)",
