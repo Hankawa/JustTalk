@@ -81,13 +81,18 @@ try {
   await r.page.evaluate(`window.__jt.ask('feedback')`);
   const dlg = r.page.locator('dialog form.feedback');
   await dlg.waitFor({ timeout: 10000 });
-  ok('one box to write in, nothing to choose', (await dlg.locator('input, select, textarea').count()) === 1);
+  ok(
+    'one box to write in and one tick, already ticked',
+    (await dlg.locator('textarea').count()) === 1 &&
+      (await dlg.locator('input').count()) === 1 &&
+      (await dlg.locator('input[type=checkbox]').isChecked()),
+  );
   await dlg.locator('textarea').fill('The voice stopped after a minute.');
   await dlg.locator('.fbgoes small').first().waitFor({ timeout: 10000 });
   const says = await dlg.locator('.fbgoes').innerText();
   ok(
     'the line above the button says what goes, from which call, to whom',
-    /Hankawa/.test(says) && /logs/.test(says) && /call audio/.test(says) && /Test/.test(says),
+    /Hankawa/.test(says) && /logs/.test(says) && /voices/.test(says) && /Test/.test(says),
     says,
   );
   await r.shot('feedback-form');
@@ -198,18 +203,27 @@ try {
   await sleep(500);
   await d.shot('files-group');
 
-  // ---- a call between two people, then: how was it? --------------------------------------------------------------------------------------
-  await r.page.evaluate(`window.__jt.callFriend(${J(hpk)})`);
-  await h.wait(s => !!s.incoming, 30000);
-  await h.page.evaluate(`window.__jt.answer(true)`);
-  await r.wait(`s => s.call?.people.some(p => p.id === ${J(hpk)} && p.ready)`, 60000);
-  await h.wait(`s => s.call?.people.some(p => p.id === ${J(rpk)} && p.diag)`, 30000);
-  await h.page.locator('.strip.keeps').filter({ hasText: 'Mia' }).waitFor({ timeout: 10000 });
-  ok('the others in the call are told that diagnostics are kept', true);
-  await h.shot('call-diag-notice');
-  await h.page.locator('.strip.keeps').filter({ hasText: 'Mia' }).getByRole('button').click();
-  await r.wait(`s => s.call?.people.some(p => p.id === ${J(hpk)} && p.noRec)`, 30000);
-  ok('and can say no; the one who keeps them hears it', true);
+  // ---- a call between two people: the whole call is kept, as far as each allows; then: how was it? -----------------------------------------
+  const hk = hpk.slice(0, 8),
+    call = async () => {
+      await r.page.evaluate(`window.__jt.callFriend(${J(hpk)})`);
+      await h.wait(s => !!s.incoming, 30000);
+      await h.page.evaluate(`window.__jt.answer(true)`);
+      await r.wait(`s => s.call?.people.some(p => p.id === ${J(hpk)} && p.ready)`, 60000);
+    };
+  await call();
+  const told = h.page.locator('.strip.keeps').filter({ hasText: 'Each device keeps calls' });
+  await told.waitFor({ timeout: 15000 });
+  ok('everybody is told once what is kept and why', true);
+  await h.shot('call-diag-told');
+  await told.getByRole('button', { name: 'OK' }).click();
+  await r.page
+    .locator('.strip.keeps')
+    .filter({ hasText: 'Each device keeps calls' })
+    .getByRole('button', { name: 'OK' })
+    .click();
+  await r.wait(`(s, j) => ['me', 'heard', ${J(hk)}].every(k => j.diag.tracks.includes(k))`, 30000);
+  ok('the whole call is kept: my voice, theirs and what was played here', true);
   await sleep(22000);
   await r.page.evaluate(`window.__jt.hangup()`);
   await r.page.locator('.strip.rate').waitFor({ timeout: 10000 });
@@ -220,9 +234,9 @@ try {
   const cdlg = r.page.locator('dialog form.feedback');
   await cdlg.waitFor({ timeout: 10000 });
   await cdlg.locator('textarea').fill('Echo after two minutes.');
-  await cdlg.locator('.fbgoes').waitFor();
+  await cdlg.locator('.fbgoes small').first().waitFor({ timeout: 10000 });
   const cs = await cdlg.locator('.fbgoes').innerText();
-  ok('feedback about this call names only this call', !/Test/.test(cs) && /Hankawa/.test(cs), cs);
+  ok('feedback about this call names only this call, and its voices', !/Test/.test(cs) && /voices/.test(cs), cs);
   await r.shot('rate-feedback');
   await cdlg.locator('button.btn.main').click();
   await r.page.getByText('Open conversation').waitFor({ timeout: 60000 });
@@ -233,7 +247,42 @@ try {
   const cin = await h.page.evaluate(
     `(async () => new TextDecoder('latin1').decode(await jt.blobs.read('files', ${J(cf.h)})))()`,
   );
-  ok('the developer gets it with this call’s diagnostics', cin.includes('about.json') && cin.includes('.meta.json'));
+  ok(
+    'the developer gets this call with every voice that was allowed, without asking the others',
+    cin.includes('about.json') &&
+      cin.includes('.meta.json') &&
+      cin.includes(`.${hk}-`) &&
+      cin.includes('.me-') &&
+      cin.includes('.heard-'),
+  );
+  // somebody who does not want to be kept: switched off once, nothing of them from then on
+  await h.page.evaluate(`window.__jt.hangup()`);
+  await h.page.evaluate(`window.__jt.setSetting({ letDiag: false })`);
+  await sleep(2000);
+  await call();
+  await r.wait(`s => s.call?.people.some(p => p.id === ${J(hpk)} && p.noRec)`, 30000);
+  await sleep(3000);
+  const kept = await r.state(`(s, j) => j.diag.tracks`);
+  ok('who switched it off is not kept, and neither is what may hold them', !kept.length, J(kept));
+  await r.page.evaluate(`window.__jt.hangup()`);
+  await h.page.evaluate(`window.__jt.hangup()`);
+  await h.page.evaluate(`window.__jt.setSetting({ letDiag: true })`);
+  // words only
+  await r.page.evaluate(`window.__jt.dropRate(); window.__jt.ask('feedback')`);
+  const wdlg = r.page.locator('dialog form.feedback');
+  await wdlg.waitFor({ timeout: 10000 });
+  await wdlg.locator('textarea').fill('Only words this time.');
+  await wdlg.locator('input[type=checkbox]').uncheck();
+  const ws = await wdlg.locator('.fbgoes').innerText();
+  ok('unticked: the form says only the message goes', !/logs|voices|calls/.test(ws), ws);
+  await wdlg.locator('button.btn.main').click();
+  await r.page.getByText('Open conversation').waitFor({ timeout: 60000 });
+  await r.page.locator('dialog[open] .btn.main').click();
+  await h.wait(`s => s.dms[${J(rpk)}]?.some(m => m.text === 'Only words this time.')`, 60000);
+  ok(
+    'and only the words arrive',
+    !(await h.state(`s => s.dms[${J(rpk)}].find(m => m.text === 'Only words this time.').f`)),
+  );
   const stats = await (
     await fetch(srv.url + 'admin/stats', {
       method: 'POST',

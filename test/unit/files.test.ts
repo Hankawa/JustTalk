@@ -236,3 +236,31 @@ test('a rating after a call is only a count of the day, and only one of three', 
     rateStat(b, k => got.push(k));
   assert.deepEqual(got, ['rate.3', 'rate.1', 'rate.web.1', 'rate.2']);
 });
+
+test('somebody who says no in a call: what was kept of them in it goes, voice and lines, and nothing else', async () => {
+  const files = (globalThis as any).window.jt.blobs,
+    { Diag } = await import('../../src/renderer/diag.ts'),
+    d = new Diag();
+  await files.drop('diag');
+  d.on = true;
+  d.begin({});
+  await d.summary(); // what begin() writes is on its way
+  const id = (await files.list('diag')).find((x: any) => x.name.endsWith('.meta.json')).name.split('.')[0],
+    line = (who: string, k: string) => ({ key: k, who, uid: 1, seq: 1, at: 1, text: 'x', live: false, sec: 1 });
+  d.line(line('a'.repeat(64), '1'), { mine: false, name: 'A' });
+  d.line(line('b'.repeat(64), '2'), { mine: false, name: 'B' });
+  d.line(line('m'.repeat(64), '3'), { mine: true, name: 'Me' });
+  await files.put('diag', `${id}.aaaaaaaa-1.webm`, new Uint8Array(10));
+  await files.put('diag', `${id}.bbbbbbbb-1.webm`, new Uint8Array(10));
+  d.refuse('aaaaaaaa');
+  await d.summary();
+  const names = (await files.list('diag')).map((x: any) => x.name),
+    lines = new TextDecoder()
+      .decode(await files.read('diag', `${id}.lines.jsonl`))
+      .trim()
+      .split('\n')
+      .map(l => JSON.parse(l).who);
+  assert.ok(!names.includes(`${id}.aaaaaaaa-1.webm`) && names.includes(`${id}.bbbbbbbb-1.webm`));
+  assert.deepEqual(lines, ['bbbbbbbb', 'me']);
+  d.end();
+});

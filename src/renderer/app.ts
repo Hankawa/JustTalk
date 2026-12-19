@@ -118,7 +118,9 @@ export interface Settings {
   replay: boolean;
   /** keep the transcript of every call, without asking each time (shared/records.ts) */ keepCalls: boolean;
   /** research recordings may be started in a call; only offered to the owner (renderer/research.ts) */ research: boolean;
-  /** keep recent logs, call lines and my own microphone for fault reports (renderer/diag.ts), 0.6.1 */ diag: boolean;
+  /** keep recent logs, call lines and voices for fault reports (renderer/diag.ts), 0.6.1 */ diag: boolean;
+  /** others may keep my voice and words in theirs (`dk`, 0.6.2); off: `nr` in every call */ letDiag: boolean;
+  /** was told once what diagnostics keep, in a call (0.6.2) */ diagTold: boolean;
   ptt: boolean;
   device: string;
   /** system notifications while the window is not in front */
@@ -251,6 +253,7 @@ export interface Person extends Look {
   /** records this call for research; asked that their voice is not recorded */ researching?: boolean;
   noRec?: boolean;
   /** keeps recent diagnostics of this call on their computer (0.6.1, renderer/diag.ts) */ diag?: boolean;
+  /** lets the others keep their voice and words in diagnostics (0.6.2, `dk`); earlier versions never say so */ keepOk?: boolean;
 }
 export interface ChatMsg {
   id: string;
@@ -457,6 +460,8 @@ const DEF: Settings = {
   keepCalls: false,
   research: false,
   diag: true,
+  letDiag: true,
+  diagTold: false,
   ptt: false,
   device: 'auto',
   notify: true,
@@ -984,8 +989,8 @@ export class App {
     if (p.diag !== undefined) {
       this.diag.on = p.diag;
       if (!p.diag) void this.diag.clear(); // switched off: what was kept goes as well
-      this.mesh?.sendAll(this.card());
     }
+    if (p.diag !== undefined || p.letDiag !== undefined) this.mesh?.sendAll(this.card());
     if (p.pace !== undefined) void this.ai.call('pace', { pace: p.pace }).catch(() => {});
     if (
       p.voiceShare !== undefined ||
@@ -3519,7 +3524,7 @@ export class App {
       pace: s.pace,
       aloud: s.aloud,
     });
-    this.diagMic();
+    this.diagTracks();
     this.mesh?.sendAll(this.card());
     void jt
       .log?.(`call began: ${kind}, version ${this.state.info?.version}${jt.web ? ', browser' : ''}`)
@@ -3691,10 +3696,22 @@ export class App {
   readonly diag = new Diag();
   /** somebody (not a helper) was in this call with me: then it is worth asking how it was */
   private met = false;
-  /** my microphone, unless somebody in the call asked not to be recorded: it may hear them */
-  private diagMic() {
-    const c = this.state.call;
-    this.diag.mic(this.mixer.sent(), !!c && !c.people.some(p => p.noRec));
+  /** The voices of the call, as far as each person allows: theirs only with `dk`; mine and what was played here only while nobody here refuses,
+   *  and what was played only while everybody here allows it, because it holds all of them. */
+  private diagTracks() {
+    const c = this.state.call,
+      others = c?.people.filter(p => !p.helper) ?? [],
+      none = !c || others.some(p => p.noRec),
+      keys = new Set(['me', 'heard']);
+    this.diag.track('me', this.mixer.sent(), !none);
+    const all = !none && others.length > 0 && others.every(p => p.keepOk);
+    this.diag.track('heard', all ? this.mixer.heard() : undefined, all);
+    for (const p of others) {
+      const k = p.id.slice(0, 8);
+      keys.add(k);
+      this.diag.track(k, this.remote.get(p.id), !!p.keepOk && !p.noRec);
+    }
+    for (const k of this.diag.tracks) if (!keys.has(k)) this.diag.track(k, undefined, false);
   }
   private diagLine(l: Line) {
     const c = this.state.call,
@@ -3891,7 +3908,7 @@ export class App {
   }
   /** Every voice that may be recorded is, those who asked not to be are not. */
   private researchTracks() {
-    this.diagMic();
+    this.diagTracks();
     const r = this.research,
       c = this.state.call;
     if (!r || !c) return;
@@ -4236,7 +4253,7 @@ export class App {
       // so that everybody here knows (0.4.8; earlier versions ignore it, and are named to the one who keeps it)
       ...(this.state.call?.rec ? { rec: 1 } : {}),
       ...(this.state.call?.research ? { ra: 1 } : {}),
-      ...(this.state.call?.noRec ? { nr: 1 } : {}),
+      ...(this.state.call?.noRec || !s.letDiag ? { nr: 1 } : { dk: 1 }),
       // keeps recent diagnostics of this call here: the lines as text, my own microphone (0.6.1; earlier versions ignore it)
       ...(this.diag.active ? { dg: 1 } : {}),
       // the group whose voice channel this is, for those who came by a link that only names the room (0.4.10; earlier versions ignore it)
@@ -4303,6 +4320,7 @@ export class App {
       p = c?.people.find(x => x.id === id);
     if (p?.ready && !p.helper) this.met = true;
     this.remote.delete(id);
+    setTimeout(() => this.diagTracks(), 0); // their voice ends here, and what was played may now be kept
     this.research?.stop(id.slice(0, 8));
     this.research?.event({ ev: 'leave', who: id });
     this.talk?.leave(id);
@@ -4404,8 +4422,13 @@ export class App {
         if (typeof m.gn === 'string' && m.gn.trim() && !c.group && !c.offerGroup && c.kind === 'room')
           this.patchCall({ offerGroup: m.gn.trim().slice(0, 40) });
         if (!!m.dg !== !!person.diag) this.patchPerson(id, { diag: !!m.dg });
+        if (!!m.dk !== !!person.keepOk) {
+          this.patchPerson(id, { keepOk: !!m.dk });
+          this.diagTracks();
+        }
         if (!!m.nr !== !!person.noRec) {
           this.patchPerson(id, { noRec: !!m.nr });
+          if (m.nr) this.diag.refuse(id.slice(0, 8));
           if (m.nr && this.research) this.system('res.skip', { ...person, name });
           this.researchTracks();
         }

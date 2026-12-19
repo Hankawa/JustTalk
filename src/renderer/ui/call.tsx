@@ -468,22 +468,21 @@ function Researching({ c }: { c: Call }) {
     </div>
   );
 }
-/** Somebody keeps recent diagnostics of this call on their computer (0.6.1): said quietly, with the same way to say no as for research. Not while a
- *  research recording is shown, which says more and has the same button. */
-function Diagnosing({ c }: { c: Call }) {
-  const t = useT(),
-    them = c.people.filter(p => p.diag && !p.helper);
-  if (!them.length || c.people.some(p => p.researching && !p.helper)) return null;
+/** Told once, in the first call with somebody else (0.6.2): every computer keeps calls a few days for fault reports, voices included, and sends them
+ *  only with feedback. Saying no here is the same setting as in Privacy; refusing in one call is the research strip's button. */
+function DiagTold({ c }: { c: Call }) {
+  const s = useApp(),
+    t = useT();
+  if (s.set.diagTold || !c.people.some(p => !p.helper)) return null;
   return (
     <div className="strip keeps">
       <I n="info" s={18} />
-      <span className="txt">
-        {t('diag.others', {
-          a: new Intl.ListFormat(app.state.set.ui, { type: 'conjunction' }).format(them.map(p => app.nameOf(p.id))),
-        })}
-      </span>
-      <button className="btn text" onClick={() => app.skipResearch(!c.noRec)}>
-        {t(c.noRec ? 'res.unskip' : 'res.skip')}
+      <span className="txt">{t('diag.told')}</span>
+      <button className="btn text" onClick={() => app.setSetting({ letDiag: false, diagTold: true })}>
+        {t('diag.notmine')}
+      </button>
+      <button className="btn soft" onClick={() => app.setSetting({ diagTold: true })}>
+        {t('diag.ok')}
       </button>
     </div>
   );
@@ -600,7 +599,7 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
         {c.full && <div className="strip bad">{t('call.full')}</div>}
         {c.lost && <Lost c={c} />}
         <Researching c={c} />
-        <Diagnosing c={c} />
+        <DiagTold c={c} />
         <Keeping c={c} ask={ask} />
         <Showing c={c} />
         <Watch c={c} />

@@ -1,6 +1,7 @@
 // Feedback to the developer (0.6.1): one box to say what happened, one button. The message goes to Hankawa as a direct message and he becomes a
-// friend, so the conversation can go on there. With it goes everything the diagnostics kept (renderer/diag.ts): nobody has to choose, and the line
-// above the button says what that is, from which calls, and who receives it; pressing Send is the consent. Nothing goes before that.
+// friend, so the conversation can go on there. "Attach diagnostics" is ticked: then everything the diagnostics kept goes along (renderer/diag.ts),
+// of the call that just ended or of recent ones, and the line above the button says what that is, from which calls, and who receives it; pressing
+// Send is the consent. Unticked, only the words go (0.6.2). Nothing goes before Send.
 import { useEffect, useState } from 'react';
 import { app, type FeedbackKind } from '../app.ts';
 import type { CallScope, DiagKind } from '../diag.ts';
@@ -22,6 +23,7 @@ export function FeedbackDialog({
   const st0 = useApp(),
     t = useT(),
     [text, setText] = useState(''),
+    [attach, setAttach] = useState(true),
     [sum, setSum] = useState<Sum>(),
     [to, setTo] = useState<string | null | undefined>(null),
     [st, setSt] = useState<'form' | 'sending' | 'done' | 'failed'>('form');
@@ -33,7 +35,7 @@ export function FeedbackDialog({
     void app.developer().then(pk => setTo(pk));
   }, []);
   const ui = st0.set.ui,
-    kinds = KINDS.filter(k => has(sum, k)),
+    kinds = attach ? KINDS.filter(k => has(sum, k)) : [],
     when = (at: number) =>
       new Date(at).toLocaleString(ui, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
     list = new Intl.ListFormat(ui, { type: 'conjunction' }),
@@ -91,6 +93,10 @@ export function FeedbackDialog({
           aria-label={t('fb.title')}
           onChange={e => setText(e.target.value)}
         />
+        <label className="row check fbattach">
+          <input type="checkbox" checked={attach} onChange={e => setAttach(e.target.checked)} />
+          <span>{t('fb.attach')}</span>
+        </label>
         {to === undefined ? (
           <p className="warn">{t('fb.off')}</p>
         ) : (
@@ -100,7 +106,7 @@ export function FeedbackDialog({
                 a: list.format([t('fb.msg'), ...kinds.map(k => t(`fb.${k}.s`))]),
               })}
             </p>
-            {!!calls.length && (
+            {!!kinds.length && !!calls.length && (
               <small>
                 {t('fb.which', {
                   a: list.format(

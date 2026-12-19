@@ -2,6 +2,18 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.2 – 2026-12-19
+
+Patch: card flag `dk` added; earlier versions never send it, so their voices are not kept, and they ignore it.
+
+### Changed
+- Diagnostics keep the whole call, as a research recording does (`Diag.track`): my microphone as sent, every other person's voice as it arrived, and what was played here, Opus 16 kbit/s (was 24), 3 days (was 2). A person's voice only with `dk` (setting `letDiag`, on by default); what was played only while everybody present sends `dk`; `nr` stops a person's track and removes what was kept of them in that call, voice and lines (`Diag.refuse`)
+- Told once instead of a strip in every call (`DiagTold`, setting `diagTold`): "Don't keep mine" or OK. Refusing later: Settings › Privacy, or "Don't record me" where a research recording shows it
+- Feedback form: "Attach diagnostics", ticked by default; unticked sends only the words. After a call it attaches that call; from Settings, recent calls
+
+### Server
+- `FEEDBACK_PK` set on justchat.party: feedback is on
+
 ## 0.6.1 – 2026-12-19
 
 Patch: everything is added. Peers on 0.6.0 and earlier see a direct message with a file as its name ("📎 name") and leave a group message with a file out (the file is part of its signature); the sender is told who (`knows(ver, 'files')`). Checked with a real 0.5.0 program (`test/e2e/oldfiles.mjs`).

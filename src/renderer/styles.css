@@ -3341,6 +3341,17 @@ input.code {
   color: var(--dim);
   font-size: 12.5px;
 }
+label.fbattach {
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 0;
+  cursor: pointer;
+}
+label.fbattach input {
+  accent-color: var(--brand);
+  width: 17px;
+  height: 17px;
+}
 /* after a call: three quiet answers, not coral: nobody is being talked to */
 .strip.rate {
   background: var(--sunk);

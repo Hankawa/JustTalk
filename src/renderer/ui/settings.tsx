@@ -282,6 +282,12 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           on={x.diag}
           set={v => put({ diag: v })}
         />
+        <Switch
+          label={t('diag.let')}
+          hint={t('diag.let.d')}
+          on={x.letDiag}
+          set={v => put({ letDiag: v, diagTold: true })}
+        />
         {x.diag && (
           <button className="btn text" onClick={() => void app.clearDiag()}>
             {t('diag.clear')}

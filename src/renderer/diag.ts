@@ -1,10 +1,13 @@
-// Diagnostics that keep themselves (0.6.1), so that somebody who meets a problem can send what led to it without having to make it happen again.
+// Diagnostics that keep themselves (0.6.1, whole calls since 0.6.2), so that somebody who meets a problem can send what led to it without having to make
+// it happen again, and without asking the others in the call to send theirs.
 //
 // * What: the program's own logs (logs/ on the desktop, a log of the same kind in the browser), what was recognised and translated in calls and when
-//   (one line each, with how long the translation and the voice took), and the person's own microphone as it went out (Opus, 24 kbit/s).
-// * Not kept: what others said aloud. Their voices are theirs (AGENTS.md, principle 3); what they said is kept as text, as on the screen. Nothing of
-//   anybody who asked not to be recorded (`nr`), and while such a person is in the call, not my microphone either: it may hear them.
-// * Only here: in the data folder (diag/) or the browser's storage. It leaves only when the person sends feedback and ticks it (feedback.tsx).
+//   (one line each, with how long the translation and the voice took), and the voices of the call as research recordings keep them: my microphone as
+//   it went out, each other person's voice as it arrived, and what was played here (Opus, 16 kbit/s).
+// * Whose: a person's voice only when their program says they allow it (`dk`, a setting of theirs, on unless they switch it off; every person is told
+//   once). Nothing of anybody who refuses (`nr`), from then on and back to the start of the call; while such a person is in the call, not my
+//   microphone or what was played either, which may hold them. Earlier versions say nothing and their voices are not kept.
+// * Only here: in the data folder (diag/) or the browser's storage. It leaves only when somebody sends feedback with "Attach diagnostics" (feedback.tsx).
 // * Not for long: text TEXT_DAYS, sound AUDIO_DAYS, and never more than DIAG_CAP together; the oldest go first.
 // * No player, list or export: it is material for a fault report, not a recording feature.
 import { jt, type BlobInfo } from './engine-client.ts';
@@ -12,13 +15,13 @@ import { zip, type ZipEntry } from '../shared/zip.ts';
 import type { Line } from '../net/interpreter.ts';
 
 export const TEXT_DAYS = 7;
-export const AUDIO_DAYS = 2;
+export const AUDIO_DAYS = 3;
 export const DIAG_CAP = (jt.web ? 48 : 300) * 1024 * 1024;
 /** sound in one bundle at most: it has to fit the server's drop (net/files.ts MAX_DROP) with the rest */
 const BUNDLE_AUDIO = 18 * 1024 * 1024;
 const LOG_TAIL = 2 * 1024 * 1024;
-/** 24 kbit/s */
-export const AUDIO_BPS = 3000;
+/** 16 kbit/s: enough for speech and recognition, and several voices of a long call fit into one report */
+export const AUDIO_BPS = 2000;
 export type DiagKind = 'logs' | 'lines' | 'audio';
 /** one call: the name of its files (none when nothing was kept), and when it began and ended */
 export interface CallScope {
@@ -55,8 +58,6 @@ export class Diag {
   private buf = '';
   private timer?: any;
   private seen = new Map<string, Timing>();
-  private rec?: MediaRecorder;
-  private recOf?: MediaStream;
   private put(name: string, data: string | Uint8Array, append = true) {
     this.q = this.q.then(() => jt.blobs.put('diag', name, data, append)).catch(() => {});
     return this.q;
@@ -74,7 +75,7 @@ export class Diag {
   end(meta?: Record<string, unknown>): string | undefined {
     const id = this.id;
     if (!id) return undefined;
-    this.mic(undefined, false);
+    for (const k of [...this.recs.keys()]) this.track(k, undefined, false);
     this.flush();
     if (meta) void this.put(`${id}.end.json`, JSON.stringify({ ended: Date.now(), ...meta }, null, 1), false);
     this.id = undefined;
@@ -130,19 +131,20 @@ export class Diag {
     this.buf = '';
     void this.put(`${this.id}.lines.jsonl`, b);
   }
-  /** My microphone as it goes out, while `allowed`: with the setting on, and nobody in the call who asked not to be recorded. */
-  mic(s: MediaStream | undefined, allowed: boolean) {
-    const want = allowed && this.on && !!this.id && !!s?.getAudioTracks().some(t => t.readyState === 'live');
-    if (want && this.rec && this.recOf === s) return;
-    if (this.rec) {
-      const r = this.rec;
-      this.rec = this.recOf = undefined;
-      if (r.state !== 'inactive') r.stop();
+  private recs = new Map<string, { r: MediaRecorder; s: MediaStream }>();
+  /** One voice of the call into files of its own while `allowed`: 'me' (my microphone as it went out), 'heard' (what was played here) or the
+   *  first 8 of somebody's key (their voice as it arrived). Not allowed, or no stream: it stops. */
+  track(key: string, s: MediaStream | undefined, allowed: boolean) {
+    const want = allowed && this.on && !!this.id && !!s?.getAudioTracks().some(t => t.readyState === 'live'),
+      had = this.recs.get(key);
+    if (want && had?.s === s) return;
+    if (had) {
+      this.recs.delete(key);
+      if (had.r.state !== 'inactive') had.r.stop();
     }
     if (!want || typeof MediaRecorder === 'undefined') return;
-    const id = this.id!,
-      // every start is a file of its own, so that each is a whole WebM from its first byte
-      file = `${id}.mic-${stamp().slice(9)}.webm`;
+    // every start is a file of its own, so that each is a whole WebM from its first byte
+    const file = `${this.id}.${key.replace(/[^\w]/g, '').slice(0, 12)}-${stamp().slice(9)}.webm`;
     try {
       const r = new MediaRecorder(new MediaStream(s!.getAudioTracks()), {
         mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : undefined,
@@ -152,11 +154,40 @@ export class Diag {
         if (e.data.size) void e.data.arrayBuffer().then(b => this.put(file, new Uint8Array(b)));
       };
       r.start(5000);
-      this.rec = r;
-      this.recOf = s;
+      this.recs.set(key, { r, s: s! });
     } catch {
       /* no recorder here: text and logs still are kept */
     }
+  }
+  /** The voices that are being kept now, by key. */
+  get tracks() {
+    return [...this.recs.keys()];
+  }
+  /** Somebody in the call asked not to be kept: their voice stops, and what was kept of them in this call goes, voice and lines. */
+  refuse(key: string) {
+    const id = this.id;
+    this.track(key, undefined, false);
+    if (!id) return;
+    this.flush();
+    this.q = this.q
+      .then(async () => {
+        const mine = (await this.all()).filter(x => x.name.startsWith(`${id}.${key}-`)).map(x => x.name);
+        if (mine.length) await jt.blobs.drop('diag', mine);
+        const b = await jt.blobs.read('diag', `${id}.lines.jsonl`);
+        if (!b) return;
+        const kept = new TextDecoder()
+          .decode(b)
+          .split('\n')
+          .filter(l => {
+            try {
+              return !!l && JSON.parse(l).who !== key;
+            } catch {
+              return false;
+            }
+          });
+        await jt.blobs.put('diag', `${id}.lines.jsonl`, kept.length ? kept.join('\n') + '\n' : '');
+      })
+      .catch(() => {});
   }
   private async all(): Promise<BlobInfo[]> {
     return jt.blobs.list('diag').catch(() => []);
