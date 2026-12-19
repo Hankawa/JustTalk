@@ -1,5 +1,10 @@
 import fs from 'node:fs';
 import { makeEngine } from '../engine/harness.ts';
+// Writes the model servers' ports and access tokens to the file given by shared-engine.mjs (in .lab, git-ignored).
+if (!process.argv[2]) {
+  console.error('usage: shared-engine.ts <file for ports and tokens> [device]');
+  process.exit(2);
+}
 const e = makeEngine((process.argv[3] as any) ?? 'auto', 'shared') as any;
 await e.start();
 const s = (x: any) => ({ port: x.port, token: x.token });
