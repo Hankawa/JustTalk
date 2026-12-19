@@ -9,6 +9,7 @@ import http from 'node:http';
 import { sleep } from './lib.mjs';
 import { browse, serve, start } from './browser.mjs';
 import { startRelay } from '../../relay/server.mjs';
+import { devices } from 'playwright';
 let pass = 0,
   fail = 0;
 const ok = (n, c, i = '') => {
@@ -153,7 +154,8 @@ try {
   [a, b, c] = await Promise.all([
     browse('pic-a', srv.url, { locale: 'en-US' }),
     browse('pic-b', srv.url, { locale: 'en-US' }),
-    browse('pic-c', srv.url, { locale: 'en-US' }),
+    // the third person on a phone: the "?" must be there without hovering, and big enough to tap
+    browse('pic-c', srv.url, { locale: 'en-US', device: devices['iPhone 13'] }),
   ]);
   await Promise.all([start(a, 'Ana'), start(b, 'Ben'), start(c, 'Cai')]);
   const code = await a.state(s => s.me.code);
@@ -180,14 +182,20 @@ try {
     await x.page.locator('.msg .bub .pic img').waitFor({ timeout: 30000 });
   }
   ok('the server says it can explain', await until(() => b.page.evaluate(() => window.__jt.picOffered)));
-  await b.page.locator('.msg .bub .pic').last().click({ button: 'right' });
-  await b.page.locator('.mfloat button', { hasText: MEANING }).click();
-  const notice = await b.page.locator('dialog[open]').innerText();
+  // a "?" beside every message that can be explained; it says what goes where and how many picture searches are left
+  const picQ = b.page.locator('.msg .line:has(.bub .pic) .askq').last();
+  ok('a "?" beside the picture, named "What does this mean?"', (await picQ.getAttribute('title')) === MEANING);
+  await picQ.click();
+  const pop = b.page.locator('.pop.askpop');
+  await pop.filter({ hasText: '250/250' }).waitFor({ timeout: 10000 });
+  const notice = await pop.innerText();
   ok(
-    'the first time, it says what goes where',
-    /DeepSeek/.test(notice) && /Google Lens/.test(notice) && /SerpApi/.test(notice),
+    'for a picture it names Google Lens and DeepSeek, and the searches left',
+    /Google Lens/.test(notice) && /DeepSeek/.test(notice) && /250\/250/.test(notice),
+    notice.replace(/\n/g, ' | '),
   );
-  await b.page.locator('dialog[open] .btn.main').click();
+  await b.shot('meaning-ask');
+  await pop.locator('.btn.main').click();
   const note = b.page.locator('.msg .bub:has(.pic) .picnote');
   ok(
     'the explanation appears under the picture',
@@ -217,9 +225,15 @@ try {
   );
   await b.shot('meaning-picture');
   // a second person: the same picture, no search, no look
-  await c.page.locator('.msg .bub .pic').last().click({ button: 'right' });
-  await c.page.locator('.mfloat button', { hasText: MEANING }).click();
-  await c.page.locator('dialog[open] .btn.main').click();
+  const phoneQ = c.page.locator('.msg .line:has(.bub .pic) .askq').last();
+  const box = await phoneQ.boundingBox();
+  ok('on a phone the "?" is there, big enough to tap', !!box && box.width >= 28, JSON.stringify(box));
+  await phoneQ.click();
+  const sheet = await c.page.locator('.pop.askpop').boundingBox(),
+    vw = c.page.viewportSize().width;
+  ok('and its note stays on the screen', !!sheet && sheet.x >= 0 && sheet.x + sheet.width <= vw, JSON.stringify(sheet));
+  await c.shot('meaning-phone');
+  await c.page.locator('.pop.askpop .btn.main').click();
   ok(
     'a second person gets it too',
     await until(() => c.page.locator('.picnote', { hasText: 'burning room' }).isVisible()),
@@ -231,8 +245,14 @@ try {
   );
   // a message: explained beside it, in one call
   const before = seen.steps.length;
-  await b.page.locator('.msg .bub', { hasText: 'server down again' }).first().click({ button: 'right' });
-  await b.page.locator('.mfloat button', { hasText: MEANING }).click();
+  await b.page.locator('.msg .line', { hasText: 'server down again' }).first().locator('.askq').click();
+  const tpop = await b.page.locator('.pop.askpop').innerText();
+  ok(
+    'for a message it says no picture search is used',
+    /no picture search/.test(tpop) && !/\d+\/250/.test(tpop),
+    tpop.replace(/\n/g, ' | '),
+  );
+  await b.page.locator('.pop.askpop .btn.main').click();
   const text = b.page.locator('.msg .bub', { hasText: 'server down again' }).locator('.picnote');
   ok('a message is explained under it', await until(() => text.filter({ hasText: 'stopped working' }).isVisible()));
   ok('with the tone', await text.filter({ hasText: 'half-joking' }).isVisible());

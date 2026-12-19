@@ -693,16 +693,16 @@ export class PictureService {
         seen: Seen = {
           kind: 'text',
           text: [],
-          what: str(j.what, 700),
+          what: whole(j.what, 400),
           joke: '',
           origin: '',
           use: '',
           points: (Array.isArray(j.points) ? j.points : [])
-            .map((x: any) => ({ t: str(x?.t, 120), n: str(x?.n, 900) }))
+            .map((x: any) => ({ t: str(x?.t, 120), n: whole(x?.n, 500) }))
             .filter((x: { t: string; n: string }) => x.t && x.n)
             .slice(0, 5),
-          tone: str(j.tone, 400),
-          missed: tr ? str(j.missed, 600) : '',
+          tone: whole(j.tone, 250),
+          missed: tr ? whole(j.missed, 350) : '',
           sources: lore
             .flatMap(l => l.sources)
             .filter(x => x.site && !sites.has(x.site) && sites.add(x.site))
@@ -859,6 +859,14 @@ const tokens = (s: string) => {
   return wide + Math.ceil((s.length - wide) / 3);
 };
 const str = (x: unknown, n: number) => (typeof x === 'string' ? x.trim().slice(0, n) : '');
+/** At most n characters, ending with a whole sentence when the model wrote more than that. */
+const whole = (x: unknown, n: number) => {
+  const t = typeof x === 'string' ? x.trim() : '';
+  if (t.length <= n) return t;
+  const cut = t.slice(0, n),
+    end = Math.max(...['。', '！', '？', '. ', '! ', '? ', '」', '”'].map(p => cut.lastIndexOf(p)));
+  return end > n / 3 ? cut.slice(0, end + 1).trim() : cut.trim() + '…';
+};
 const list = (x: unknown, n: number, len: number) =>
   Array.isArray(x)
     ? x
@@ -916,10 +924,10 @@ function readSeen(j: any): Seen {
       .slice(0, 40)
       .map((x: any) => ({ o: str(x?.o, 200), t: str(x?.t, 300) }))
       .filter((x: { o: string }) => x.o),
-    what: str(j.what, 600),
-    joke: str(j.joke, 1000),
-    origin: str(j.origin, 1000),
-    use: str(j.use, 700),
+    what: whole(j.what, 400),
+    joke: whole(j.joke, 600),
+    origin: whole(j.origin, 500),
+    use: whole(j.use, 300),
   };
 }
 /** For programs before 0.6.13, which show only the fields they know: why nothing is named, said in a sentence. */
@@ -1058,7 +1066,8 @@ Answer with one JSON object in English:
 }
 /** Who the explanation is for: somebody outside the culture it comes from, not a local reading an introduction (Hankawa, 2026-12-20). */
 function reader(L: string, from?: string) {
-  return `The reader reads ${L}${from && from !== L ? ` and most likely grew up outside the ${from}-speaking world` : ' and may have grown up in a different culture from the one this comes from'}. Do not assume they know the source language's sounds, puns, history, customs, internet culture or public figures: give them what they need to get it, not an introduction written for locals translated into ${L}. For a pun, a misheard phrase or other wordplay: the original words as written, a romanisation when the script is not Latin (pinyin, rōmaji, Revised Romanization …), what each means literally, and how they sound alike or get confused. For a person, event, custom or platform they likely do not know: one short line of background. When the reader shares the source language and culture, leave out what they already know. Be brief and natural, like a friend who knows both cultures; do not lecture.`;
+  return `The reader reads ${L}${from && from !== L ? ` and most likely grew up outside the ${from}-speaking world` : ' and may have grown up in a different culture from the one this comes from'}. Do not assume they know the source language's sounds, puns, history, customs, internet culture or public figures: give them what they need to get it, not an introduction written for locals translated into ${L}. For a pun, a misheard phrase or other wordplay: the original words as written, a romanisation when the script is not Latin (pinyin, rōmaji, Revised Romanization …), what each means literally, and how they sound alike or get confused. For a person, event, custom or platform they likely do not know: one short line of background. When the reader shares the source language and culture, leave out what they already know.
+Be brief: fit the depth to what is needed to get this very message or picture. Most need two to four short sentences in all; give more only when the joke cannot be understood without it. Explain what is in front of the reader, not the whole character, work or person: no biography, plot summary or encyclopedia, nothing said twice, and leave a field empty when it adds nothing. Like a friend who knows both cultures; do not lecture.`;
 }
 function explainPrompt(
   look: Look,
@@ -1088,10 +1097,11 @@ Its background, from web research: ${lore ? JSON.stringify({ aliases: lore.alias
 Answer with one JSON object and nothing else, every value in ${L}:
 {"title": the identity, with a short gloss in ${L} when its name is in another language,
  "text": [{"o": each piece of text in the picture as written, "t": its translation into ${L}}],
- "what": what or who it is and where it comes from (the work, the person, the platform), one or two sentences,
- "origin": how it came about and spread, with the background a reader of ${L} needs, or "",
- "joke": why people find it funny, with the original words, romanisation and literal meanings of any pun or misheard words, or "",
- "use": when and how people use it in chats, or ""${ctx.length ? `,\n "here": what ${p || 'the sender'} may mean by sending it here (a joke, teasing, a feeling, an attitude), one sentence that says it is a possibility, not a fact` : ''}}
+ "what": what or who it is and where it comes from (the work, the person, the platform), one sentence,
+ "origin": how this picture or meme came about, only as much as the joke needs, one or two sentences, or "",
+ "joke": why people find it funny, with the original words, romanisation and literal meanings of any pun or misheard words, one or two sentences, or "",
+ "use": when people send it, one sentence, or ""${ctx.length ? `,\n "here": what ${p || 'the sender'} may mean by sending it here (a joke, teasing, a feeling, an attitude), one sentence that says it is a possibility, not a fact` : ''}}
+Length: all of "what", "origin", "joke" and "use" together about 70 English words (or as long in ${L}); fill at most two of "origin", "joke" and "use" unless the joke cannot be understood otherwise.
 Say only what the research supports; when the background is missing, leave "origin" empty rather than guess. Keep the tone: do not soften, strengthen or censor it. Do not name private people.`;
 }
 function meaningPrompt(
@@ -1111,10 +1121,11 @@ ${reader(L, from)}
 The message, as ${p || 'the sender'} wrote or said it: ${JSON.stringify(text)}${tr ? `\nThe translation the reader saw: ${JSON.stringify(tr)}` : ''}${ctx.length ? `\nThe conversation before it (letters instead of names):\n${lines(ctx)}` : ''}${known.length ? `\nPublic knowledge about words in it: ${JSON.stringify(known)}` : ''}${lore.length ? `\nResearched background of references in it: ${JSON.stringify(lore.map(l => ({ name: l.name, aliases: l.aliases, what: l.what, origin: l.origin, why_funny: l.why_funny, use: l.use })))}` : ''}
 
 Answer with one JSON object and nothing else, every value in ${L}:
-{"what": what it means, in plain words, one or two sentences,
- "points": [{"t": a word, phrase, reference, pun or custom in it that a reader of ${L} may not know, as written (with its romanisation when the script is not Latin), "n": what it means literally and here, where it comes from and why it is used, as far as the reader needs}] — only those that matter, often none,
+{"what": what it means, in plain words, usually one sentence,
+ "points": [{"t": a word, phrase, reference, pun or custom in it that a reader of ${L} may not know, as written (with its romanisation when the script is not Latin), "n": what it means literally and here, where it comes from and why it is used, in one or two sentences}] — only those the reader needs, often none,
  "tone": how it may come across (joking, teasing, ironic, rude, warm, flirting, formal …) when that is not obvious, else "",${tr ? `\n "missed": what the translation lost or got wrong (a pun, the tone, a reference, who is meant), else "",` : ''}${ctx.length ? `\n "here": what ${p || 'the sender'} may mean by it in this conversation (a joke, teasing, a feeling, an attitude), one sentence that says it is a possibility, not a fact, or "" when it is plain,` : ''}
  "lookup": [a public reference in it (a meme, a title, a public figure, internet slang) that you are not sure about and that should be looked up on the web, at most one; [] when there is none]}
+Length: everything together about 50 English words (or as long in ${L}); a plain message needs only "what".
 Say only what you are confident of; say "maybe" where you are not. Keep the speaker's tone: do not soften, strengthen or censor it. Do not translate the whole message again.`;
 }
 export function herePrompt(seen: Seen, ctx: { w: string; t: string }[], p: string, lang: string) {

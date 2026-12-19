@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.15 – 2026-12-20
+
+Patch: earlier programs keep the menu item.
+
+- "什么意思？" is a quiet "?" beside every message that can be explained (others' messages with words, every picture), always visible, 28 px on touch screens; it opens a short note on what it does and where things go (pictures: Google Lens and the community's searches left, from the new `GET /api/lens`; messages: DeepSeek, no picture search), with one button to explain. The menu item and the one-time dialog are gone; on narrow screens the note sits at the bottom
+- Shorter explanations: depth by what the content needs, no biography or encyclopedia, nothing said twice; about 70 words for a picture (at most two of origin, joke and use unless the joke needs more), about 50 for a message; fields are trimmed at a sentence end. Measured: about half the length of 0.6.13 with the same essentials
+
 ## 0.6.14 – 2026-12-20
 
 Patch: programs before 0.6.14 do not fetch announcements and keep their update hint.

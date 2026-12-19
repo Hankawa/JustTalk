@@ -920,8 +920,7 @@
   "pic.x.fail": "Gambar ini belum bisa dijelaskan sekarang",
   "pic.sources": "Sumber",
   "meaning": "Maksudnya apa?",
-  "meaning.go": "Lanjut",
-  "meaning.ask.d": "Pesan ini dan beberapa pesan sebelumnya dikirim lewat justchat.party ke DeepSeek untuk dijelaskan, nama diganti huruf. Gambar publik seperti stiker dan meme juga dikirim ke Google Lens (lewat SerpApi) untuk mencari asal gambar yang sama; kuota pencarian bulanan dipakai bersama. Penjelasan gambar publik disimpan berdasarkan sidik gambar, jadi orang berikutnya yang bertanya langsung mendapatkannya. Pesan, percakapan, dan foto pribadi tidak disimpan.",
+  "meaning.go": "Jelaskan",
   "meaning.tone": "Nada",
   "meaning.missed": "Yang hilang dalam terjemahan",
   "meaning.lens": "Sisa pencarian gambar bersama bulan ini: {n}/{m}",
@@ -938,5 +937,7 @@
   "news.more": "Selengkapnya",
   "news.ok": "Oke",
   "up.get": "Perbarui",
-  "up.new": "Versi baru: {a}"
+  "up.new": "Versi baru: {a}",
+  "meaning.text.d": "Menjelaskan arti, budaya di baliknya, dan maksud pengirim. Pesan ini dan beberapa sebelumnya dikirim ke DeepSeek; tidak disimpan dan tidak memakai kuota pencarian gambar.",
+  "meaning.pic.d": "Menjelaskan gambar ini apa dan kenapa lucu. Gambar publik dicari dengan Google Lens (kuota bersama komunitas), lalu dijelaskan oleh DeepSeek."
 }

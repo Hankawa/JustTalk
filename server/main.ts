@@ -248,6 +248,12 @@ export async function start(o: Options) {
       }
       return json(r, 200, {});
     }
+    // the community's Google Lens searches left this month, for the "?" beside pictures; nothing asked of who looks
+    if (p === '/api/lens' && q.method === 'GET') {
+      r.setHeader('access-control-allow-origin', '*');
+      r.setHeader('cache-control', 'public, max-age=60');
+      return json(r, 200, { lens: o.pictures?.lensQuota() ?? null });
+    }
     // announcements: the same list for everybody, nothing asked of who fetches it
     if (p === '/api/news' && q.method === 'GET') {
       r.setHeader('access-control-allow-origin', '*');

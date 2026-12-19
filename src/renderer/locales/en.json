@@ -920,8 +920,7 @@
   "pic.x.fail": "This picture can’t be explained right now",
   "pic.sources": "Sources",
   "meaning": "What does this mean?",
-  "meaning.go": "Continue",
-  "meaning.ask.d": "This message and the few before it go through justchat.party to DeepSeek to be explained, with letters instead of names. Public pictures such as stickers and memes also go to Google Lens (through SerpApi) to find where the same picture comes from; everybody shares the monthly searches. Explanations of public pictures are kept under the picture’s fingerprint, so the next person who asks gets them at once. Messages, conversations and private photos are not kept.",
+  "meaning.go": "Explain",
   "meaning.tone": "Tone",
   "meaning.missed": "Lost in translation",
   "meaning.lens": "Community picture searches left this month: {n}/{m}",
@@ -938,5 +937,7 @@
   "news.more": "Learn more",
   "news.ok": "Got it",
   "up.get": "Update",
-  "up.new": "New version: {a}"
+  "up.new": "New version: {a}",
+  "meaning.text.d": "Explains what this means, the culture behind it and what the sender may mean. The message and a few before it go to DeepSeek; nothing is kept and no picture search is used.",
+  "meaning.pic.d": "Explains what this picture is and why it’s funny. Public pictures are looked up with Google Lens (shared community searches), then explained by DeepSeek."
 }

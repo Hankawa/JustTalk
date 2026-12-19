@@ -3198,6 +3198,17 @@ export class App {
   // ---- "什么意思？" (pictures since 0.6.7, messages since 0.6.13; server/cloud/picture.ts) -----------------------------------------------
   /** our server explains messages and pictures, and this program may ask our server at all */
   picOffered = false;
+  /** the community's Google Lens searches left this month, as last asked (null: no visual search) */
+  lensLeft?: { left: number; of: number } | null;
+  async lensNow() {
+    try {
+      const r = await fetch((jt.web ? jt.web.base : WEB_HOME) + 'api/lens', { signal: AbortSignal.timeout(8000) });
+      this.lensLeft = (await r.json()).lens ?? null;
+    } catch {
+      /* unknown: the popover says nothing about it */
+    }
+    this.up({});
+  }
   private picBusy = new Set<string>();
   explaining(id: string) {
     return this.picBusy.has(id);

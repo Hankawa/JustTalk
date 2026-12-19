@@ -920,8 +920,7 @@
   "pic.x.fail": "Hiện chưa giải thích được ảnh này",
   "pic.sources": "Nguồn",
   "meaning": "Nghĩa là gì?",
-  "meaning.go": "Tiếp tục",
-  "meaning.ask.d": "Tin nhắn này và vài tin trước đó sẽ được gửi qua justchat.party tới DeepSeek để giải thích, tên được thay bằng chữ cái. Ảnh công khai như sticker, meme còn được gửi tới Google Lens (qua SerpApi) để tìm xem cùng ảnh đó từ đâu ra; lượt tìm mỗi tháng là của chung mọi người. Lời giải thích cho ảnh công khai được lưu theo dấu vân tay của ảnh, người hỏi sau sẽ thấy ngay. Tin nhắn, cuộc trò chuyện và ảnh riêng tư không được lưu.",
+  "meaning.go": "Giải thích",
   "meaning.tone": "Giọng điệu",
   "meaning.missed": "Điều bản dịch chưa truyền tải",
   "meaning.lens": "Lượt tìm ảnh chung còn lại tháng này: {n}/{m}",
@@ -938,5 +937,7 @@
   "news.more": "Tìm hiểu thêm",
   "news.ok": "Đã hiểu",
   "up.get": "Cập nhật",
-  "up.new": "Phiên bản mới: {a}"
+  "up.new": "Phiên bản mới: {a}",
+  "meaning.text.d": "Giải thích ý nghĩa, văn hóa phía sau và điều người gửi có thể muốn nói. Tin này và vài tin trước được gửi tới DeepSeek; không lưu lại và không dùng lượt tìm ảnh.",
+  "meaning.pic.d": "Giải thích ảnh này là gì và vì sao buồn cười. Ảnh công khai được tìm bằng Google Lens (lượt tìm chung của cộng đồng), rồi DeepSeek giải thích."
 }

@@ -920,8 +920,7 @@
   "pic.x.fail": "暂时无法解读这张图",
   "pic.sources": "资料来源",
   "meaning": "什么意思？",
-  "meaning.go": "继续",
-  "meaning.ask.d": "这条消息和之前的几句聊天会经 justchat.party 发给 DeepSeek 来解释，名字换成字母。表情包、梗图这类公开图片还会发给 Google Lens（经 SerpApi）查找同一张图出自哪里，每月次数大家共用。公开图片的解释按图片指纹保存，下次有人问同一张图时直接用；消息、聊天内容和私人照片不保存。",
+  "meaning.go": "解释",
   "meaning.tone": "语气",
   "meaning.missed": "译文没传达的",
   "meaning.lens": "社区识图本月还剩 {n}/{m} 次",
@@ -938,5 +937,7 @@
   "news.more": "了解更多",
   "news.ok": "知道了",
   "up.get": "更新",
-  "up.new": "新版本：{a}"
+  "up.new": "新版本：{a}",
+  "meaning.text.d": "解释这句话的意思、背后的文化和对方可能的用意。这条消息和前几句会发给 DeepSeek，不保存，不用识图次数。",
+  "meaning.pic.d": "解释这张图是什么、为什么好笑。公开图片会用 Google Lens 识图（社区共用次数），再由 DeepSeek 解释。"
 }

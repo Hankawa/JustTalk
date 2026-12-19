@@ -288,7 +288,6 @@ export function MsgRow({
     who = useMenu(),
     [orig, setOrig] = useState(false),
     [more, setMore] = useState(false),
-    [ask, setAsk] = useState(false),
     mine = m.who === s.me.pk,
     w = cv?.w,
     words = wordsOf(m),
@@ -416,6 +415,9 @@ export function MsgRow({
           </div>
           <Reactions o={m.o} mine={s.me.pk} react={react} />
         </div>
+        {w && app.picOffered && !m.ex && !app.explaining(m.id) && (m.p || isImage(m.f) || (!mine && !!words)) && (
+          <Ask w={w} id={m.id} picture={!!(m.p || isImage(m.f))} mine={mine} />
+        )}
         <time className={m.sending ? 'pending' : undefined}>
           {m.sending
             ? t(m.sending === 'stored' ? 'stored' : 'sending')
@@ -484,13 +486,6 @@ export function MsgRow({
           />
         )}
         {m.p && s.pics[m.p] && <Item icon="star" label={t('stk.keep')} act={close(() => void keepPicture(m.p!))} />}
-        {w && app.picOffered && !m.ex && (m.p || isImage(m.f) || (!mine && !!words)) && (
-          <Item
-            icon="info"
-            label={t('meaning')}
-            act={close(() => (s.set.meaningTold ? void app.explain(w, m.id) : setAsk(true)))}
-          />
-        )}
         {m.f && (
           <Item icon="down" label={t('file.save')} act={close(() => void app.saveFile(m.f!, m.who, g?.secret))} />
         )}
@@ -516,29 +511,48 @@ export function MsgRow({
         )}
       </Float>
       {!mine && <PersonMenu m={who} pk={m.who} g={g} />}
-      {ask && w && (
-        <Dialog title={t('meaning')} onClose={() => setAsk(false)}>
-          <div className="stack">
-            <p>{t('meaning.ask.d')}</p>
-            <div className="acts end">
-              <button className="btn soft" onClick={() => setAsk(false)}>
-                {t('cancel')}
-              </button>
-              <button
-                className="btn main"
-                onClick={() => {
-                  setAsk(false);
-                  app.setSetting({ meaningTold: true });
-                  void app.explain(w, m.id);
-                }}
-              >
-                {t('meaning.go')}
-              </button>
-            </div>
-          </div>
-        </Dialog>
-      )}
     </div>
+  );
+}
+/** "什么意思？" beside a message: a quiet "?" always there (also on touch screens). It opens a short note on what it does and where the words
+ *  or the picture go, with the community's picture searches left for a picture, and one button to ask. */
+function Ask({ w, id, picture, mine }: { w: Where; id: string; picture: boolean; mine: boolean }) {
+  const t = useT(),
+    [open, setOpen] = useState(false),
+    lens = app.lensLeft;
+  return (
+    <span className={'ask' + (mine ? ' mine' : '')}>
+      <button
+        className="askq"
+        title={t('meaning')}
+        aria-label={t('meaning')}
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          if (picture && !open) void app.lensNow();
+        }}
+      >
+        ?
+      </button>
+      <Pop open={open} close={() => setOpen(false)} kind="up askpop">
+        <b>{t('meaning')}</b>
+        <p>{t(picture ? 'meaning.pic.d' : 'meaning.text.d')}</p>
+        {picture && lens && (
+          <small className={lens.left ? undefined : 'none'}>
+            {lens.left ? t('meaning.lens', { n: lens.left, m: lens.of }) : t('meaning.no.month')}
+          </small>
+        )}
+        <button
+          className="btn main"
+          onClick={() => {
+            setOpen(false);
+            void app.explain(w, id);
+          }}
+        >
+          {t('meaning.go')}
+        </button>
+      </Pop>
+    </span>
   );
 }
 /** Why a picture could not be looked for. */
