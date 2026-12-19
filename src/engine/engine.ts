@@ -20,6 +20,10 @@ import type { Shard } from '../shared/lexicon.ts';
 import type { Caps, EngineStatus, LoreInput, Piece, ProbeResult, SpeakRequest } from '../shared/types.ts';
 /** sentences the voice server makes together on a graphics card (bench/ttsbatch.mjs: 12 s of voice per second alone, 21 with three) */
 const TTS_BATCH = 3;
+/** On a graphics card the weights are read once into graphics memory; mapping the file as well kept it in main memory for nothing, 1.1 to 1.3 GB per
+ *  server, about 2.4 GB for recognition and translation together. Not mapping it also starts sooner, at the same speed afterwards (.lab/mem/mt.mjs,
+ *  2026-12-19, docs/research/24-small-and-light.md). Without a graphics card the processor reads the weights from the mapped file, so it stays mapped. */
+const READ_ONCE = ['--load-mode', 'none'];
 export interface EngineOpts {
   nativeDir: string;
   modelsDir: string;
@@ -199,7 +203,7 @@ export class Engine extends EventEmitter {
             '--spec-type', // accepts guesses, see native/patch-llama.mjs
             'ngram-simple',
             ...(ge
-              ? ['-ngl', '99', '--device', `Vulkan${ge.index}`]
+              ? ['-ngl', '99', '--device', `Vulkan${ge.index}`, ...READ_ONCE]
               : ['-ngl', '0', '--device', 'none', '--no-mmproj-offload']),
           ],
         },
@@ -259,7 +263,7 @@ export class Engine extends EventEmitter {
             '--no-webui',
             '--spec-type', // accepts guesses, see native/patch-llama.mjs
             'ngram-simple',
-            ...(gm ? ['-ngl', '99', '--device', `Vulkan${gm.index}`] : ['-ngl', '0', '--device', 'none']),
+            ...(gm ? ['-ngl', '99', '--device', `Vulkan${gm.index}`, ...READ_ONCE] : ['-ngl', '0', '--device', 'none']),
           ],
         },
         this.o.logDir,

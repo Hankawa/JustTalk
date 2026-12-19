@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.9 – 2026-12-19
+
+Patch: the engine only.
+
+- On a graphics card, recognition and translation read their weights once (`--load-mode none`) instead of mapping the model file for the whole run: about 1.1-1.3 GB less resident memory each, sooner started, the same speed (research 24, afterword). Without a graphics card nothing changes
+- `test/engine/budget.ts` reports resident memory as well as committed
+
 ## 0.6.8 – 2026-12-19
 
 Patch: pictures explained work for real.

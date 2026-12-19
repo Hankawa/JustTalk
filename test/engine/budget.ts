@@ -15,17 +15,20 @@ const vram = () => {
     return 0;
   }
 };
-const ram = (pids: number[]) =>
-  pids.length
-    ? Math.round(
-        +execFileSync('powershell', [
-          '-NoProfile',
-          '-Command',
-          `(Get-Process -Id ${pids.join(',')} | Measure-Object PrivateMemorySize64 -Sum).Sum`,
-        ]).toString() /
-          2 ** 20,
-      )
-    : 0;
+/** committed memory, and what is resident (the working set, which Task Manager shows), in MB */
+const ram = (pids: number[]) => {
+  if (!pids.length) return '0';
+  const [c, w] = execFileSync('powershell', [
+    '-NoProfile',
+    '-Command',
+    `$p = Get-Process -Id ${pids.join(',')}; "$(($p | Measure-Object PrivateMemorySize64 -Sum).Sum) $(($p | Measure-Object WorkingSet64 -Sum).Sum)"`,
+  ])
+    .toString()
+    .trim()
+    .split(' ')
+    .map(x => Math.round(+x / 2 ** 20));
+  return `${w} resident (${c} committed)`;
+};
 const e = makeEngine(dev === 'cpu' ? 'cpu' : 'auto', name);
 const base = vram();
 let before = base,
