@@ -20,7 +20,7 @@ export function spoken(nick: string): string {
     24,
   );
 }
-export type Script = 'han' | 'kana' | 'hangul' | 'latin' | 'cyrillic' | 'thai' | 'other';
+export type Script = 'han' | 'kana' | 'hangul' | 'latin' | 'cyrillic' | 'thai' | 'arabic' | 'devanagari' | 'other';
 export const scriptOf = (s: string): Script =>
   /[ぁ-ヺ]/.test(s)
     ? 'kana'
@@ -32,9 +32,13 @@ export const scriptOf = (s: string): Script =>
           ? 'cyrillic'
           : /\p{Script=Thai}/u.test(s)
             ? 'thai'
-            : /\p{Script=Latin}/u.test(s)
-              ? 'latin'
-              : 'other';
+            : /\p{Script=Arabic}/u.test(s)
+              ? 'arabic'
+              : /\p{Script=Devanagari}/u.test(s)
+                ? 'devanagari'
+                : /\p{Script=Latin}/u.test(s)
+                  ? 'latin'
+                  : 'other';
 const READS: Record<Lang, Script[]> = {
   zh: ['han'],
   ja: ['kana', 'han'],
@@ -49,6 +53,14 @@ const READS: Record<Lang, Script[]> = {
   id: ['latin'],
   th: ['thai'],
   vi: ['latin'],
+  nl: ['latin'],
+  tr: ['latin'],
+  hi: ['devanagari'],
+  ms: ['latin'],
+  ar: ['arabic'],
+  pl: ['latin'],
+  sv: ['latin'],
+  yue: ['han'],
 };
 /** Whether speakers of `l` can read the name as it stands. Chinese speakers use Latin nicknames unchanged. */
 export const readable = (name: string, l: Lang) => {

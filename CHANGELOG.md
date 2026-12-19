@@ -2,6 +2,28 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.0 – 2026-12-19
+
+Minor: peers on 0.5.x drop the new language codes and do nothing for somebody whose only language is new (docs/PROTOCOL.md, "Languages").
+
+### Added
+- Languages: nl, tr, hi, ms; experimental (`beta`): ar, pl, sv, yue. All are spoken by the second voice model (`world`). Measured in docs/research/27-more-languages.md and 28-voice-drift.md; `test/engine/morelangs.ts`, `test/engine/languages.ts` (now with the second voice model), `test/e2e/newlang.mjs` (a browser in a new language and a desktop in Chinese, both directions, text and voice)
+- Language choice for many languages (`ui/langs.tsx`): a few likely languages as chips (chosen, mine, this device's, common) plus "More languages", a searchable list (own name, name in the interface language via `Intl.DisplayNames`, English name, code), experimental ones in their own section. Multiple choices (untranslated, learning) are removable chips and "Add language". In a call, the language under my own seat is a menu (my languages, then any other). The voice preview offers my likely languages instead of all
+- First start: the device's language when we have it, else the interface language
+- Right-to-left text: `dir="auto"` on messages, captions and the composer
+
+### Changed
+- Second voice model: `guidance_scale` 3 instead of 2. Badly wrong sentences 11/200 → 5/200 over th, id, nl, tr, hi; same time and likeness (research 28). No read-back check: it would add about 0.4 s to every sentence
+- Malay/Indonesian and Cantonese/Mandarin are `NEAR` pairs: what the person speaks decides (`Tongues.near` in `settled`, `of`, `script`; `latinLang` `declared`; the cloud's `/hear`). The recogniser's "Malay" is no longer always Indonesian, and "Cantonese" is no longer always Chinese
+- `strange()` keeps Arabic and Devanagari text when the speaker uses those languages; for others it is still noise
+- `latinLang` knows nl, tr, ms, pl, sv; `scriptLang` knows Arabic and Devanagari; sentence ends include `؟ ।`, clauses `، ؛`
+- The browser engine claims to speak only the first voice model's languages when the community cloud is our own engine (no Linux build of the second one yet), so a desktop in the call takes the others
+- Gateway: language codes up to three letters (`yue`)
+
+### Fixed
+- A dialog opened inside another one (the language list inside the settings) closed both: React passes `close` up the component tree. `Dialog` now reacts only to its own
+- `test/e2e/webgallery.mjs`: its stand-in cloud lacked `pool()`
+
 ## 0.5.3 – 2026-12-19
 
 ### Fixed

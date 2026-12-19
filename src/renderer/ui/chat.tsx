@@ -172,12 +172,13 @@ export function MsgRow({
           )}
           <div className={'bub' + (bare(m.text) || (m.p && !m.text) ? ' bare' : '')}>
             {m.p && <Picture h={m.p} g={g} who={m.who} />}
+            {/* dir: Arabic reads from the right, in any interface */}
             {!!m.text && (
-              <p>
+              <p dir="auto">
                 <Text s={shown} />
               </p>
             )}
-            {under && <small>{under}</small>}
+            {under && <small dir="auto">{under}</small>}
           </div>
         </div>
         <time className={m.sending ? 'pending' : undefined}>
@@ -370,6 +371,7 @@ export function Composer({
           void put(f);
         }}
         maxLength={4000}
+        dir="auto"
         value={v}
         placeholder={label}
         aria-label={label}

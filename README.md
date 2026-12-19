@@ -25,7 +25,7 @@ Each person speaks their own language. A computer with JustChat installed listen
 
 ## What's in it
 
-- **Languages**: Chinese, English, Japanese, Korean, German, French, Spanish, Italian, Portuguese, Russian, Indonesian, Thai, Vietnamese
+- **Languages**: Chinese, English, Japanese, Korean, German, French, Spanish, Italian, Portuguese, Russian, Indonesian, Thai, Vietnamese, Dutch, Turkish, Hindi, Malay; to try: Arabic, Polish, Swedish, Cantonese
 - **Captions** with the original underneath, corrections, and replay of the last sentences
 - **Names and in-jokes**: nicknames are recognised, and each group can note what it talks about
 - **Channels**: groups can have text channels and voice channels that are always open
@@ -60,7 +60,7 @@ You can join calls while the models are downloading, as long as somebody in the 
 | Memory | 12 GB | 8 GB |
 | Download | 4.3 GB | 3.0 GB |
 
-Windows 10 or 11, 64-bit. **Hearing speech in Indonesian, Thai or Vietnamese** needs an extra 3 GB voice pack and a graphics card with 8 GB; without it you get captions. Nobody else has to install it.
+Windows 10 or 11, 64-bit. **Hearing speech in Indonesian, Thai, Vietnamese, Dutch, Turkish, Hindi, Malay, Arabic, Polish, Swedish or Cantonese** needs an extra 3 GB voice pack and a graphics card with 8 GB; without it you get captions. Nobody else has to install it.
 
 Upgrading: run the new installer, or use **Settings › About and updates**. Friends, chats, your voice and the models are kept.
 

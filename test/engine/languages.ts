@@ -1,4 +1,5 @@
 // Every language offered in the interface, through every stage, with real human recordings as input.
+//   node --experimental-strip-types test/engine/languages.ts [n=12] [langs=all]
 import { makeEngine, fleurs, load24, agc, trim, med } from './harness.ts';
 import { down24to16 } from '../../src/engine/audio.ts';
 import { frameCap } from '../../src/engine/tts.ts';
@@ -7,6 +8,9 @@ import fs from 'node:fs';
 const N = +(process.argv[2] ?? 12);
 const e = makeEngine('auto', 'langs') as any;
 await e.start();
+await e.setWorld(true); // the second voice model, for the languages the first one does not speak
+for (let i = 0; i < 120 && e.extra?.state !== 'ready'; i++) await new Promise(r => setTimeout(r, 1000));
+const only = process.argv[3]?.split(',');
 const units = (s: string, l: Lang) => {
   s = s
     .normalize('NFKC')
@@ -34,9 +38,9 @@ const rows: any[] = [];
 const { settled, Tongues } = await import('../../src/engine/asr.ts');
 let sn = 0,
   sok = 0;
-for (const { code: l } of LANGS) {
+for (const { code: l } of LANGS.filter(x => !only || only.includes(x.code))) {
   const us = fleurs(l)
-    .filter(u => u.dur > 3 && u.dur < 14)
+    .filter(u => u.here && u.dur > 3 && u.dur < 14)
     .slice(0, N);
   const quick = settled(e.hear, new Tongues([l])),
     final = e.hear;

@@ -37,6 +37,14 @@ const SET: Record<string, string> = {
   id: 'id_id',
   th: 'th_th',
   vi: 'vi_vn',
+  nl: 'nl_nl',
+  tr: 'tr_tr',
+  hi: 'hi_in',
+  ms: 'ms_my',
+  ar: 'ar_eg',
+  pl: 'pl_pl',
+  sv: 'sv_se',
+  yue: 'yue_hant_hk',
 };
 export const fleurs = (l: Lang) =>
   fs
@@ -48,6 +56,7 @@ export const fleurs = (l: Lang) =>
       return {
         id: +id,
         file: path.join(LAB, 'data/fleurs', SET[l], 'dev', file),
+        here: fs.existsSync(path.join(LAB, 'data/fleurs', SET[l], 'dev', file)),
         raw,
         dur: +n / 16000,
         gender: g?.trim(),

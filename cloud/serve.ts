@@ -13,7 +13,8 @@ import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { Engine } from '../src/engine/engine.ts';
 import { ModelStore } from '../src/engine/models.ts';
-import { isLang } from '../src/shared/langs.ts';
+import { isLang, type Lang } from '../src/shared/langs.ts';
+import { Tongues } from '../src/engine/speech.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..'),
   TOKEN = process.env.JT_CLOUD_TOKEN ?? '',
@@ -102,7 +103,8 @@ http
         const pcm = f32(await body(q, 16000 * 2 * 61)),
           langs = (u.searchParams.get('langs') ?? '').split(',').filter(isLang);
         const h = await hear(pcm, langs.length ? { langs } : {});
-        return json(r, 200, { text: h.text, lang: h.lang, ms: ms() });
+        // Malay from somebody who speaks Indonesian is Indonesian (Tongues.near)
+        return json(r, 200, { text: h.text, lang: new Tongues(langs).near(h.lang as Lang | undefined), ms: ms() });
       }
       if (u.pathname === '/translate') {
         const a = JSON.parse(String(await body(q, 64e3)));

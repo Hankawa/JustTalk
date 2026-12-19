@@ -249,7 +249,7 @@
   "st.hear": "音声認識",
   "st.translate": "翻訳",
   "st.speak": "音声合成",
-  "st.world": "インドネシア語・タイ語・ベトナム語の音声",
+  "st.world": "ほかの言語の音声",
   "st.precise": "より自然な翻訳",
   "st.precise.d": "大きい翻訳モデルで、話し方の感じがより残ります。グラフィックメモリを約 4 GB 多く使い、少し遅くなります。",
   "ai.ready": "準備完了",
@@ -798,5 +798,15 @@
   "sup.private": "サーバーに残すのは日時・金額・通貨だけです。名前、メールアドレス、メッセージは残しません。",
   "typing.one": "{a}が入力中…",
   "typing.two": "{a}と{b}が入力中…",
-  "typing.many": "{a}人が入力中…"
+  "typing.many": "{a}人が入力中…",
+  "lang.more": "ほかの言語",
+  "lang.add": "言語を追加",
+  "lang.search": "言語を検索",
+  "lang.suggested": "よく使う言語",
+  "lang.all": "すべての言語",
+  "lang.beta": "試験的",
+  "lang.beta.t": "試験的に対応",
+  "lang.beta.d": "今のところ、認識と音声の精度はほかの言語より低めです。",
+  "lang.none": "見つかりませんでした",
+  "lang.switch": "聞く言語を変える"
 }

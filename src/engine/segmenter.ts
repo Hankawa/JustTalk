@@ -90,8 +90,8 @@ export const SLOW: SegConfig = {
   windowSec: 14,
 };
 
-const SENT = /[。！？!?…]["'”’」』）)]*$|[^\d.]\.["'”’)]*$/,
-  CLAUSE = /[，、；：,;:]["'”’」』）)]*$/;
+const SENT = /[。！？!?…؟।]["'”’」』）)]*$|[^\d.]\.["'”’)]*$/,
+  CLAUSE = /[，、；：,;:،؛]["'”’」』）)]*$/;
 const bare = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 /** A sentence does not end on these; a pause after them is thinking, not finishing. */
 const HANGING =

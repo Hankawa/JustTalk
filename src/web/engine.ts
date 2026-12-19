@@ -10,7 +10,9 @@ import type { Caps, EngineStatus, SpeakRequest } from '../shared/types.ts';
 import { Cloud, LiveEar, type CloudState } from './cloud.ts';
 import { data } from './db.ts';
 
-const ALL = LANGS.map(l => l.code);
+const ALL = LANGS.map(l => l.code),
+  // our own engine in the community cloud has only the first voice model: the second one has no Linux build yet
+  FIRST_VOICE = LANGS.filter(l => !l.world).map(l => l.code);
 
 /** 24 kHz sound as a 16-bit WAV file, base64. */
 function wav(x: Float32Array): string {
@@ -48,9 +50,15 @@ export class WebEngine {
   private speaking = new Map<string, number>();
   private key?: () => Uint8Array | undefined;
   /** `key`: the identity, when it is not the browser's own storage (the desktop program using the community cloud) */
+  /** the service's voice is our own engine's (config.json `cloud.ours`) */
+  private ours = false;
   constructor(base: string, key?: () => Uint8Array | undefined) {
     this.base = base;
     this.key = key;
+    void fetch(base + 'config.json', { cache: 'no-store' })
+      .then(r => r.json())
+      .then(c => void (this.ours = !!c?.cloud?.ours))
+      .catch(() => {});
   }
   serve(port: MessagePort) {
     this.port?.close();
@@ -100,7 +108,8 @@ export class WebEngine {
       translate: s.translate,
       speak: s.speak,
       writes: ALL,
-      says: ALL,
+      // a language it cannot speak is left to somebody in the call who can, or to captions
+      says: this.ours ? FIRST_VOICE : ALL,
       power: 1,
       paid: true,
     };

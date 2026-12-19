@@ -4,12 +4,13 @@ import { reportText, type NetReport } from '../../net/netcheck.ts';
 import { app, type Settings } from '../app.ts';
 import { jt } from '../engine-client.ts';
 import { UI_LANGS, type UiLang } from '../i18n.ts';
-import { LANGS, type Lang } from '../../shared/langs.ts';
+import type { Lang } from '../../shared/langs.ts';
 import { REGIONS, regionName, speaksThere } from '../../shared/regions.ts';
 import { notesFor } from '../../shared/update.ts';
 import { filesFor, type Stage } from '../../shared/catalog.ts';
 import { CopyBtn, Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
-import { LangChips, ProfileEditor } from './profile.tsx';
+import { ProfileEditor } from './profile.tsx';
+import { LangMany, LangOne } from './langs.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
 import { GENERIC } from '../../shared/voices.ts';
 import { Identity } from './card.tsx';
@@ -69,21 +70,7 @@ export function LangPick() {
   const choose = (l: Lang) => app.setProfile({ hears: [l, ...me.hears.slice(1).filter(x => x !== l)] });
   return (
     <div className="stack">
-      <div className="chips big" role="radiogroup" aria-label={t('lang.hear')}>
-        {LANGS.map(l => (
-          <button
-            type="button"
-            key={l.code}
-            role="radio"
-            aria-checked={first === l.code}
-            lang={l.code}
-            className={'chip ' + (first === l.code ? 'on' : '')}
-            onClick={() => choose(l.code)}
-          >
-            {l.native}
-          </button>
-        ))}
-      </div>
+      <LangOne value={first} set={choose} label={t('lang.hear')} big />
       {far && (
         <div className="note">
           <p>{t(canWorld(s) ? 'lang.world' : 'lang.world.no', { a: GB(bytesOf(['world'])) })}</p>
@@ -98,9 +85,10 @@ export function LangPick() {
       )}
       <div className="field">
         <span>{t('lang.also')}</span>
-        <LangChips
+        <LangMany
           on={me.hears.slice(1)}
           not={first}
+          label={t('lang.also')}
           set={l => app.setProfile({ hears: [first, ...l.filter(x => x !== first)] })}
         />
         <small>{t('lang.also.d')}</small>

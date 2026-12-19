@@ -25,6 +25,14 @@ const HELLO: Record<Lang, string> = {
   id: 'Halo!',
   th: 'สวัสดี!',
   vi: 'Xin chào!',
+  nl: 'Hoi!',
+  tr: 'Merhaba!',
+  hi: 'नमस्ते!',
+  ms: 'Hai!',
+  ar: 'مرحبًا!',
+  pl: 'Cześć!',
+  sv: 'Hej!',
+  yue: '你好呀！',
 };
 const CROWD: [string, number, Lang, number][] = [
   ['00000012ab34', 300, 'ja', 64],

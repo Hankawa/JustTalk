@@ -249,7 +249,7 @@
   "st.hear": "Nhận dạng giọng nói",
   "st.translate": "Dịch",
   "st.speak": "Tổng hợp giọng nói",
-  "st.world": "Giọng tiếng Indonesia, Thái và Việt",
+  "st.world": "Giọng nói nhiều ngôn ngữ hơn",
   "st.precise": "Dịch tự nhiên hơn",
   "st.precise.d": "Mô hình dịch lớn hơn, giữ được cách nói của mọi người tốt hơn. Dùng thêm khoảng 4 GB bộ nhớ card đồ họa và chậm hơn một chút.",
   "ai.ready": "Sẵn sàng",
@@ -798,5 +798,15 @@
   "sup.private": "Máy chủ chỉ lưu thời gian, số tiền và loại tiền. Không bao giờ lưu tên, email hay lời nhắn của bạn.",
   "typing.one": "{a} đang nhập…",
   "typing.two": "{a} và {b} đang nhập…",
-  "typing.many": "{a} người đang nhập…"
+  "typing.many": "{a} người đang nhập…",
+  "lang.more": "Ngôn ngữ khác",
+  "lang.add": "Thêm ngôn ngữ",
+  "lang.search": "Tìm ngôn ngữ",
+  "lang.suggested": "Gợi ý",
+  "lang.all": "Tất cả ngôn ngữ",
+  "lang.beta": "Thử nghiệm",
+  "lang.beta.t": "Đang thử nghiệm",
+  "lang.beta.d": "Hiện nhận dạng và lồng tiếng chưa chính xác bằng các ngôn ngữ khác.",
+  "lang.none": "Không tìm thấy ngôn ngữ",
+  "lang.switch": "Đổi ngôn ngữ nghe"
 }

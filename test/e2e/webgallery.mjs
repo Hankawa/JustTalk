@@ -22,6 +22,7 @@ const pk = s => createHash('sha256').update(s).digest('hex'),
 const cloud = {
     public: { by: 'Example Cloud (Singapore)', voices: true, place: 'Singapore' },
     accept: (_q, s) => s.destroy(),
+    pool: () => ({ on: true, left: 0.8 }),
     close() {},
   },
   srv = await serve({ cloud });

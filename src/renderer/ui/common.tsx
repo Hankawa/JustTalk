@@ -243,7 +243,8 @@ export function Dialog({
     <dialog
       ref={r}
       className={kind}
-      onClose={onClose}
+      // a dialog opened from inside this one (a language list in the settings) closes on its own; React would pass its close on to this one
+      onClose={e => e.target === r.current && onClose()}
       onMouseDown={e => {
         if (e.target === r.current) r.current?.close();
       }}

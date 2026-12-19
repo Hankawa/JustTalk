@@ -57,6 +57,8 @@ Unless noted, messages exist since 0.2.0.
 
 ### Profile, part of several messages
 
+**Languages.** Codes are ISO 639-1 (`src/shared/langs.ts`). Every version drops codes it does not know from `hears`, `learning`, `caps.writes` and `caps.says`, and ignores speech (`piece`, `part`, `tr`...) in them. So a new language is a new function: peers on older versions do nothing for somebody whose only language is new, and never claim to, so newer peers do not leave the work to them. Added in 0.2.1: ru, id, th, vi. Added in 0.6.0: nl, tr, hi, ms; to try: ar, pl, sv, yue (the first three-letter code: readers that cut codes to two letters, such as the gateway before 0.6.0, lose it).
+
 `name`, `hue`, `hears`; since 0.2.1 `av`, `face`, `bio`, `learning`, `dnd`, `ver`; since 0.3.0 `ai` (0–3, what this computer does for others: nothing, messages, whole calls after asking, whole calls) and `min`; since 0.4.1 `rk`, the public half of the recovery code. A friend keeps the first `rk` it sees and never takes another.
 
 ### Between friends

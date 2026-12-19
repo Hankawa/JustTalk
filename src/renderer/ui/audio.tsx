@@ -1,8 +1,9 @@
 // Microphone, loudspeaker, and recording one's own voice: used both when setting up and in the settings.
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { app } from '../app.ts';
-import { LANG, LANGS, type Lang } from '../../shared/langs.ts';
+import { LANG, type Lang } from '../../shared/langs.ts';
 import { I, Spin, useApp, useLevel, useT } from './common.tsx';
+import { likely } from './langs.tsx';
 
 const Meter = () => {
   const r = useLevel(() => app.mixer.micLevel());
@@ -242,18 +243,22 @@ export function VoiceLab() {
         <>
           <p className="sub">{t('voice.try')}</p>
           <div className="chips">
-            {LANGS.filter(l => !l.world || s.engine?.world === 'ready').map(({ code: l, native }) => (
-              <button
-                key={l}
-                lang={l}
-                className={'chip ' + (heard === l ? 'on' : '')}
-                disabled={!!heard}
-                onClick={() => void play(l)}
-              >
-                <I n="play" s={14} />
-                {native}
-              </button>
-            ))}
+            {/* my languages and the ones my friends most likely hear me in, not all of them */}
+            {likely([...s.me.hears, ...s.me.learning], 6)
+              .map(l => LANG[l])
+              .filter(l => !l.world || s.engine?.world === 'ready')
+              .map(({ code: l, native }) => (
+                <button
+                  key={l}
+                  lang={l}
+                  className={'chip ' + (heard === l ? 'on' : '')}
+                  disabled={!!heard}
+                  onClick={() => void play(l)}
+                >
+                  <I n="play" s={14} />
+                  {native}
+                </button>
+              ))}
           </div>
           <div className="acts">
             <button className="btn soft" onClick={() => void rec()}>

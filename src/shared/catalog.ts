@@ -1,5 +1,5 @@
 // Pinned model files. Hashes are the publishers' own LFS object ids; a download that does not match is discarded.
-/** `world`: the extra voice for Indonesian, Thai and Vietnamese; everybody else never needs it. */
+/** `world`: the extra voice for the languages the first voice model does not speak (LANG[x].world); everybody else never needs it. */
 export type Stage = 'hear' | 'translate' | 'speak' | 'world';
 export interface ModelFile {
   id: string;

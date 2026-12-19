@@ -1,5 +1,5 @@
 // What can be said about recognised speech without a model: fillers, laughter, and which language somebody is speaking. Shared with the browser version.
-import { type Lang, isLang, scriptLang } from '../shared/langs.ts';
+import { type Lang, isLang, NEAR, scriptLang } from '../shared/langs.ts';
 import { latinLang } from '../shared/latin.ts';
 
 /** `conf`: mean probability the model gave its own words, 0..1. `weak`: words it was unsure about. */
@@ -33,13 +33,16 @@ export function looped(t: string): boolean {
   return s.length >= 24 && /(.{1,12}?)\1{7,}/.test(s);
 }
 
-/** Letters of a script none of our languages use (Arabic, Greek, Hebrew...): the model was guessing at noise. */
-export const strange = (t: string) => {
+/** Letters of a script nobody here speaks (Greek, Hebrew; Arabic and Devanagari unless the speaker uses them): the model was guessing at noise.
+ *  `langs`: what the speaker speaks, as far as it is known. */
+export const strange = (t: string, langs: Lang[] = []) => {
   const all = t.match(/\p{L}/gu)?.length ?? 0,
     ours =
-      t.match(
+      (t.match(
         /[\p{Script=Latin}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Thai}ー]/gu,
-      )?.length ?? 0;
+      )?.length ?? 0) +
+      (langs.includes('ar') ? (t.match(/\p{Script=Arabic}/gu)?.length ?? 0) : 0) +
+      (langs.includes('hi') ? (t.match(/\p{Script=Devanagari}/gu)?.length ?? 0) : 0);
   return all > 0 && ours < all * 0.7;
 };
 
@@ -51,6 +54,11 @@ export class Tongues {
   }
   has(l: Lang) {
     return this.known.has(l);
+  }
+  /** Malay heard from somebody who speaks Indonesian (and not Malay) is Indonesian, and the other way round. */
+  near(l: Lang | undefined): Lang | undefined {
+    const n = l && NEAR[l];
+    return n && !this.known.has(l!) && this.known.has(n) ? n : l;
   }
   list() {
     return [...this.known];
@@ -73,15 +81,16 @@ export class Tongues {
       }
     return best;
   }
-  /** Writing system -> language; a Han-only word ("日本") from someone who speaks Japanese but not Chinese is Japanese. */
+  /** Writing system -> language; a Han-only word ("日本") from someone who speaks Japanese but not Chinese is Japanese, and Cantonese for
+   *  somebody who speaks Cantonese and not Mandarin. */
   script(text: string): Lang | undefined {
     const l = scriptLang(text);
-    return l === 'zh' && this.has('ja') && !this.has('zh') ? 'ja' : l;
+    return l === 'zh' && this.has('ja') && !this.has('zh') ? 'ja' : l === 'zh' ? this.near(l) : l;
   }
   /** The language of a finished piece: an all-English sentence inside Chinese talk is English, one English word inside it is still Chinese. */
   of(text: string, heard?: Lang): Lang | undefined {
     const s = this.script(text);
     if (s) return heard === 'ja' && s === 'zh' ? 'ja' : s;
-    return latinLang(text, heard, this.list()) ?? heard;
+    return this.near(latinLang(text, heard, this.list()) ?? heard);
   }
 }

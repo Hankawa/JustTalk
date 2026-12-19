@@ -673,7 +673,10 @@ export class App {
         code: friendCode(pk),
         name: db.name ?? '',
         hue: db.hue ?? hueOf(pk),
-        hears: langs(db.hears).length ? langs(db.hears) : [set.ui],
+        // somebody new: the language this device is set to, when we have it (Dutch, Turkish...), else the interface's
+        hears: langs(db.hears).length
+          ? langs(db.hears)
+          : langs([String(info.locale).toLowerCase().split('-')[0], set.ui]).slice(0, 1),
         aka: akas(db.aka),
         words: ownWords(db.words),
         ...(region(db.from) ? { from: db.from } : {}),
@@ -3755,7 +3758,7 @@ export class App {
     if (!c || !l || l.who !== this.state.me.pk || l.live || !t || t === l.text) return;
     const s = scriptLang(t),
       lang = !s
-        ? l.lang && !/^(zh|ja|ko|ru|th)$/.test(l.lang)
+        ? l.lang && !/^(zh|ja|ko|ru|th|ar|hi|yue)$/.test(l.lang)
           ? l.lang
           : (latinLang(t) ?? 'en')
         : s === 'zh' && l.lang === 'ja'

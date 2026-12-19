@@ -758,7 +758,7 @@ export class Engine extends EventEmitter {
 export { LANGS, speechUnits };
 /** Words of an English explanation that turn up in an answer in another script, though the sentence never had them. */
 export function leaked(out: string, src: string, notes: string[], to: Lang): boolean {
-  if (!LANG[to].cjk && to !== 'ru' && to !== 'th') return false;
+  if (!LANG[to].cjk && !['ru', 'th', 'ar', 'hi'].includes(to)) return false;
   const said = src.toLowerCase(),
     words = notes
       .filter(n => n.includes(GLOSS))

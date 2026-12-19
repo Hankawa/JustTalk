@@ -198,6 +198,8 @@ export class WorldSpeaker {
         options: {
           retry_badcase: 'false',
           num_inference_steps: '4', // 6 steps are no clearer and fall behind while a game shares the graphics card
+          // follow the text more closely: about half the read-back errors and few sentences that say something else, same time and likeness (docs/research/28)
+          guidance_scale: '3',
           stream_frames_per_event: '8',
           stream_left_context: '3',
         },

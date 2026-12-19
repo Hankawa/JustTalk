@@ -4,8 +4,9 @@ import { app, type Call, type Group, type Person } from '../app.ts';
 import { chatOf } from '../../net/place.ts';
 import { fit } from '../../shared/compat.ts';
 import type { Line } from '../../net/interpreter.ts';
-import { LANG } from '../../shared/langs.ts';
-import { Back, CopyBtn, I, IconBtn, Seg, Spin, useApp, useLevel, useStick, useT } from './common.tsx';
+import { LANG, type Lang } from '../../shared/langs.ts';
+import { LangFinder, likely } from './langs.tsx';
+import { Back, CopyBtn, I, IconBtn, Pop, Seg, Spin, useApp, useLevel, useStick, useT } from './common.tsx';
 import { Face, hue } from './face.tsx';
 import { Clock, type Ask } from './sidebar.tsx';
 import { Composer, GroupHead, MsgRow, useMembers, type Msg } from './chat.tsx';
@@ -169,6 +170,75 @@ function Seat({ p, size, g }: { p: Person; size: number; g?: Group }) {
     </div>
   );
 }
+/** The language I hear the others in, changed without leaving the call: my languages at hand, any other one a search away. */
+function MyLang() {
+  const s = useApp(),
+    t = useT(),
+    [open, setOpen] = useState(false),
+    [find, setFind] = useState(false),
+    first = s.me.hears[0],
+    // one of my languages first: the others stay mine; any other one takes the place of the first, as in the settings
+    to = (l: Lang) =>
+      app.setProfile({
+        hears: s.me.hears.includes(l)
+          ? [l, ...s.me.hears.filter(x => x !== l)]
+          : [l, ...s.me.hears.slice(1).filter(x => x !== l)],
+      }),
+    list = [...new Set([...s.me.hears, ...likely([first], 4)])].slice(0, 5);
+  return (
+    <span className="anchor mylang">
+      <button
+        className="btn text"
+        lang={first}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={t('lang.switch')}
+        onClick={() => setOpen(!open)}
+      >
+        {LANG[first].native}
+        <I n="chev" s={13} />
+      </button>
+      <Pop open={open} close={() => setOpen(false)} kind="menu langmenu">
+        {list.map(l => (
+          <button
+            key={l}
+            role="menuitemradio"
+            aria-checked={l === first}
+            lang={l}
+            onClick={() => {
+              to(l);
+              setOpen(false);
+            }}
+          >
+            <span className="txt">{LANG[l].native}</span>
+            {l === first && <I n="check" s={16} />}
+          </button>
+        ))}
+        <hr />
+        <button
+          onClick={() => {
+            setOpen(false);
+            setFind(true);
+          }}
+        >
+          <I n="globe" s={16} />
+          {t('lang.more')}
+        </button>
+      </Pop>
+      {find && (
+        <LangFinder
+          title={t('lang.hear')}
+          on={[first]}
+          pick={l => {
+            to(l);
+            setFind(false);
+          }}
+          close={() => setFind(false)}
+        />
+      )}
+    </span>
+  );
+}
 function MySeat({ c, size, ask }: { c: Call; size: number; ask: Ask }) {
   const s = useApp(),
     t = useT(),
@@ -184,7 +254,7 @@ function MySeat({ c, size, ask }: { c: Call; size: number; ask: Ask }) {
         )}
       </span>
       <b>{t('you')}</b>
-      <small lang={s.me.hears[0]}>{LANG[s.me.hears[0]].native}</small>
+      <MyLang />
       {!!c.via?.length && (
         <small className="via" title={t('via.d')}>
           {t('via', { a: c.via.map(id => app.nameOf(id)).join(', ') })}
@@ -280,12 +350,12 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
             </form>
           ) : (
             <div className="bub">
-              <p lang={l.out ? l.outLang : l.lang}>
+              <p lang={l.out ? l.outLang : l.lang} dir="auto">
                 <Named text={l.out ?? l.text} />
                 {l.state === 'speaking' && <I n="speak" s={15} />}
               </p>
               {l.out && (
-                <small lang={l.lang}>
+                <small lang={l.lang} dir="auto">
                   <Named text={l.text} />
                 </small>
               )}

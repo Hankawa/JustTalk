@@ -53,9 +53,19 @@ const otherKana = (s: string) =>
         s.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)),
       ];
 const langOf = (s: string): Lang | undefined =>
-  (({ han: 'zh', kana: 'ja', hangul: 'ko', latin: 'en', cyrillic: 'ru', thai: 'th', other: undefined }) as const)[
-    scriptOf(s)
-  ];
+  (
+    ({
+      han: 'zh',
+      kana: 'ja',
+      hangul: 'ko',
+      latin: 'en',
+      cyrillic: 'ru',
+      thai: 'th',
+      arabic: 'ar',
+      devanagari: 'hi',
+      other: undefined,
+    }) as const
+  )[scriptOf(s)];
 const clean = (s: string, n: number) =>
   s
     .replace(/<\|?[^>]*\|?>|【|】/g, ' ')

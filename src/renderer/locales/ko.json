@@ -249,7 +249,7 @@
   "st.hear": "음성 인식",
   "st.translate": "번역",
   "st.speak": "음성 합성",
-  "st.world": "인도네시아어·태국어·베트남어 음성",
+  "st.world": "더 많은 언어의 음성",
   "st.precise": "더 자연스러운 번역",
   "st.precise.d": "더 큰 번역 모델이라 말투가 더 잘 살아납니다. 그래픽 메모리를 약 4GB 더 쓰고 조금 느려집니다.",
   "ai.ready": "준비됨",
@@ -798,5 +798,15 @@
   "sup.private": "서버에는 시간, 금액, 통화만 남깁니다. 이름, 이메일 주소, 메시지는 남기지 않습니다.",
   "typing.one": "{a} 님이 입력 중…",
   "typing.two": "{a} 님과 {b} 님이 입력 중…",
-  "typing.many": "{a}명이 입력 중…"
+  "typing.many": "{a}명이 입력 중…",
+  "lang.more": "다른 언어",
+  "lang.add": "언어 추가",
+  "lang.search": "언어 검색",
+  "lang.suggested": "추천",
+  "lang.all": "모든 언어",
+  "lang.beta": "베타",
+  "lang.beta.t": "실험적 지원",
+  "lang.beta.d": "지금은 인식과 음성이 다른 언어보다 덜 정확합니다.",
+  "lang.none": "찾는 언어가 없습니다",
+  "lang.switch": "듣는 언어 바꾸기"
 }

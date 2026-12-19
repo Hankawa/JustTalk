@@ -1,5 +1,26 @@
-// Languages JustTalk can hear, translate and speak. Every entry is covered by all three model stages.
-export type Lang = 'zh' | 'en' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'it' | 'pt' | 'ru' | 'id' | 'th' | 'vi';
+// Languages JustTalk can hear, translate and speak. Every entry is covered by all three model stages; docs/research/27 says which ones are measured how.
+export type Lang =
+  | 'zh'
+  | 'en'
+  | 'ja'
+  | 'ko'
+  | 'de'
+  | 'fr'
+  | 'es'
+  | 'it'
+  | 'pt'
+  | 'ru'
+  | 'id'
+  | 'th'
+  | 'vi'
+  | 'nl'
+  | 'tr'
+  | 'hi'
+  | 'ms'
+  | 'ar'
+  | 'pl'
+  | 'sv'
+  | 'yue';
 export interface LangInfo {
   code: Lang;
   native: string;
@@ -11,6 +32,10 @@ export interface LangInfo {
   enrol: string;
   /** spoken by the second voice model; the first one does not know this language */
   world?: true;
+  /** offered to try: recognition and the voice are clearly weaker than in the others (docs/research/27-more-languages.md) */
+  beta?: true;
+  /** written right to left */
+  rtl?: true;
 }
 export const LANGS: LangInfo[] = [
   {
@@ -162,16 +187,122 @@ export const LANGS: LangInfo[] = [
       'Chào mọi người, đây là giọng nói hằng ngày của mình. Hôm nay trời đẹp, mình vừa uống xong một ly cà phê nên tâm trạng rất tốt. Dạo này mọi người đang bận gì thế? Nếu có thời gian thì cùng trò chuyện nhé!',
     world: true,
   },
+  {
+    code: 'nl',
+    native: 'Nederlands',
+    zh: '荷兰语',
+    tts: 'Dutch',
+    cjk: false,
+    verbFinal: false,
+    sample: 'Hoi, leuk je te ontmoeten. Laten we vandaag gewoon lekker kletsen. Hoe gaat het de laatste tijd met je?',
+    enrol:
+      'Hallo allemaal, zo klink ik normaal. Het is mooi weer vandaag en ik heb net een kop koffie gedronken, dus ik ben in een goed humeur. Waar zijn jullie de laatste tijd mee bezig? Als jullie tijd hebben, laten we even praten!',
+    world: true,
+  },
+  {
+    code: 'tr',
+    native: 'Türkçe',
+    zh: '土耳其语',
+    tts: 'Turkish',
+    cjk: false,
+    verbFinal: true,
+    sample: 'Merhaba, tanıştığıma memnun oldum. Bugün rahat rahat sohbet edelim. Son zamanlarda nasılsın?',
+    enrol:
+      'Herkese merhaba, normalde sesim böyle. Bugün hava çok güzel, az önce bir fincan kahve içtim, o yüzden keyfim yerinde. Son zamanlarda neler yapıyorsunuz? Vaktiniz varsa biraz sohbet edelim!',
+    world: true,
+  },
+  {
+    code: 'hi',
+    native: 'हिन्दी',
+    zh: '印地语',
+    tts: 'Hindi',
+    cjk: false,
+    verbFinal: true,
+    sample: 'नमस्ते, आपसे मिलकर अच्छा लगा। आज आराम से बातें करते हैं। आजकल आप कैसे हैं?',
+    enrol:
+      'सबको नमस्ते, मेरी आवाज़ आम तौर पर ऐसी ही होती है। आज मौसम बहुत अच्छा है, मैंने अभी एक कप कॉफ़ी पी है, इसलिए मेरा मूड अच्छा है। आजकल आप सब क्या कर रहे हैं? अगर समय हो तो चलिए बातें करते हैं!',
+    world: true,
+  },
+  {
+    code: 'ms',
+    native: 'Melayu',
+    zh: '马来语',
+    tts: 'Malay',
+    cjk: false,
+    verbFinal: false,
+    sample: 'Hai, gembira dapat berkenalan dengan awak. Hari ini kita borak santai saja, ya. Apa khabar awak sekarang?',
+    enrol:
+      'Hai semua, beginilah suara saya biasanya. Cuaca hari ini cerah, saya baru sahaja minum secawan kopi, jadi saya rasa gembira. Awak semua sibuk buat apa sekarang? Kalau ada masa, jom kita berbual!',
+    world: true,
+  },
+  {
+    code: 'ar',
+    native: 'العربية',
+    zh: '阿拉伯语',
+    tts: 'Arabic',
+    cjk: false,
+    verbFinal: false,
+    sample: 'مرحبًا، سعيد بالتعرف عليك. لنتحدث اليوم براحة. كيف حالك هذه الأيام؟',
+    enrol:
+      'مرحبًا بالجميع، هكذا يبدو صوتي عادةً. الجو جميل اليوم، وقد شربت للتو فنجان قهوة، لذلك مزاجي جيد جدًا. ماذا تفعلون هذه الأيام؟ إذا كان لديكم وقت، فلنتحدث!',
+    world: true,
+    beta: true,
+    rtl: true,
+  },
+  {
+    code: 'pl',
+    native: 'Polski',
+    zh: '波兰语',
+    tts: 'Polish',
+    cjk: false,
+    verbFinal: false,
+    sample: 'Cześć, miło cię poznać. Pogadajmy dziś na luzie. Co u ciebie ostatnio słychać?',
+    enrol:
+      'Cześć wszystkim, tak zwykle brzmi mój głos. Dziś jest piękna pogoda, a do tego piję pyszną kawę, więc mam świetny humor. Czym się ostatnio zajmujecie? Jeśli macie czas, porozmawiajmy!',
+    world: true,
+    beta: true,
+  },
+  {
+    code: 'sv',
+    native: 'Svenska',
+    zh: '瑞典语',
+    tts: 'Swedish',
+    cjk: false,
+    verbFinal: false,
+    sample: 'Hej, trevligt att träffas. Vi tar det lugnt och pratar lite i dag. Hur har du haft det på sistone?',
+    enrol:
+      'Hej allihop, så här låter jag vanligtvis. Det är fint väder i dag och jag har precis druckit en kopp kaffe, så jag är på gott humör. Vad har ni hållit på med på sistone? Om ni har tid kan vi prata en stund!',
+    world: true,
+    beta: true,
+  },
+  {
+    // what people say, not what FLEURS writes: docs/research/28-voice-drift.md
+    code: 'yue',
+    native: '粵語',
+    zh: '粤语',
+    tts: 'Cantonese',
+    cjk: true,
+    verbFinal: false,
+    sample: '你好，好高興識到你。今日我哋隨便傾吓偈啦，最近點呀？',
+    enrol:
+      '大家好，呢個係我平時講嘢嘅聲。今日天氣唔錯，我啱啱飲咗杯咖啡，心情幾好。你哋最近忙緊啲咩呀？得閒嘅話，一齊傾吓偈啦！',
+    world: true,
+    beta: true,
+  },
 ];
 export const LANG: Record<Lang, LangInfo> = Object.fromEntries(LANGS.map(l => [l.code, l])) as Record<Lang, LangInfo>;
 export const isLang = (x: unknown): x is Lang => typeof x === 'string' && x in LANG;
-/** Script-based language guess. Unambiguous for kana, hangul, Thai and Cyrillic; Han-only text is reported as Chinese. */
+/** Languages so close that the recogniser takes one for the other: somebody who speaks only one of them means that one. */
+export const NEAR: Partial<Record<Lang, Lang>> = { ms: 'id', id: 'ms', yue: 'zh', zh: 'yue' };
+/** Script-based language guess. Unambiguous for kana, hangul, Thai, Cyrillic, Arabic and Devanagari; Han-only text is reported as Chinese. */
 export function scriptLang(text: string): Lang | undefined {
   if (/[぀-ヿ]/.test(text)) return 'ja';
   if (/[가-힯]/.test(text)) return 'ko';
   if (/[㐀-鿿]/.test(text)) return 'zh';
   if (/[\u0e00-\u0e7f]/.test(text)) return 'th';
   if (/[\u0400-\u04ff]/.test(text)) return 'ru';
+  if (/[\u0600-\u06ff\u0750-\u077f]/.test(text)) return 'ar';
+  if (/[\u0900-\u097f]/.test(text)) return 'hi';
   return undefined;
 }
 /** Rough length in "spoken units" (characters for CJK, ~words*2.4 otherwise): drives duration limits. */
@@ -181,7 +312,8 @@ export function speechUnits(text: string): number {
     digits = (rest.match(/\p{N}/gu) || []).length;
   const thai = (rest.match(/[\u0e00-\u0e7f]/g) || []).length; // written without spaces: about three signs per syllable
   let n = cjk + digits * 1.7 + thai * 0.32; // digits are read out one by one
-  for (const w of rest.replace(/[\u0e00-\u0e7f]+/g, ' ').match(/\p{L}+/gu) || [])
+  // vowel signs belong to the word (Devanagari, Arabic)
+  for (const w of rest.replace(/[\u0e00-\u0e7f]+/g, ' ').match(/\p{L}[\p{L}\p{M}]*/gu) || [])
     n += Math.max(w.length < 3 ? 1.6 : 2.4, w.length * 0.42);
   return n;
 }

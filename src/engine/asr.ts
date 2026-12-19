@@ -23,11 +23,18 @@ const NAMES: Record<Lang, string> = {
   id: 'Indonesian',
   th: 'Thai',
   vi: 'Vietnamese',
+  nl: 'Dutch',
+  tr: 'Turkish',
+  hi: 'Hindi',
+  ms: 'Malay',
+  ar: 'Arabic',
+  pl: 'Polish',
+  sv: 'Swedish',
+  yue: 'Cantonese',
 };
 const CODES: Record<string, Lang> = {
   ...Object.fromEntries(Object.entries(NAMES).map(([c, n]) => [n, c as Lang])),
-  Cantonese: 'zh',
-  Malay: 'id', // close enough to be confused, and Indonesian reads it well
+  // Malay and Indonesian are taken for each other about half the time: Tongues.near() settles it by what the person speaks (docs/research/27)
 };
 
 /** What one recogniser call sees in front of the sound. `words`: names and background, see lore.ts. */
@@ -112,7 +119,9 @@ export function recogniser(base: () => string, token: () => string, words: (o: H
     if (!r.ok) throw new Error('ear: ' + t.slice(0, 200));
     const j = JSON.parse(t),
       h = readAnswer(String(j.content ?? ''), j.completion_probabilities, o.lang);
-    return looped(h.text) || strange(h.text) ? { ...h, text: '', conf: 0 } : h;
+    return looped(h.text) || strange(h.text, [...(o.lang ? [o.lang] : []), ...(o.langs ?? [])])
+      ? { ...h, text: '', conf: 0 }
+      : h;
   };
 }
 
@@ -180,7 +189,8 @@ export function settled(hear: Hear, who: Tongues): Hear {
         ? { ...h, restart: true }
         : h;
     }
-    const h = await hear(pcm, { guess: o.guess, signal: o.signal }),
+    const first = await hear(pcm, { guess: o.guess, signal: o.signal }),
+      h = { ...first, lang: who.near(first.lang) },
       main = who.main();
     if (!main || !h.text.trim() || h.lang === main) return h;
     const own = await hear(pcm, { lang: main }),

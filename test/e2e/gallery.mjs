@@ -185,6 +185,14 @@ if (!only.length || only.some(o => o.startsWith('set-'))) {
   });
   await p.locator('.mebar .anchor .icon').click();
   for (const [i, k] of tabs.entries()) await shot('set-' + k, () => p.locator('.settings nav button').nth(i).click());
+  // many languages: all of them a search away, experimental ones apart
+  await shot('set-lang-find', async () => {
+    await p.locator('.settings nav button').nth(2).click();
+    await p.locator('.settings .chip.more').first().click();
+  });
+  await shot('set-lang-search', () => p.locator('dialog.langs .langsearch').fill('tür'));
+  const finder = p.locator('dialog.langs[open] header .icon');
+  if (await finder.isVisible()) await finder.click();
   await shot('set-gv', async () => {
     await p.locator('.settings nav button').nth(3).click();
     await p.locator('.gvoices').scrollIntoViewIfNeeded();
@@ -293,6 +301,8 @@ const start = async x => {
 };
 await start(call);
 await shot('call', () => {});
+await shot('call-lang', () => p.locator('.mylang > .btn').click());
+await esc();
 // somebody records for research, I keep a transcript (0.4.8); and the owner's own button, as the owner would see it
 await start({ ...call, rec: true, people: [person(P[0], { researching: true }), ...call.people.slice(1)] });
 await shot('call-rec', async () => {

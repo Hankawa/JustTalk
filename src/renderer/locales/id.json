@@ -249,7 +249,7 @@
   "st.hear": "Pengenalan suara",
   "st.translate": "Terjemahan",
   "st.speak": "Sintesis suara",
-  "st.world": "Suara bahasa Indonesia, Thai, dan Vietnam",
+  "st.world": "Suara bahasa lainnya",
   "st.precise": "Terjemahan lebih alami",
   "st.precise.d": "Model terjemahan yang lebih besar, lebih menjaga cara orang berbicara. Memakai sekitar 4 GB memori kartu grafis lagi dan sedikit lebih lambat.",
   "ai.ready": "Siap",
@@ -798,5 +798,15 @@
   "sup.private": "Server kami hanya menyimpan waktu, jumlah, dan mata uang. Tidak pernah nama, alamat email, atau pesan Anda.",
   "typing.one": "{a} sedang mengetik…",
   "typing.two": "{a} dan {b} sedang mengetik…",
-  "typing.many": "{a} orang sedang mengetik…"
+  "typing.many": "{a} orang sedang mengetik…",
+  "lang.more": "Bahasa lain",
+  "lang.add": "Tambah bahasa",
+  "lang.search": "Cari bahasa",
+  "lang.suggested": "Disarankan",
+  "lang.all": "Semua bahasa",
+  "lang.beta": "Beta",
+  "lang.beta.t": "Eksperimental",
+  "lang.beta.d": "Untuk saat ini, pengenalan dan suara belum seakurat bahasa lain.",
+  "lang.none": "Bahasa tidak ditemukan",
+  "lang.switch": "Ganti bahasa yang didengar"
 }

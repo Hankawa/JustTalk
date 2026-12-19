@@ -394,7 +394,7 @@ class Session {
     }
     const task = ear.begin(
       {
-        langs: list(m.langs, 4, 2).filter(l => LANGS.includes(l)),
+        langs: list(m.langs, 4, 3).filter(l => LANGS.includes(l)), // three letters: yue
         words: list(m.words, 80, 40),
         before: str(m.before, 300),
       },
@@ -443,7 +443,7 @@ class Session {
   }
   private async run(i: number, m: string, a: any, signal: AbortSignal): Promise<unknown> {
     const text = str(a.text, MAX_TEXT).trim(),
-      to = str(a.to, 2);
+      to = str(a.to, 3);
     switch (m) {
       case 'translate':
         if (!text || !LANGS.includes(to)) throw new Error('bad-request');

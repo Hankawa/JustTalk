@@ -10,7 +10,17 @@ const X: [Lang, string[]][] = [
   ['es', ['¿Qué haces esta noche?', 'Eso es muy gracioso.', 'Creo que deberíamos irnos.', 'Sí, claro.']],
   ['it', ['Cosa fai stasera?', 'È troppo divertente.', 'Penso che dovremmo andare.', 'Sì, va bene.']],
   ['pt', ['O que você vai fazer hoje?', 'Isso é muito engraçado.', 'Eu acho que a gente devia ir.', 'Sim, tá bom.']],
+  ['nl', ['Wat ga jij vanavond doen?', 'Dat is echt grappig.', 'Ik denk dat we moeten gaan.', 'Ja, dat is goed.']],
+  ['tr', ['Bu akşam ne yapıyorsun?', 'Çok komik ya.', 'Bence artık gitmeliyiz.', 'Evet, tamam.']],
+  ['pl', ['Co robisz dziś wieczorem?', 'To jest bardzo śmieszne.', 'Myślę, że powinniśmy już iść.', 'Tak, dobrze.']],
+  ['sv', ['Vad gör du i kväll?', 'Det är så roligt.', 'Jag tror att vi borde gå nu.', 'Ja, det låter bra.']],
 ];
+test('Malay and Indonesian: what the person speaks decides', () => {
+  assert.equal(latinLang('Saya tak boleh pergi esok, awak nak ikut?', undefined, ['ms']), 'ms');
+  assert.equal(latinLang('Aku nggak bisa pergi besok, kamu mau ikut?', undefined, ['id']), 'id');
+  assert.equal(latinLang('Terima kasih, saya pergi dulu.', undefined, ['id']), 'id');
+  assert.equal(latinLang('Terima kasih, saya pergi dulu.', undefined, ['ms']), 'ms');
+});
 test('everyday phrases are attributed to the right language', () => {
   for (const [l, ps] of X) for (const p of ps) assert.equal(latinLang(p), l, p);
 });
@@ -145,4 +155,24 @@ test("the recogniser's hints are written in the speaker's own language", async (
     return { text: 'Yeah.', lang: 'en', conf: 0.9 };
   }, who)(new Float32Array(1));
   assert.deepEqual(seen[0], ['en', 'zh']);
+});
+test('Malay heard from an Indonesian speaker is Indonesian, without hearing it again', async () => {
+  const asked: (Lang | undefined)[] = [];
+  const r = await settled(
+    async (_p, o = {}) => {
+      asked.push(o.lang);
+      return say('Aku mau pergi sekarang.', o.lang ?? 'ms', 0.9);
+    },
+    new Tongues(['id']),
+  )(new Float32Array(16000 * 2));
+  assert.equal(r.lang, 'id');
+  assert.deepEqual(asked, [undefined]);
+  assert.equal(new Tongues(['ms']).near('id'), 'ms');
+  assert.equal(new Tongues(['ms', 'id']).near('id'), 'id', 'somebody who speaks both is taken at their word');
+});
+test('Cantonese and Mandarin: what the person speaks decides', () => {
+  assert.equal(new Tongues(['zh']).near('yue'), 'zh', 'nothing changes for people who speak Mandarin');
+  assert.equal(new Tongues(['yue']).near('zh'), 'yue');
+  assert.equal(new Tongues(['yue']).of('你琴晚點解冇嚟呀？'), 'yue');
+  assert.equal(new Tongues(['zh', 'en']).of('你琴晚點解冇嚟呀？'), 'zh');
 });

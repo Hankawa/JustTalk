@@ -67,6 +67,10 @@ test('scripts nobody here uses are noise', async () => {
   for (const t of ['نعم', 'हाँ', 'γεια']) assert.ok(strange(t), t);
   for (const t of ['贷款，一下。', 'ラーメン', '안녕', 'เออใช่', 'да нет', 'Ça va ?', '我用 Unity', '…', '123'])
     assert.ok(!strange(t), t);
+  // but not for those who speak them
+  assert.ok(!strange('نعم', ['zh', 'ar']));
+  assert.ok(!strange('हाँ', ['hi']));
+  assert.ok(strange('हाँ', ['ar']));
 });
 test('filler, laughter and loops are recognised', () => {
   assert.ok(isFiller('嗯，呃……'));

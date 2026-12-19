@@ -249,7 +249,7 @@
   "st.hear": "语音识别",
   "st.translate": "翻译",
   "st.speak": "语音合成",
-  "st.world": "印尼语、泰语、越南语语音",
+  "st.world": "更多语言的语音",
   "st.precise": "更自然的翻译",
   "st.precise.d": "更大的翻译模型，更能保留说话的语气。多占约 4 GB 显存，稍慢一些。",
   "ai.ready": "已就绪",
@@ -798,5 +798,15 @@
   "sup.private": "我们的服务器只保存时间、金额和币种，不保存你的名字、邮箱和留言。",
   "typing.one": "{a} 正在输入…",
   "typing.two": "{a} 和 {b} 正在输入…",
-  "typing.many": "{a} 人正在输入…"
+  "typing.many": "{a} 人正在输入…",
+  "lang.more": "更多语言",
+  "lang.add": "添加语言",
+  "lang.search": "搜索语言",
+  "lang.suggested": "常用",
+  "lang.all": "全部语言",
+  "lang.beta": "实验",
+  "lang.beta.t": "实验性支持",
+  "lang.beta.d": "目前识别和配音不如其他语言准确。",
+  "lang.none": "没有找到这种语言",
+  "lang.switch": "更换接收语言"
 }

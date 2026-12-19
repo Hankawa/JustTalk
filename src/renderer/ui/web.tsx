@@ -2,12 +2,12 @@
 import { useEffect, useState } from 'react';
 import { app } from '../app.ts';
 import { jt } from '../engine-client.ts';
-import { LANGS } from '../../shared/langs.ts';
 import { Dialog, I, Spin, Switch, useApp, useT } from './common.tsx';
 import { Record } from './audio.tsx';
 import { Face } from './face.tsx';
 import { PictureEditor } from './profile.tsx';
 import { UiLangSelect } from './settings.tsx';
+import { LangOne } from './langs.tsx';
 import { Greeting } from './onboarding.tsx';
 
 /** Somebody followed a link and wants to talk. A name and a language are enough; everything else can be changed later. */
@@ -51,21 +51,11 @@ export function Start() {
           <PictureEditor size={72} />
           <div className="field">
             <span>{t('lang.hear')}</span>
-            <div className="chips" role="radiogroup" aria-label={t('lang.hear')}>
-              {LANGS.map(l => (
-                <button
-                  type="button"
-                  key={l.code}
-                  role="radio"
-                  aria-checked={first === l.code}
-                  lang={l.code}
-                  className={'chip ' + (first === l.code ? 'on' : '')}
-                  onClick={() => app.setProfile({ hears: [l.code, ...s.me.hears.slice(1).filter(x => x !== l.code)] })}
-                >
-                  {l.native}
-                </button>
-              ))}
-            </div>
+            <LangOne
+              value={first}
+              label={t('lang.hear')}
+              set={l => app.setProfile({ hears: [l, ...s.me.hears.slice(1).filter(x => x !== l)] })}
+            />
             <small>{t('lang.hear.d')}</small>
           </div>
           <button type="button" className="btn text" onClick={() => void jt.cardPick().then(r => r && app.gotCard(r))}>

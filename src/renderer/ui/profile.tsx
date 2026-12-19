@@ -1,12 +1,13 @@
 // Who somebody is: editing my own profile, choosing a picture, and the panel that shows a friend.
 import { useEffect, useRef, useState, type PointerEvent as Ptr } from 'react';
 import { app, type Friend } from '../app.ts';
-import { LANG, LANGS, type Lang } from '../../shared/langs.ts';
+import { LANG, type Lang } from '../../shared/langs.ts';
 import { MAX_BYTES, PICTURE_SIZE } from '../../net/pictures.ts';
 import { OWN_WORDS } from '../../net/wire.ts';
 import { Dialog, I, IconBtn, Range, Sure, useApp, useT } from './common.tsx';
 import { Face, FACES, faceOf, GroupPic, hue } from './face.tsx';
 import { Background } from './background.tsx';
+import { LangMany } from './langs.tsx';
 import { dotOf, statusOf } from './sidebar.tsx';
 
 export const HUES = [12, 38, 70, 110, 150, 185, 215, 250, 285, 325];
@@ -199,24 +200,6 @@ const list = (v: string, n = 5) =>
     .map(x => x.trim().slice(0, 24))
     .filter(Boolean)
     .slice(0, n);
-export function LangChips({ on, set, not }: { on: Lang[]; set: (l: Lang[]) => void; not?: Lang }) {
-  return (
-    <div className="chips">
-      {LANGS.filter(l => l.code !== not).map(l => (
-        <button
-          type="button"
-          key={l.code}
-          aria-pressed={on.includes(l.code)}
-          lang={l.code}
-          className={'chip ' + (on.includes(l.code) ? 'on' : '')}
-          onClick={() => set(on.includes(l.code) ? on.filter(x => x !== l.code) : [...on, l.code])}
-        >
-          {l.native}
-        </button>
-      ))}
-    </div>
-  );
-}
 export function ProfileEditor() {
   const s = useApp(),
     t = useT();
@@ -264,7 +247,12 @@ export function ProfileEditor() {
       </label>
       <div className="field">
         <span>{t('p.learning')}</span>
-        <LangChips on={s.me.learning} set={learning => app.setProfile({ learning })} not={s.me.hears[0]} />
+        <LangMany
+          on={s.me.learning}
+          set={learning => app.setProfile({ learning })}
+          not={s.me.hears[0]}
+          label={t('p.learning')}
+        />
       </div>
     </div>
   );

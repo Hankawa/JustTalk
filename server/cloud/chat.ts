@@ -59,6 +59,14 @@ const NAMES: Record<string, string> = {
   id: 'Indonesian',
   th: 'Thai',
   vi: 'Vietnamese',
+  nl: 'Dutch',
+  tr: 'Turkish',
+  hi: 'Hindi',
+  ms: 'Malay',
+  ar: 'Arabic',
+  pl: 'Polish',
+  sv: 'Swedish',
+  yue: 'Cantonese (as spoken in Hong Kong)',
 };
 export const LANGS = Object.keys(NAMES);
 export interface Ask {
