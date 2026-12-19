@@ -244,8 +244,18 @@ export class PictureService {
         dayOf(this.now()).slice(0, 7),
       ),
       of = Math.min(this.limits.lensMonth, r?.of ?? Infinity),
-      used = Math.max(r?.used ?? 0, r?.remote ?? 0);
+      // SerpApi's last reading and our searches since it; our own count alone when SerpApi was never read
+      since = Number(
+        this.one<{ v: string }>('SELECT v FROM setting WHERE k = ?', 'lens.read.' + dayOf(this.now()).slice(0, 7))?.v ??
+          0,
+      ),
+      used = r?.remote == null ? (r?.used ?? 0) : Math.max(r.used, r.remote + (r.used - since));
     return { left: Math.max(0, of - used), of };
+  }
+  /** This month's searches left, with SerpApi's counter read first when it is due (for the "?" beside pictures). */
+  async lensNow() {
+    await this.syncLens();
+    return this.lensQuota();
   }
   /** SerpApi's own counter (free to read, not a search), at most every ten minutes. */
   private async syncLens() {
@@ -259,12 +269,19 @@ export class PictureService {
       const j: any = await r.json();
       const used = Number(j.this_month_usage),
         of = Number(j.searches_per_month);
-      if (Number.isFinite(used))
+      if (Number.isFinite(used)) {
+        const month = dayOf(this.now()).slice(0, 7);
         this.db
           .prepare(
             'INSERT INTO lens VALUES (?, 0, ?, ?) ON CONFLICT (month) DO UPDATE SET remote = excluded.remote, of = excluded.of',
           )
-          .run(dayOf(this.now()).slice(0, 7), used, Number.isFinite(of) && of > 0 ? of : null);
+          .run(month, used, Number.isFinite(of) && of > 0 ? of : null);
+        // where our own count stood at this reading: searches after it are added to it
+        const ours = this.one<{ used: number }>('SELECT used FROM lens WHERE month = ?', month)?.used ?? 0;
+        this.db
+          .prepare('INSERT INTO setting VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v')
+          .run('lens.read.' + month, String(ours));
+      }
     } catch (x) {
       log('picture', { lensAccount: String((x as Error).message).slice(0, 60) });
     }

@@ -252,7 +252,7 @@ export async function start(o: Options) {
     if (p === '/api/lens' && q.method === 'GET') {
       r.setHeader('access-control-allow-origin', '*');
       r.setHeader('cache-control', 'public, max-age=60');
-      return json(r, 200, { lens: o.pictures?.lensQuota() ?? null });
+      return json(r, 200, { lens: (await o.pictures?.lensNow()) ?? null });
     }
     // announcements: the same list for everybody, nothing asked of who fetches it
     if (p === '/api/news' && q.method === 'GET') {

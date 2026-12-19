@@ -2,6 +2,12 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.16 – 2026-12-20
+
+Patch, server only in effect.
+
+- The community's Lens searches left count SerpApi's last reading plus our searches since it; before, a search made after a reading went uncounted until the next one. `/api/lens` reads SerpApi's counter (free) when it is due, at most every ten minutes
+
 ## 0.6.15 – 2026-12-20
 
 Patch: earlier programs keep the menu item.

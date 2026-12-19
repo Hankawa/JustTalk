@@ -263,7 +263,7 @@ test('one person cannot use up the community\u2019s searches, and SerpApi\u2019s
   const t = service({ lens: { used: 240, of: 250 } }, undefined, { month: 250, personDay: 1 });
   const a = generateSecretKey();
   const r = whole(await t.s.ask(ask(a, H, { img: 'AAAA' })));
-  assert.deepEqual(r.lens, { left: 10, of: 250 }, 'SerpApi counted more than we did');
+  assert.deepEqual(r.lens, { left: 9, of: 250 }, 'SerpApi\u2019s reading, plus the search made since');
   const r2 = whole(await t.s.ask(ask(a, 'b'.repeat(64), { img: 'BBBB' })));
   assert.equal(r2.seen.unavailable, 'person');
   t.s.close();
