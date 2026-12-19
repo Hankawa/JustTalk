@@ -2,6 +2,12 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.17 – 2026-12-20
+
+Patch, server only in effect.
+
+- No length targets and no truncation of explanations (Hankawa: what was too long was irrelevant background and repetition, not length): depth follows the content, from a sentence or two for something plain to a full explanation for a layered meme; the rules are about relevance (what is in front of the reader, no biography or encyclopedia, nothing twice, never drop what is needed to understand it). Fields are no longer cut (only a guard far above any real answer); the explanation of a message may use up to 2000 tokens, what the sender may mean up to 600. Measured: a plain message about 250 characters, the 呆猫 sticker and 鸡你太美 fully explained (about 1,650 and 1,370)
+
 ## 0.6.16 – 2026-12-20
 
 Patch, server only in effect.

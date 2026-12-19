@@ -33,10 +33,10 @@ const MAX_OUT = 2000,
   MAX_LOOK_OUT = 700,
   MAX_CHECK_OUT = 300,
   MAX_RESEARCH_OUT = 1800,
-  MAX_TEXT_OUT = 1200,
+  MAX_TEXT_OUT = 2000,
   /** a research reads pages: what they cost is counted from the answer; this is what is held before it starts */
   RESEARCH_HOLD = 0.02,
-  MAX_HERE_OUT = 160,
+  MAX_HERE_OUT = 600,
   MAX_IMAGE = 900_000,
   /** SerpApi takes uploads up to 500 KB */
   MAX_LENS_IMAGE = 500_000,
@@ -525,7 +525,7 @@ export class PictureService {
         const j = parse(r.text);
         if (!j) return (log('picture', { unreadable: r.text.length }), { ok: false, e: 'failed' });
         seen = readSeen(j);
-        here = ctx.length ? str(j.here, 400) : '';
+        here = ctx.length ? str(j.here, 8000) : '';
       }
       if (id) {
         // the pages that show the same picture first: they are why it has this name
@@ -710,23 +710,23 @@ export class PictureService {
         seen: Seen = {
           kind: 'text',
           text: [],
-          what: whole(j.what, 400),
+          what: str(j.what, 8000),
           joke: '',
           origin: '',
           use: '',
           points: (Array.isArray(j.points) ? j.points : [])
-            .map((x: any) => ({ t: str(x?.t, 120), n: whole(x?.n, 500) }))
+            .map((x: any) => ({ t: str(x?.t, 120), n: str(x?.n, 8000) }))
             .filter((x: { t: string; n: string }) => x.t && x.n)
             .slice(0, 5),
-          tone: whole(j.tone, 250),
-          missed: tr ? whole(j.missed, 350) : '',
+          tone: str(j.tone, 8000),
+          missed: tr ? str(j.missed, 8000) : '',
           sources: lore
             .flatMap(l => l.sources)
             .filter(x => x.site && !sites.has(x.site) && sites.add(x.site))
             .slice(0, 3)
             .map(({ site, url }) => ({ site, url })),
         };
-      const here = ctx.length ? str(j.here, 400) : '';
+      const here = ctx.length ? str(j.here, 8000) : '';
       return {
         ok: true,
         seen,
@@ -792,7 +792,7 @@ export class PictureService {
     try {
       const r = await this.call([{ role: 'user', content: ask }], MAX_HERE_OUT);
       this.book(pk, r.usd);
-      return str(parse(r.text)?.here ?? r.text, 400);
+      return str(parse(r.text)?.here ?? r.text, 8000);
     } catch (x) {
       log('picture', { here: String((x as Error).message).slice(0, 80) });
       return '';
@@ -876,14 +876,6 @@ const tokens = (s: string) => {
   return wide + Math.ceil((s.length - wide) / 3);
 };
 const str = (x: unknown, n: number) => (typeof x === 'string' ? x.trim().slice(0, n) : '');
-/** At most n characters, ending with a whole sentence when the model wrote more than that. */
-const whole = (x: unknown, n: number) => {
-  const t = typeof x === 'string' ? x.trim() : '';
-  if (t.length <= n) return t;
-  const cut = t.slice(0, n),
-    end = Math.max(...['。', '！', '？', '. ', '! ', '? ', '」', '”'].map(p => cut.lastIndexOf(p)));
-  return end > n / 3 ? cut.slice(0, end + 1).trim() : cut.trim() + '…';
-};
 const list = (x: unknown, n: number, len: number) =>
   Array.isArray(x)
     ? x
@@ -941,10 +933,10 @@ function readSeen(j: any): Seen {
       .slice(0, 40)
       .map((x: any) => ({ o: str(x?.o, 200), t: str(x?.t, 300) }))
       .filter((x: { o: string }) => x.o),
-    what: whole(j.what, 400),
-    joke: whole(j.joke, 600),
-    origin: whole(j.origin, 500),
-    use: whole(j.use, 300),
+    what: str(j.what, 8000),
+    joke: str(j.joke, 8000),
+    origin: str(j.origin, 8000),
+    use: str(j.use, 8000),
   };
 }
 /** For programs before 0.6.13, which show only the fields they know: why nothing is named, said in a sentence. */
@@ -1084,7 +1076,7 @@ Answer with one JSON object in English:
 /** Who the explanation is for: somebody outside the culture it comes from, not a local reading an introduction (Hankawa, 2026-12-20). */
 function reader(L: string, from?: string) {
   return `The reader reads ${L}${from && from !== L ? ` and most likely grew up outside the ${from}-speaking world` : ' and may have grown up in a different culture from the one this comes from'}. Do not assume they know the source language's sounds, puns, history, customs, internet culture or public figures: give them what they need to get it, not an introduction written for locals translated into ${L}. For a pun, a misheard phrase or other wordplay: the original words as written, a romanisation when the script is not Latin (pinyin, rōmaji, Revised Romanization …), what each means literally, and how they sound alike or get confused. For a person, event, custom or platform they likely do not know: one short line of background. When the reader shares the source language and culture, leave out what they already know.
-Be brief: fit the depth to what is needed to get this very message or picture. Most need two to four short sentences in all; give more only when the joke cannot be understood without it. Explain what is in front of the reader, not the whole character, work or person: no biography, plot summary or encyclopedia, nothing said twice, and leave a field empty when it adds nothing. Like a friend who knows both cultures; do not lecture.`;
+Fit the depth to the content, not to a length: something plain may need a sentence or two; a layered meme or a joke built on sounds, history or a community's in-jokes may need a full explanation, and then give it. What matters is relevance: explain what is in front of the reader and what they need to get it, its culture and what the sender may mean, not the whole character, work or person. No biography, plot summary or encyclopedia, nothing said twice, and leave a field empty when it adds nothing; but never drop what is needed to understand it in order to be short. Like a friend who knows both cultures; do not lecture.`;
 }
 function explainPrompt(
   look: Look,
@@ -1102,7 +1094,7 @@ function explainPrompt(
     return `Translate the words in a picture for someone who reads ${L}. For wordplay in them, add the original sound and literal meaning in the translation, briefly.
 The words: ${JSON.stringify(look.text)}${conversation}
 
-Answer with one JSON object and nothing else: {"text": [{"o": each piece of text as written, "t": its translation into ${L}}]${ctx.length ? `, "here": what ${p || 'the sender'} may mean by these words here, one sentence in ${L} that says it is a possibility, or ""` : ''}}
+Answer with one JSON object and nothing else: {"text": [{"o": each piece of text as written, "t": its translation into ${L}}]${ctx.length ? `, "here": what ${p || 'the sender'} may mean by these words here, in ${L}, said as a possibility, or ""` : ''}}
 Do not say what the picture shows or what it may be.`;
   return `Explain a picture sent in a chat. The explanation answers three questions, in this order: what or who it is; why it is known and spread (its background, how it spread, the joke, the puns, how people use it); and what the sender may mean by it here.
 ${reader(L)}
@@ -1114,11 +1106,10 @@ Its background, from web research: ${lore ? JSON.stringify({ aliases: lore.alias
 Answer with one JSON object and nothing else, every value in ${L}:
 {"title": the identity, with a short gloss in ${L} when its name is in another language,
  "text": [{"o": each piece of text in the picture as written, "t": its translation into ${L}}],
- "what": what or who it is and where it comes from (the work, the person, the platform), one sentence,
- "origin": how this picture or meme came about, only as much as the joke needs, one or two sentences, or "",
- "joke": why people find it funny, with the original words, romanisation and literal meanings of any pun or misheard words, one or two sentences, or "",
- "use": when people send it, one sentence, or ""${ctx.length ? `,\n "here": what ${p || 'the sender'} may mean by sending it here (a joke, teasing, a feeling, an attitude), one sentence that says it is a possibility, not a fact` : ''}}
-Length: all of "what", "origin", "joke" and "use" together about 70 English words (or as long in ${L}); fill at most two of "origin", "joke" and "use" unless the joke cannot be understood otherwise.
+ "what": what or who it is and where it comes from (the work, the person, the platform),
+ "origin": how this picture or meme came about and spread, as far as the reader needs it, or "",
+ "joke": why people find it funny, with the original words, romanisation and literal meanings of any pun or misheard words, or "",
+ "use": when and how people send it, or ""${ctx.length ? `,\n "here": what ${p || 'the sender'} may mean by sending it here (a joke, teasing, a feeling, an attitude), said as a possibility, not a fact` : ''}}
 Say only what the research supports; when the background is missing, leave "origin" empty rather than guess. Keep the tone: do not soften, strengthen or censor it. Do not name private people.`;
 }
 function meaningPrompt(
@@ -1138,11 +1129,11 @@ ${reader(L, from)}
 The message, as ${p || 'the sender'} wrote or said it: ${JSON.stringify(text)}${tr ? `\nThe translation the reader saw: ${JSON.stringify(tr)}` : ''}${ctx.length ? `\nThe conversation before it (letters instead of names):\n${lines(ctx)}` : ''}${known.length ? `\nPublic knowledge about words in it: ${JSON.stringify(known)}` : ''}${lore.length ? `\nResearched background of references in it: ${JSON.stringify(lore.map(l => ({ name: l.name, aliases: l.aliases, what: l.what, origin: l.origin, why_funny: l.why_funny, use: l.use })))}` : ''}
 
 Answer with one JSON object and nothing else, every value in ${L}:
-{"what": what it means, in plain words, usually one sentence,
- "points": [{"t": a word, phrase, reference, pun or custom in it that a reader of ${L} may not know, as written (with its romanisation when the script is not Latin), "n": what it means literally and here, where it comes from and why it is used, in one or two sentences}] — only those the reader needs, often none,
- "tone": how it may come across (joking, teasing, ironic, rude, warm, flirting, formal …) when that is not obvious, else "",${tr ? `\n "missed": what the translation lost or got wrong (a pun, the tone, a reference, who is meant), else "",` : ''}${ctx.length ? `\n "here": what ${p || 'the sender'} may mean by it in this conversation (a joke, teasing, a feeling, an attitude), one sentence that says it is a possibility, not a fact, or "" when it is plain,` : ''}
+{"what": what it means, in plain words,
+ "points": [{"t": a word, phrase, reference, pun or custom in it that a reader of ${L} may not know, as written (with its romanisation when the script is not Latin), "n": what it means literally and here, where it comes from and why it is used}] — only those the reader needs, often none,
+ "tone": how it may come across (joking, teasing, ironic, rude, warm, flirting, formal …) when that is not obvious, else "",${tr ? `\n "missed": what the translation lost or got wrong (a pun, the tone, a reference, who is meant), else "",` : ''}${ctx.length ? `\n "here": what ${p || 'the sender'} may mean by it in this conversation (a joke, teasing, a feeling, an attitude), said as a possibility, not a fact, or "" when it is plain,` : ''}
  "lookup": [a public reference in it (a meme, a title, a public figure, internet slang) that you are not sure about and that should be looked up on the web, at most one; [] when there is none]}
-Length: everything together about 50 English words (or as long in ${L}); a plain message needs only "what".
+A plain message may need only "what".
 Say only what you are confident of; say "maybe" where you are not. Keep the speaker's tone: do not soften, strengthen or censor it. Do not translate the whole message again.`;
 }
 export function herePrompt(seen: Seen, ctx: { w: string; t: string }[], p: string, lang: string) {
@@ -1152,5 +1143,5 @@ ${JSON.stringify(seen)}
 The conversation before it (letters instead of names; ${p || '?'} sent the picture):
 ${lines(ctx)}
 
-Answer with one JSON object and nothing else: {"here": what ${p || 'the sender'} may mean by sending it here, one sentence in ${LANG_NAMES[lang]} that says it is a possibility}`;
+Answer with one JSON object and nothing else: {"here": what ${p || 'the sender'} may mean by sending it here, in ${LANG_NAMES[lang]}, said as a possibility}`;
 }
