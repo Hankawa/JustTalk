@@ -332,7 +332,6 @@
   "up.incall": "통화가 끝나면 설치할 수 있습니다",
   "up.install": "설치하고 다시 시작",
   "up.check": "업데이트 확인",
-  "up.view": "보기",
   "up.at": "마지막 확인: {a}",
   "up.notes": "{a}의 새로운 기능",
   "up.auto": "업데이트 자동 확인",
@@ -935,5 +934,9 @@
   "meaning.private": "개인 사진으로 보입니다. 사진 속 글자만 번역했습니다.",
   "meaning.spread": "왜 널리 퍼졌나",
   "meaning.know": "말과 문화의 배경",
-  "meaning.here": "보낸 사람이 하려는 말일 수도"
+  "meaning.here": "보낸 사람이 하려는 말일 수도",
+  "news.more": "자세히",
+  "news.ok": "확인",
+  "up.get": "업데이트",
+  "up.new": "새 버전: {a}"
 }

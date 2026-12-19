@@ -332,7 +332,6 @@
   "up.incall": "You can install after the call",
   "up.install": "Install and restart",
   "up.check": "Check for updates",
-  "up.view": "View",
   "up.at": "Last checked: {a}",
   "up.notes": "What's new in {a}",
   "up.auto": "Check for updates automatically",
@@ -935,5 +934,9 @@
   "meaning.private": "This looks like a private photo. Only its words were translated.",
   "meaning.spread": "Why it caught on",
   "meaning.know": "The language and culture behind it",
-  "meaning.here": "What the sender may mean"
+  "meaning.here": "What the sender may mean",
+  "news.more": "Learn more",
+  "news.ok": "Got it",
+  "up.get": "Update",
+  "up.new": "New version: {a}"
 }

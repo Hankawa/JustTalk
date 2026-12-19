@@ -332,7 +332,6 @@
   "up.incall": "Bisa dipasang setelah panggilan",
   "up.install": "Pasang dan mulai ulang",
   "up.check": "Periksa pembaruan",
-  "up.view": "Lihat",
   "up.at": "Terakhir diperiksa: {a}",
   "up.notes": "Yang baru di {a}",
   "up.auto": "Periksa pembaruan otomatis",
@@ -935,5 +934,9 @@
   "meaning.private": "Sepertinya foto pribadi. Hanya teks di dalamnya yang diterjemahkan.",
   "meaning.spread": "Kenapa jadi populer",
   "meaning.know": "Bahasa dan budaya di baliknya",
-  "meaning.here": "Yang mungkin ingin disampaikan pengirim"
+  "meaning.here": "Yang mungkin ingin disampaikan pengirim",
+  "news.more": "Selengkapnya",
+  "news.ok": "Oke",
+  "up.get": "Perbarui",
+  "up.new": "Versi baru: {a}"
 }

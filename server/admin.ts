@@ -1,6 +1,7 @@
 // For the operator only: how the service is used and how the machine is (usage.ts), and, when there is one, what the paid service costs and
 // the switch to turn it off. Exists only when ADMIN_TOKEN is set.
 import type { PictureService } from './cloud/picture.ts';
+import type { NewsBoard } from './news.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type http from 'node:http';
 import type { Gateway } from './cloud/gateway.ts';
@@ -45,6 +46,23 @@ $('section',{},$('h3',{textContent:'What it was spent on'}),table(['stage','mode
 $('section',{},$('h3',{textContent:'Days'}),table(['day','dollars','calls'],c.days.map(d=>[d.day,usd(d.usd),d.calls]).reverse())),
 $('section',{},$('h3',{textContent:'Invitation codes'}),$('div',{className:'row'},label,$('label',{},'dollars each ',amount),$('label',{},'people ',uses),act('Create',()=>call('code',{label:label.value,usd:+amount.value,uses:+uses.value}))),table(['code','for','dollars','left','until'],c.codes.map(x=>[x.code,x.label,usd(x.usd),x.left,new Date(x.until).toLocaleDateString()]))),
 $('section',{},$('h3',{textContent:'People'}),table(['','key','spent','of',''],c.people.map(p=>[p.label,p.pk.slice(0,12)+'…',usd(p.spent),usd(p.usd),act(p.blocked?'Allow':'Block',()=>call('block',{pk:p.pk,yes:!p.blocked}))]))))}
+const Pi=s.pictures;if(Pi){const pl=(k,step)=>{const i=$('input',{type:'number',min:0,step,value:Pi.limits[k]});i.onchange=()=>call('piclimit',{k,v:+i.value}).then(show);return i};
+parts.push($('section',{},$('h2',{textContent:'什么意思？ (messages and pictures)'}),
+$('div',{className:'row'},big(usd(Pi.today),'DeepSeek today'),big(usd(Pi.month),'this month'),big(Pi.lens?Pi.lens.left+' / '+Pi.lens.of:'off','Google Lens searches left this month'),big(num(Pi.named),'pictures named'),big(num(Pi.knowledge),'knowledge entries'),big(num(Pi.reused),'kept explanations reused')),
+$('div',{className:'row'},$('label',{},'DeepSeek $ per day ',pl('day','0.05')),$('label',{},'per month ',pl('month','0.5')),$('label',{},'per person and day ',pl('personDay','0.01')),$('label',{},'Lens searches a month ',pl('lensMonth','1')),$('label',{},'per person and day ',pl('lensPersonDay','1'))),
+$('p',{},$('small',{textContent:'Lens searches are the community’s free ones (SerpApi’s free plan); the counter follows SerpApi’s own. Without searches left, pictures are not named and nothing is bought. Messages are never kept.'}))))}
+const N=s.news;if(N){const L=['zh','en','ja','ko','ru','th','vi','id'];
+const f={id:$('input',{type:'hidden'}),level:$('select',{},...[['note','Note: a card on the home page'],['feature','Feature: shown once after the program starts'],['alert','Alert: a strip at the top']].map(([v,t])=>$('option',{value:v,textContent:t}))),ver:$('input',{placeholder:'desktop version, e.g. 0.6.14'}),link:$('input',{placeholder:'https://… (optional)',style:'width:22em'}),until:$('input',{type:'date'}),only:$('select',{},...[['','desktop and browser'],['desktop','desktop only'],['web','browser only']].map(([v,t])=>$('option',{value:v,textContent:t})))};
+const tx={};for(const l of L)tx[l]={t:$('input',{placeholder:'title ('+l+')',style:'width:100%;box-sizing:border-box'}),b:$('textarea',{placeholder:'text ('+l+')',rows:3,style:'width:100%;box-sizing:border-box;font:inherit'})};
+const fill=n=>{f.id.value=n?.id??'';f.level.value=n?.level??'note';f.ver.value=n?.ver??'';f.link.value=n?.link??'';f.until.value=n?.until?new Date(n.until).toISOString().slice(0,10):'';f.only.value=n?.only??'';for(const l of L){tx[l].t.value=n?.title?.[l]??'';tx[l].b.value=n?.text?.[l]??''}};
+const send=()=>call('news',{id:f.id.value||undefined,level:f.level.value,ver:f.ver.value,link:f.link.value,until:f.until.value?Date.parse(f.until.value+'T23:59:59Z'):0,only:f.only.value,title:Object.fromEntries(L.map(l=>[l,tx[l].t.value])),text:Object.fromEntries(L.map(l=>[l,tx[l].b.value]))});
+const edit=n=>{const b=$('button',{textContent:'Edit'});b.onclick=()=>{fill(n);f.level.scrollIntoView({block:'center'})};return b};
+parts.push($('section',{},$('h2',{textContent:'Announcements'}),
+$('p',{},$('small',{textContent:'Programs fetch these when they start and every half hour; nothing about who reads them comes back. Write at least one language: programs translate missing ones for their reader. A saved change shows again to people who closed it. A feature with a desktop version is shown to older desktops in the update hint.'})),
+$('div',{className:'row'},f.level,f.only,$('label',{},'until ',f.until),f.ver,f.link),
+$('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;margin:10px 0'},...L.map(l=>$('div',{},tx[l].t,tx[l].b))),
+$('div',{className:'row'},act('Publish or save',send),act('Clear the form',async()=>fill()),f.id),
+table(['published','level','title','for','until',''],N.map(n=>[new Date(n.at).toLocaleString(),n.level+(n.ver?' '+n.ver:''),n.title.zh??n.title.en??Object.values(n.title)[0],n.only??'all',n.until?new Date(n.until).toLocaleDateString():'–',$('span',{},edit(n),' ',act('Withdraw',()=>call('unnews',{id:n.id})))]))))}
 at.replaceChildren(...parts)}
 document.getElementById('in').onsubmit=async e=>{e.preventDefault();token=document.getElementById('token').value.trim().replace(/^ADMIN_TOKEN=/,'');if(/[^\x21-\x7e]/.test(token)){document.getElementById('err').textContent='Paste only the token: the part after ADMIN_TOKEN=';return}try{await show();sessionStorage.adminToken=token}catch(x){document.getElementById('err').textContent=x.message}};
 if(token)show().catch(()=>{sessionStorage.removeItem('adminToken')});`;
@@ -58,6 +76,7 @@ export function admin(
     curator?: { report: () => unknown; limit: (l: { day: number; month: number }) => void };
     /** gifts on Ko-fi, never who gave them (supporters.ts) */ supporters?: () => unknown;
     /** pictures explained by a vision model: sums and what is kept (cloud/picture.ts) */ pictures?: PictureService;
+    /** announcements (news.ts) */ news?: NewsBoard;
   },
 ) {
   const g = o.gateway;
@@ -71,6 +90,7 @@ export function admin(
       ...(o.curator ? { curator: o.curator.report() } : {}),
       ...(o.supporters ? { supporters: o.supporters() } : {}),
       ...(o.pictures ? { pictures: o.pictures.report() } : {}),
+      ...(o.news ? { news: o.news.all() } : {}),
       ...(g ? { cloud: { ...g.purse.report(), open: g.open, errors: g.stats.errors } } : {}),
     }),
     on: b => need(g).purse.set('on', b.on ? '1' : '0'),
@@ -78,7 +98,7 @@ export function admin(
       if (!['day', 'month', 'personDay'].includes(b.k) || !(Number(b.v) >= 0)) throw new Error('limit');
       need(g).purse.set('limit.' + b.k, String(Number(b.v)));
     },
-    picLimit: b => {
+    piclimit: b => {
       if (
         !o.pictures ||
         !['day', 'month', 'personDay', 'lensMonth', 'lensPersonDay'].includes(b.k) ||
@@ -101,6 +121,14 @@ export function admin(
           if (!(Number(b[k]) >= 0 && Number(b[k]) <= 10000)) throw new Error('pool');
           need(g).purse.set('pool.' + k, String(Number(b[k])));
         }
+    },
+    news: b => {
+      if (!o.news) throw new Error('news');
+      return o.news.save(b);
+    },
+    unnews: b => {
+      if (!o.news) throw new Error('news');
+      o.news.withdraw(String(b.id));
     },
     curator: b => {
       if (!o.curator || !(Number(b.day) >= 0) || !(Number(b.month) >= 0)) throw new Error('curator');

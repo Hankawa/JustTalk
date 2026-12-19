@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.14 – 2026-12-20
+
+Patch: programs before 0.6.14 do not fetch announcements and keep their update hint.
+
+- Announcements (`server/news.ts`, `/api/news`, `src/renderer/ui/news.tsx`): written, changed and withdrawn on `/admin`; `note` a card on the home page, `alert` a strip at the top, `feature` introduced once after the program starts (with `ver`, on desktops only from that version; older desktops show its title in the update hint); never during a call, onboarding or another dialog; read or closed ones stay away (`newsSeen`, `id:edited`); a missing language is translated by the reader's own program; desktops fetch only when they use our server
+- The update hint says what the new version brings when a feature announcement tells it, and acts in one click: update, then install and restart; the download shows in the strip
+- `/admin` shows "什么意思？": DeepSeek spending, the community's Lens searches left, pictures named, knowledge kept, and all five limits (the old `picLimit` action could never be called: action names are lower case, now `piclimit`)
+
 ## 0.6.13 – 2026-12-20
 
 Patch: earlier programs keep explaining pictures and get the reason as a sentence when nothing is named; explaining messages needs 0.6.13.

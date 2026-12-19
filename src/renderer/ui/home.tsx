@@ -4,6 +4,7 @@ import { app } from '../app.ts';
 import { LANG } from '../../shared/langs.ts';
 import { CopyBtn, I, IconBtn, useApp, useT } from './common.tsx';
 import { MoveHint } from './card.tsx';
+import { NewsCards } from './news.tsx';
 import { Face, Faces, GroupPic, hue } from './face.tsx';
 import { byPresence, dotOf, statusOf, type Ask } from './sidebar.tsx';
 
@@ -66,6 +67,7 @@ export function Home({ ask }: { ask: Ask }) {
     <section className="page home">
       <Tiles ask={ask} />
       <MoveHint />
+      <NewsCards />
       {!!live.length && (
         <>
           <h2>{t('home.live')}</h2>

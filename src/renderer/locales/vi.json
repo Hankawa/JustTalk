@@ -332,7 +332,6 @@
   "up.incall": "Có thể cài sau cuộc gọi",
   "up.install": "Cài và khởi động lại",
   "up.check": "Kiểm tra cập nhật",
-  "up.view": "Xem",
   "up.at": "Lần kiểm tra cuối: {a}",
   "up.notes": "Có gì mới trong {a}",
   "up.auto": "Tự động kiểm tra cập nhật",
@@ -935,5 +934,9 @@
   "meaning.private": "Có vẻ là ảnh riêng tư. Chỉ dịch chữ trong ảnh.",
   "meaning.spread": "Vì sao lan truyền rộng",
   "meaning.know": "Ngôn ngữ và văn hóa phía sau",
-  "meaning.here": "Người gửi có thể muốn nói"
+  "meaning.here": "Người gửi có thể muốn nói",
+  "news.more": "Tìm hiểu thêm",
+  "news.ok": "Đã hiểu",
+  "up.get": "Cập nhật",
+  "up.new": "Phiên bản mới: {a}"
 }

@@ -4164,3 +4164,17 @@ dialog .dlg > input.fwdq {
   text-decoration: underline;
   cursor: pointer;
 }
+.card.news {
+  align-items: flex-start;
+}
+.card.news .txt {
+  display: grid;
+  gap: 4px;
+}
+.card.news .body {
+  white-space: pre-line;
+  color: var(--dim);
+}
+.strip.news .txt b {
+  margin-right: 4px;
+}

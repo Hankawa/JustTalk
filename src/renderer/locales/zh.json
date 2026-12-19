@@ -332,7 +332,6 @@
   "up.incall": "通话结束后可以安装",
   "up.install": "安装并重启",
   "up.check": "检查更新",
-  "up.view": "查看",
   "up.at": "上次检查：{a}",
   "up.notes": "{a} 更新内容",
   "up.auto": "自动检查更新",
@@ -935,5 +934,9 @@
   "meaning.private": "这像是一张私人照片，只翻译了上面的文字。",
   "meaning.spread": "为什么广为流传",
   "meaning.know": "背后的语言和文化",
-  "meaning.here": "发送者可能想表达"
+  "meaning.here": "发送者可能想表达",
+  "news.more": "了解更多",
+  "news.ok": "知道了",
+  "up.get": "更新",
+  "up.new": "新版本：{a}"
 }

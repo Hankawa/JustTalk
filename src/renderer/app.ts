@@ -185,6 +185,7 @@ export interface Settings {
   learnTold: boolean;
   /** has read, once, what explaining a picture sends and to whom (0.6.7) */ picTold: boolean;
   /** has read, once, what "什么意思？" sends and to whom: words too, and pictures to Google Lens (0.6.13) */ meaningTold: boolean;
+  /** announcements read or closed, as id:edited (0.6.14) */ newsSeen: string[];
 }
 /** How somebody appears everywhere: their picture, or a generated face in their colour. */
 export interface Look {
@@ -349,6 +350,19 @@ export interface Call {
   /** line key -> a word worth remembering after a correction */ learn: Record<string, string>;
   /** this "room" is the voice channel of a group I am not in (I came by its old link): its name, as the others say it */ offerGroup?: string;
 }
+/** An announcement (server/news.ts). */
+export interface News {
+  id: string;
+  at: number;
+  edited: number;
+  level: 'note' | 'feature' | 'alert';
+  title: Record<string, string>;
+  text: Record<string, string>;
+  ver?: string;
+  link?: string;
+  until?: number;
+  only?: 'desktop' | 'web';
+}
 export interface State {
   booted: boolean;
   onboarded: boolean;
@@ -385,6 +399,7 @@ export interface State {
     1
   >;
   update: UpdateState;
+  /** announcements from our server, newest first (server/news.ts, 0.6.14) */ news: News[];
   /** models being fetched in this round */
   fetching?: string[];
   /** a friend asks for model files */
@@ -542,6 +557,7 @@ const DEF: Settings = {
   learnTold: false,
   picTold: false,
   meaningTold: false,
+  newsSeen: [],
 };
 if (jt.web) Object.assign(DEF, { notify: false, tray: false, autoUpdate: false });
 /** One conversation of a group, as a key for unread numbers. */
@@ -695,6 +711,7 @@ export class App {
       badges: {},
       typing: {},
       update: { state: 'idle' },
+      news: [],
       set: DEF,
       friends: [],
       groups: [],
@@ -835,6 +852,9 @@ export class App {
     setTimeout(() => this.sendStats(), 20e3);
     // whether our server can explain pictures; the page's own settings arrive a moment after it opens
     setTimeout(() => void this.homeOffers().then(o => ((this.picOffered = !!o.pic), this.up({}))), 4000);
+    // announcements: soon after starting, then every half hour while it is open
+    setTimeout(() => void this.fetchNews(), 5000);
+    setInterval(() => void this.fetchNews(), 30 * 60e3);
     // the account just came from another device, with a call that goes on here: once the relays are reached
     if (localStorage.resume && db.onboarded) setTimeout(() => this.resume(), 2500);
     this.signal.mailSince = num(db.mailSince, 0, Date.now() / 1000 + 900, 0);
@@ -3128,6 +3148,52 @@ export class App {
       this.up({ gmsgs: { ...this.state.gmsgs, [w.secret]: l } });
       void jt.save('gmsgs', this.state.gmsgs);
     }
+  }
+  // ---- announcements (server/news.ts, 0.6.14) --------------------------------------------------------------------------------------------
+  /** The operator's announcements: the same list for everybody, nothing sent about who reads them. Programs that use no server of ours fetch none. */
+  private async fetchNews() {
+    if (!jt.web && !this.mayAskHome) return;
+    try {
+      const r = await fetch((jt.web ? jt.web.base : WEB_HOME) + 'api/news', { signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) return;
+      const items = ((await r.json()).items ?? []) as News[];
+      const mine = jt.web ? 'web' : 'desktop';
+      this.up({ news: items.filter(n => n && typeof n.id === 'string' && (!n.only || n.only === mine)).slice(0, 20) });
+    } catch {
+      /* offline: the last list stays */
+    }
+  }
+  newsKey = (n: News) => `${n.id}:${n.edited}`;
+  /** Not read or closed yet (a changed one counts as new). */
+  newsUnread(n: News) {
+    return !this.state.set.newsSeen.includes(this.newsKey(n));
+  }
+  newsSeen(n: News) {
+    this.setSetting({
+      newsSeen: [this.newsKey(n), ...this.state.set.newsSeen.filter(k => !k.startsWith(n.id + ':'))].slice(0, 60),
+    });
+  }
+  private newsTr = new Map<string, { title: string; text: string }>();
+  /** An announcement in my language: as written, else translated here from the language it was written in (and remembered). */
+  newsIn(n: News): { title: string; text: string; translated?: boolean } {
+    const ui = this.state.set.ui,
+      hear = this.state.me.hears[0];
+    for (const l of [ui, hear]) if (l && n.title[l]) return { title: n.title[l], text: n.text[l] ?? '' };
+    const key = this.newsKey(n) + hear,
+      done = this.newsTr.get(key);
+    if (done) return { ...done, translated: true };
+    const from = n.title.en ? 'en' : n.title.zh ? 'zh' : Object.keys(n.title)[0];
+    if (!this.newsTr.has(key)) {
+      this.newsTr.set(key, undefined as any);
+      void Promise.all([
+        this.translateText(n.title[from] ?? ''),
+        n.text[from] ? this.translateText(n.text[from]) : '',
+      ]).then(([title, text]) => {
+        if (title) this.newsTr.set(key, { title, text: text || n.text[from] || '' });
+        this.up({});
+      });
+    }
+    return { title: n.title[from] ?? '', text: n.text[from] ?? '' };
   }
   // ---- "什么意思？" (pictures since 0.6.7, messages since 0.6.13; server/cloud/picture.ts) -----------------------------------------------
   /** our server explains messages and pictures, and this program may ask our server at all */

@@ -123,6 +123,10 @@ A voice channel is a room whose secret is derived from the group's secret and th
 
 Held back (`hush`) and asked to leave (`kick`) work because every program holds to them; a changed program could ignore them for itself, but nobody else hears or reads it then.
 
+### Announcements (0.6.14, `server/news.ts`)
+
+`GET /api/news` gives `{items: [{id, at, edited, level, title, text, ver?, link?, until?, only?}]}`, the same for everybody (cached five minutes); nothing is sent about who fetches it. `level`: `note` (a card on the home page), `feature` (introduced once after the program starts; with `ver`, desktops before that version show its title in the update hint instead), `alert` (a strip at the top). `title` and `text` by language; a program shows its own, else translates one that is there. `only`: `desktop` or `web`. Programs remember `id:edited` of what was read or closed, so a changed announcement shows again. Desktops fetch it only when they use our server at all. Written on `/admin` (`news`, `unnews`). Programs before 0.6.14 never ask.
+
 ### Pictures explained (0.6.7, `server/cloud/picture.ts`)
 
 `POST /api/picture` with `{ev, img?, ctx?, p?}`. `ev` is signed by the identity: kind 25058, at most ten minutes old, used once, tags `h` (the picture's hash: the 32 hex digits of a group's picture, or a file's SHA-256), `l` (the language of the answer), `x` (SHA-256 of `img` + JSON of `ctx` + `p`, so neither can be swapped), `n` (a nonce). `ctx`: up to six earlier messages `{w, t}` with letters instead of names, `p` the letter of whoever sent the picture. The answer is `{ok: true, seen: {text: [{o, t}], what, joke, origin, use}, lang, here?, kept}` or `{ok: false, e}`; `e` is `need-image` when the server does not know the picture (then the client sends it, at most 1280 pixels, as JPEG or as the group's WebP), `person-day`, `day-limit`, `month-limit`, `off`, `failed`, `bad`. A known picture is answered in the language it was first explained in; the client translates it. `/config.json` says `pic: true` when the service runs. Clients before 0.6.7 never ask.

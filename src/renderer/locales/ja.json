@@ -332,7 +332,6 @@
   "up.incall": "通話後にインストールできます",
   "up.install": "インストールして再起動",
   "up.check": "更新を確認",
-  "up.view": "表示",
   "up.at": "前回の確認：{a}",
   "up.notes": "{a} の変更点",
   "up.auto": "更新を自動で確認",
@@ -935,5 +934,9 @@
   "meaning.private": "個人的な写真のようです。文字だけを訳しました。",
   "meaning.spread": "なぜ広まったのか",
   "meaning.know": "背景にある言葉と文化",
-  "meaning.here": "送り主が伝えたいことかもしれないこと"
+  "meaning.here": "送り主が伝えたいことかもしれないこと",
+  "news.more": "詳しく",
+  "news.ok": "OK",
+  "up.get": "更新",
+  "up.new": "新しいバージョン：{a}"
 }

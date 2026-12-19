@@ -23,6 +23,7 @@ import { lexicon } from './lexicon/serve.ts';
 import { Supporters } from './supporters.ts';
 import { setLimits, spending } from './lexicon/deepseek.ts';
 import { PictureService } from './cloud/picture.ts';
+import { NewsBoard } from './news.ts';
 
 export interface Options {
   port: number;
@@ -44,6 +45,7 @@ export interface Options {
     capBytes?: number;
   };
   /** pictures explained by a vision model, with a fund of its own (cloud/picture.ts) */ pictures?: PictureService;
+  /** announcements to everybody, written on /admin (news.ts) */ news?: NewsBoard;
   /** where feedback from inside the app goes: the developer's public key, checked by every client against the hash it carries (renderer/research.ts) */
   feedback?: string;
   /** thanks for gifts on Ko-fi (supporters.ts): where they are kept, and the token Ko-fi's webhook carries */ supporters?: {
@@ -95,6 +97,7 @@ export async function start(o: Options) {
           gateway: o.cloud,
           ...(supporters ? { supporters: () => supporters.report() } : {}),
           ...(o.pictures ? { pictures: o.pictures } : {}),
+          ...(o.news ? { news: o.news } : {}),
           ...(o.lexicon
             ? {
                 curator: {
@@ -244,6 +247,12 @@ export async function start(o: Options) {
         /* ignored */
       }
       return json(r, 200, {});
+    }
+    // announcements: the same list for everybody, nothing asked of who fetches it
+    if (p === '/api/news' && q.method === 'GET') {
+      r.setHeader('access-control-allow-origin', '*');
+      r.setHeader('cache-control', 'public, max-age=300');
+      return json(r, 200, { items: o.news?.live() ?? [] });
     }
     if (p === '/api/picture' && q.method === 'POST' && o.pictures) {
       r.setHeader('access-control-allow-origin', '*'); // the desktop program asks from its own page
@@ -415,6 +424,7 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
         }
       : {}),
     ...(/^[0-9a-f]{64}$/.test(e.FEEDBACK_PK ?? '') ? { feedback: e.FEEDBACK_PK } : {}),
+    ...(e.DATA_DIR ? { news: new NewsBoard(path.resolve(e.DATA_DIR)) } : {}),
     // its own key, not the curator's (lexicon.env): pictures are people's, the curator only sends public words
     ...(e.DATA_DIR && (e.PICTURE_KEY ?? '').length > 10
       ? {
@@ -450,6 +460,7 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
 export { Gateway } from './cloud/gateway.ts';
 export { Purse } from './cloud/purse.ts';
 export { PictureService } from './cloud/picture.ts';
+export { NewsBoard } from './news.ts';
 export { Chat } from './cloud/chat.ts';
 export { AlibabaEar, AlibabaMouth } from './cloud/alibaba.ts';
 export { SonioxEar, SonioxMouth } from './cloud/soniox.ts';

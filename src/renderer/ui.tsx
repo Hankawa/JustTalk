@@ -19,6 +19,7 @@ import './styles.css';
 import { KeptStrip, RecordsDialog, ResearchAsk } from './ui/records.tsx';
 import { FeedbackDialog } from './ui/feedback.tsx';
 import { CallFeedback, RateStrip } from './ui/rate.tsx';
+import { featureOf, FeatureIntro, NewsStrip } from './ui/news.tsx';
 
 /** Tells about a new version once; never in the middle of a call. */
 function UpdateStrip({ ask }: { ask: (d: string) => void }) {
@@ -43,23 +44,44 @@ function UpdateStrip({ ask }: { ask: (d: string) => void }) {
         </button>
       </div>
     );
-  if (s.call || (u.state !== 'available' && u.state !== 'ready') || hidden === u.state + u.version) return null;
+  const on = u.state === 'available' || u.state === 'downloading' || u.state === 'ready';
+  if (s.call || !on || hidden === (u.state === 'downloading' ? 'available' : u.state) + u.version) return null;
+  // what the new version brings, when an announcement tells it; else just that there is one
+  const feature = !jt.web ? featureOf(u.version) : undefined,
+    told = feature ? t('up.new', { a: app.newsIn(feature).title }) : undefined;
   return (
     <div className="strip">
       <I n="down" s={18} />
       <span className="txt">
-        {t(jt.web ? 'web.new' : u.state === 'ready' ? 'up.ready' : 'up.available', { a: u.version })}
+        {jt.web
+          ? t('web.new')
+          : u.state === 'downloading'
+            ? t('up.downloading', { a: u.version }) + ` ${Math.round(u.percent)}%`
+            : u.state === 'ready'
+              ? (told ?? t('up.ready', { a: u.version }))
+              : (told ?? t('up.available', { a: u.version }))}
       </span>
       {jt.web ? (
         <button className="btn soft" onClick={() => void jt.installUpdate()}>
           {t('web.reload')}
         </button>
-      ) : (
-        <button className="btn soft" onClick={() => ask('settings:about')}>
-          {t('up.view')}
+      ) : u.state === 'available' ? (
+        <button className="btn main" onClick={() => void jt.downloadUpdate()}>
+          {t('up.get')}
         </button>
+      ) : u.state === 'ready' ? (
+        <button className="btn main" onClick={() => void jt.installUpdate()}>
+          {t('up.install')}
+        </button>
+      ) : null}
+      {u.state !== 'downloading' && (
+        <IconBtn
+          n="x"
+          s={16}
+          label={t('close')}
+          onClick={() => hide((localStorage.updateSeen = u.state + u.version))}
+        />
       )}
-      <IconBtn n="x" s={16} label={t('close')} onClick={() => hide((localStorage.updateSeen = u.state + u.version))} />
     </div>
   );
 }
@@ -138,6 +160,7 @@ function Root() {
           <Sidebar ask={ask} />
           <div className="view">
             <UpdateStrip ask={ask} />
+            <NewsStrip />
             <KeptStrip ask={ask} />
             <RateStrip ask={ask} />
             <GiveModels />
@@ -157,6 +180,8 @@ function Root() {
           }}
         />
       )}
+      {/* a new feature, once: never over another dialog, a call or someone calling */}
+      <FeatureIntro busy={!!dlg || !!s.incoming || !!s.adding} />
       {dlg === 'join' && <JoinRoom close={close} />}
       {dlg === 'group' && <NewGroup close={close} />}
       {dlg === 'invite' && <CallInvite close={close} />}
