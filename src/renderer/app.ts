@@ -268,6 +268,8 @@ export interface Sticker {
 /** a sticker that moves is kept as it is up to this size (GIF, animated WebP, APNG); a still one up to STILL_BYTES, bigger ones are drawn again */
 export const STICKER_BYTES = 3 * 1024 * 1024;
 const STILL_BYTES = 600 * 1024;
+/** base-64 characters per request about a picture: our proxy takes 64 KB */
+const PIC_PIECE = 48_000;
 const extOf = (m: string) => '.' + (m.split('/')[1] ?? 'webp').replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '');
 const isFeedback = (x: unknown): x is FeedbackKind => x === 'bug' || x === 'idea' || x === 'note';
 /** what a message with a file but no words says, for versions before 0.6.1 that do not know files */
@@ -3202,13 +3204,21 @@ export class App {
         },
         this.sk,
       );
-    const r = await fetch(base + 'api/picture' + (this.uncounted ? '?uncounted' : ''), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ev, ctx, p, ...(img ? { img } : {}) }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    return r.json();
+    // our proxy takes 64 KB a request: a bigger picture goes in pieces under the same signature, the last one is answered
+    const parts = img && img.length > PIC_PIECE ? Math.ceil(img.length / PIC_PIECE) : 1;
+    let r: any;
+    for (let i = 0; i < parts; i++) {
+      const piece =
+        parts > 1 ? { img: img!.slice(i * PIC_PIECE, (i + 1) * PIC_PIECE), i, n: parts } : img ? { img } : {};
+      r = await fetch(base + 'api/picture' + (this.uncounted ? '?uncounted' : ''), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ev, ctx, p, ...piece }),
+        signal: AbortSignal.timeout(60_000),
+      }).then(x => x.json());
+      if (!r.ok || !r.more) return r;
+    }
+    return r;
   }
   /** The picture for the vision model: a group's picture as it is; a file drawn again at most 1280 pixels wide (the first frame of a moving one). */
   private async pictureBytes(m: { who: string; p?: string; f?: FileRef }, w: Where): Promise<string | undefined> {

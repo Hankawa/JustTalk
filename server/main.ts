@@ -87,7 +87,8 @@ export async function start(o: Options) {
     }),
     ask = limiter(30, 60e3),
     // a person looks at a few pictures a minute; a program that asks more is stopped here, the fund stops everything else
-    pics = limiter(12, 60e3),
+    pics = limiter(20, 60e3),
+    pieces = limiter(12 * 30, 60e3),
     visits = limiter(60, 60e3),
     manage = o.adminToken
       ? admin(o.adminToken, {
@@ -246,20 +247,26 @@ export async function start(o: Options) {
     }
     if (p === '/api/picture' && q.method === 'POST' && o.pictures) {
       r.setHeader('access-control-allow-origin', '*'); // the desktop program asks from its own page
-      if (!pics(address(q))) return json(r, 429, { ok: false, e: 'slow-down' });
       let body = '';
       for await (const c of q) {
         body += c;
         if (body.length > 1_400_000) return json(r, 413, { ok: false, e: 'bad' });
       }
-      let a;
+      let a, b;
       try {
-        a = await o.pictures.ask(JSON.parse(body));
+        b = JSON.parse(body);
+        // a picture counts once, not once per piece; pieces have a limit of their own
+        if (!(b?.n ? (b.i ? pieces(address(q)) : pics(address(q))) : pics(address(q))))
+          return json(r, 429, { ok: false, e: 'slow-down' });
+        a = await o.pictures.ask(b);
       } catch {
         return json(r, 400, { ok: false, e: 'bad' });
       }
-      if (o.countTests || !(/[?&]uncounted\b/.test(q.url ?? '') || localOrigin(q.headers.origin)))
-        count(a.ok ? (a.kept ? 'pic.kept' : 'pic.ask') : 'pic.no.' + a.e);
+      if (
+        (!a.ok || !('more' in a)) &&
+        (o.countTests || !(/[?&]uncounted\b/.test(q.url ?? '') || localOrigin(q.headers.origin)))
+      )
+        count(!a.ok ? 'pic.no.' + a.e : 'kept' in a && a.kept ? 'pic.kept' : 'pic.ask');
       return json(r, 200, a);
     }
     if (q.method === 'OPTIONS' && (p === '/api/stat' || p === '/api/rate' || p === '/api/picture')) {

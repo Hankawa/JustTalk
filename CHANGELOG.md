@@ -2,6 +2,15 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.8 – 2026-12-19
+
+Patch: pictures explained work for real.
+
+- A picture goes to `/api/picture` in pieces of 48 KB under one signature (our proxy takes 64 KB a request); a picture counts once against the address's limit (20 a minute), pieces have their own
+- The vision model answers without "thinking" (it spent every token thinking on plain pictures, slower and dearer); up to 40 lines of text for chat screenshots; the picture is untrusted data; extras stay empty when there is nothing to add
+- Reasons for unusable answers are logged, never their content
+- Measured on justchat.party: research 32 §5
+
 ## 0.6.7 – 2026-12-19
 
 Patch: a new request to our server; earlier versions never make it.

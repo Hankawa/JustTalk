@@ -10,6 +10,8 @@ import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure';
 import { KIND, PictureService } from '../../server/cloud/picture.ts';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+/** the answers of these tests are whole ones, not `more` */
+const whole = (r: any) => r as { ok: boolean; seen: any; kept: boolean; here?: string; e?: string };
 function service(answer: (body: any) => any, limits = { day: 1, month: 5, personDay: 0.05 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-pic-')),
     calls: any[] = [];
@@ -66,15 +68,15 @@ test('a public picture is explained once; the next one who has it pays only for 
   const { s, calls } = service(b => (Array.isArray(b.messages[0].content) ? MEME : { here: '可能是在说：又要加班了' }));
   const a = generateSecretKey(),
     b = generateSecretKey();
-  const first = await s.ask(ask(a, H, { img: 'AAAA', ctx: [{ w: 'A', t: 'server down again' }], p: 'A' }));
+  const first = whole(await s.ask(ask(a, H, { img: 'AAAA', ctx: [{ w: 'A', t: 'server down again' }], p: 'A' })));
   assert.ok(first.ok && first.seen.what && first.kept && first.here?.includes('可能'));
   assert.equal(calls.length, 1);
   assert.match(JSON.stringify(calls[0]), /letters instead of names/);
   // without the picture: the server knows it already
-  const again = await s.ask(ask(b, H));
+  const again = whole(await s.ask(ask(b, H)));
   assert.ok(again.ok && again.kept && !again.here);
   assert.equal(calls.length, 1, 'no call for a known picture without a conversation');
-  const ctx = await s.ask(ask(b, H, { ctx: [{ w: 'B', t: '老板又改需求了' }], p: 'B' }));
+  const ctx = whole(await s.ask(ask(b, H, { ctx: [{ w: 'B', t: '老板又改需求了' }], p: 'B' })));
   assert.ok(ctx.ok && ctx.here === '可能是在说：又要加班了');
   assert.equal(calls.length, 2);
   assert.equal(typeof calls[1].messages[0].content, 'string', 'the second call carries words only, no picture');
@@ -87,14 +89,14 @@ test('a private picture is not kept, and the server asks for a picture it does n
   const { s, calls } = service(() => ({ ...MEME, public: false }));
   const a = generateSecretKey();
   assert.deepEqual(await s.ask(ask(a, H)), { ok: false, e: 'need-image' });
-  const r = await s.ask(ask(a, H, { img: 'AAAA' }));
+  const r = whole(await s.ask(ask(a, H, { img: 'AAAA' })));
   assert.ok(r.ok && !r.kept);
   assert.deepEqual(await s.ask(ask(a, H)), { ok: false, e: 'need-image' }, 'nothing kept');
   assert.equal(calls.length, 1);
   s.close();
 });
 test('nothing is spent beyond the limits, and a request counts once', async () => {
-  const { s, calls } = service(() => MEME, { day: 1, month: 5, personDay: 0.002 });
+  const { s, calls } = service(() => MEME, { day: 1, month: 5, personDay: 0.0033 });
   const a = generateSecretKey();
   const one = ask(a, 'b'.repeat(64), { img: 'AAAA' });
   assert.ok((await s.ask(one)).ok);
@@ -107,5 +109,23 @@ test('nothing is spent beyond the limits, and a request counts once', async () =
   // the picture belongs to the signature: another picture under the same signature is refused
   const forged = { ...ask(a, 'e'.repeat(64), { img: 'AAAA' }), img: 'BBBB' };
   assert.deepEqual(await s.ask(forged), { ok: false, e: 'bad' });
+  s.close();
+});
+test('a picture too big for one request arrives in pieces under one signature', async () => {
+  const { s, calls } = service(() => MEME);
+  const a = generateSecretKey(),
+    img = 'QUJD'.repeat(30),
+    whole1 = ask(a, 'f'.repeat(64), { img }),
+    piece = (i: number) => ({ ...whole1, img: img.slice(i * 40, (i + 1) * 40), i, n: 3 });
+  assert.deepEqual(await s.ask(piece(2)), { ok: true, more: true });
+  assert.deepEqual(await s.ask(piece(0)), { ok: true, more: true });
+  const r = whole(await s.ask(piece(1)));
+  assert.ok(r.ok && r.seen.what);
+  assert.equal(calls.length, 1);
+  assert.match(JSON.stringify(calls[0]), new RegExp(img));
+  // pieces of another picture under the same signature do not check out
+  const other = ask(a, '9'.repeat(64), { img });
+  await s.ask({ ...other, img: 'XXXX', i: 0, n: 2 });
+  assert.deepEqual(await s.ask({ ...other, img: img.slice(4), i: 1, n: 2 }), { ok: false, e: 'bad' });
   s.close();
 });
