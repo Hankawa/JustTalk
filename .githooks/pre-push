@@ -1,0 +1,3 @@
+#!/bin/sh
+# AGENTS.md, "Openness": checks every commit that is about to be published
+exec node scripts/guard.mjs push

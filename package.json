@@ -22,7 +22,9 @@
     "demo": "node scripts/demo.mjs",
     "pieces": "node --experimental-strip-types --no-warnings scripts/pieces.mjs",
     "format": "prettier --write .",
-    "check": "npm run typecheck && npm test && prettier --check ."
+    "guard": "node scripts/guard.mjs all",
+    "prepare": "node scripts/guard.mjs install",
+    "check": "npm run typecheck && npm test && prettier --check . && npm run guard"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

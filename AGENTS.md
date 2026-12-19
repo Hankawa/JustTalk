@@ -7,7 +7,7 @@ JustChat (called JustTalk until 0.3) is a social voice app first. Inner names ke
 1. The local mode must always work without any server of ours. Optional services may be added beside it.
 2. People who don't need a feature must not pay for it: no extra downloads, graphics memory or settings. The second voice model is the example to follow.
 3. Nobody's voice is used or shared without their consent, and real recordings never leave the computer.
-4. Measure before choosing. Keep failed experiments in `docs/research`.
+4. Measure before choosing. Keep failed experiments in `docs/research`, or in `.lab/internal` for reserved research (see "Openness").
 5. Say what is not verified. Tests on one computer are not tests between networks.
 6. Every computer does its own work. A desktop program that can recognise, translate and speak does so for its own person, even when somebody else in the call has a stronger graphics card, and keeps doing it when it is slow for a moment (captions carry what the voice cannot catch up with). Borrowing another computer is the fallback for those that cannot (the browser, missing models, no graphics card), or a choice the person makes. Continuity, stability and predictability come before using all the hardware in a call: don't add scheduling that moves work between computers while people talk (docs/research/14-shared-compute.md).
 
@@ -21,7 +21,19 @@ Real conversations between people who share no language, and who depend on JustC
 2. **The full regression (`scripts/verify.mjs`) is not a gate.** Run it when a change touches compatibility between versions, identity, or data that cannot be recovered. Otherwise release, and let the owner's friends find the rest.
 3. **Don't spend more than a problem is worth.** A rare edge case that is cheap to fix later does not hold up a release, and does not deserve hours of tokens or GPU. Problems that are severe or expensive to repair (lost data, broken identities, calls that fail for everybody, privacy) deserve deep verification.
 4. **Research when it pays.** Measure before choosing (principle 4) when the choice is real; keep the measurement as small as the question.
-5. **Feedback from real calls comes first.** When the owner reports what happened in a conversation, start from the transcript and logs they give, find the cause, fix it, and record it in `docs/research`.
+5. **Feedback from real calls comes first.** When the owner reports what happened in a conversation, start from the transcript and logs they give, find the cause, fix it, and record it in `docs/research` with numbers and invented or paraphrased examples, never what people actually said (see "Openness").
+
+## Openness
+
+The product is open source; research assets are kept until the owner decides; what people say is never published. The long-term strategy is in `.lab/internal/STRATEGY.md` (internal).
+
+1. **Open, as before:** the desktop program, the browser version, the protocol, the server, release notes, and `docs/research` about how the product behaves (latency, networks, memory, problems found in real calls and their fixes). Apache-2.0, nothing to ask.
+2. **Reserved until the owner decides:** our own trained weights and adapters, training code, data generation and datasets, evaluation methods (judges, prompts, evaluation sets), new algorithms that have not shipped (simultaneous translation, for instance), and drafts of technical reports. They live in `.lab/internal`, a separate git repository without a remote: notes in `notes/`, code in `code/<topic>/`, weights and data in `.lab/<topic>/` with their source, licence and SHA-256 in `ASSETS.md`. Every file there starts with the line `JUSTCHAT-INTERNAL`. When unsure whether something is reserved, treat it as reserved and ask.
+3. **Shipping reserved work publishes it.** Code in the program is Apache-2.0 the moment it is pushed. Before a reserved method goes into the product, ask the owner: weights can ship under their own terms while the method stays reserved.
+4. **Publishing a reserved asset** is the owner's decision. Record it in `.lab/internal/RELEASES.md` (what, what not, licence, attribution, third-party terms, user data), then commit it with `JT_GUARD_ALLOW=<path>`.
+5. **People's data is not an asset.** Real calls, feedback, diagnostics and research recordings are used only as far as each person allowed (diagnostics, or research and training), and none of these permissions includes publishing. Public documents get statistics and invented or paraphrased examples, not names or what someone said. Such data never goes into `.lab/internal` or any repository. Weights trained on it are checked for sentences they repeat before they ship.
+6. **Ask the owner first** before changing `LICENSE` or `NOTICE`, making anything private, publishing a reserved asset, choosing licence terms for our own models, or promising what future research will be open.
+7. **The guard** (`scripts/guard.mjs`, run by `.githooks` on commit and push, and by `npm run check`) refuses files marked `JUSTCHAT-INTERNAL`, anything under `.lab/`, new weights and datasets (`.gguf`, `.safetensors`, `.jsonl` …) and things that look like keys. It is a net, not the rule: never get around it with `--no-verify`. `npm install` turns the hooks on; otherwise `node scripts/guard.mjs install`.
 
 ## One product, two clients
 
@@ -70,6 +82,8 @@ The desktop program and the browser version are one product. They share identity
 4. Add replaced files to `RETIRED`, update `THIRD-PARTY-NOTICES.md`.
 
 ## Commits
+
+Several sessions often work in the same folder. Stage only the files you changed, by name; never `git add -A`, `git add .` or `git commit -a`, and never commit a file another session left untracked. A push publishes every commit on the branch, so look at `git log origin/main..` before pushing.
 
 No `Co-Authored-By` lines for AI tools. Every commit message ends with this line instead:
 

@@ -1,0 +1,3 @@
+#!/bin/sh
+# AGENTS.md, "Openness": keeps internal research, weights, datasets and keys out of the public repository
+exec node scripts/guard.mjs commit
