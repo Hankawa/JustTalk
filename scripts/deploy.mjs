@@ -8,6 +8,7 @@
 //                                                   installed programs. Publishing it is releasing it: every installed program is offered it.
 //                                                   With JustChat-R2.env.r2.local the installer goes to R2 first (scripts/r2.mjs) and is
 //                                                   downloaded from there; this server keeps it too, as /download/direct/.
+import { mustBeClean } from './clean.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -57,6 +58,7 @@ if (on('status')) {
   process.exit(0);
 }
 if (on('installer')) {
+  mustBeClean('What is published');
   // latest.yml goes last: until it is there, nobody is offered a file that is still on its way. The two newest versions stay, and the blockmaps of
   // three, which updates use to download only what changed.
   const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version,
@@ -111,6 +113,7 @@ ln -sfn releases/$before current; systemctl --user restart justtalk-web; echo "$
   process.exit(0);
 }
 
+mustBeClean('The browser version on a public server');
 execFileSync(process.execPath, ['scripts/build-web.mjs'], { stdio: 'inherit' });
 const id = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, ''),
   pack = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-deploy-')),

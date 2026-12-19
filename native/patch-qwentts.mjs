@@ -3,6 +3,7 @@
 //  * per-request speaker embedding ("spk_b64", "spk_blend", "xvec_only") => expression follows the current utterance
 //  * POST /v1/audio/voices/extract => returns the latents so they can be stored / shared without raw audio
 //  * no permissive CORS; optional bearer token (JUSTTALK_TOKEN) on every route except /health
+//  * once the weights are on the device, the model files' pages leave the working set (gf_release): the views stay, rows read later come back one by one
 import fs from 'node:fs';
 import path from 'node:path';
 const root = process.argv[2];
@@ -137,5 +138,40 @@ edit('src/pipeline-tts.cpp', [
     'pt->talker.head_dim, 4096, pt->max_batch',
     'pt->talker.head_dim, 1024 /* JustTalk: one spoken clause, not a chapter; saves 2 GB */, pt->max_batch',
   ],
+]);
+// The talker and the codec keep their files mapped for the rows read during generation and for the encoders loaded on first use. After loading, every
+// page of both files was in main memory, about 1.3 GB that the program never needed again. Release them; the views and all pointers stay.
+edit('src/gguf-weights.h', [
+  [
+    '// Get raw pointer to tensor data in the mmapped file.\n',
+    `// JustTalk: the pages that loading read leave this process's working set (on Windows VirtualUnlock does that to a range that is not locked);
+// the view stays, so every pointer into it stays valid and a row that is read again comes back from the file cache.
+static void gf_release(GGUFModel * gf) {
+    if (!gf->mapping || !gf->file_size) {
+        return;
+    }
+#ifdef _WIN32
+    VirtualUnlock(gf->mapping, gf->file_size);
+#else
+    madvise(gf->mapping, gf->file_size, MADV_DONTNEED);
+#endif
+}
+
+// Get raw pointer to tensor data in the mmapped file.
+`,
+  ],
+]);
+edit('src/pipeline-tts.cpp', [
+  [
+    '    qt_log(QT_LOG_INFO,\n           "[Pipeline] Loaded: arch=%s',
+    '    gf_release(&pt->gguf_talker);  // JustTalk\n    gf_release(&pt->codec.gguf);\n    qt_log(QT_LOG_INFO,\n           "[Pipeline] Loaded: arch=%s',
+  ],
+  [
+    '            pt->spk_enc_loaded = true;\n',
+    '            pt->spk_enc_loaded = true;\n            gf_release(&pt->gguf_talker);  // JustTalk\n',
+  ],
+]);
+edit('src/pipeline-codec.cpp', [
+  ['    pc->enc_loaded = true;\n', '    pc->enc_loaded = true;\n    gf_release(&pc->gguf);  // JustTalk\n'],
 ]);
 console.log('patched', root);

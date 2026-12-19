@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.10 – 2026-12-19
+
+Patch: the speech server and how releases are made.
+
+- `tts-server`: once its weights are on the device, the pages of both model files leave the working set (`gf_release`, `native/patch-qwentts.mjs`); the views stay for the embedding rows read during generation and the encoders loaded on first use. About 1.1 GB less resident memory at the same speed; voice cloning checked (research 24, afterword)
+- Releases are built only from a clean tree at the release tag: `scripts/release-tree.mjs` makes `../JustTalk-release`; `npm run dist` and `scripts/deploy.mjs` refuse a tree with changes or without the tag (AGENTS: Commits, Releasing)
+
 ## 0.6.9 – 2026-12-19
 
 Patch: the engine only.

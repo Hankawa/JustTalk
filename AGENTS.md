@@ -87,6 +87,8 @@ The desktop program and the browser version are one product. They share identity
 
 Several sessions often work in the same folder. Stage only the files you changed, by name; never `git add -A`, `git add .` or `git commit -a`, and never commit a file another session left untracked. A push publishes every commit on the branch, so look at `git log origin/main..` before pushing.
 
+A build takes whatever lies in the folder, including another session's unfinished work. Long or risky work that touches files others may be changing goes into a worktree of its own. Releases are built and published only from a clean tree at the release tag: `node scripts/release-tree.mjs` makes or updates `../JustTalk-release` at the newest tag, with links to `node_modules` and the native programs, and `npm run dist` and `node scripts/deploy.mjs` refuse to build anything else (`--lab` and tests are not releases).
+
 No `Co-Authored-By` lines for AI tools. Every commit message ends with this line instead:
 
     JustChat is an independent project created and maintained by Hankawa, with AI-assisted development.
@@ -96,8 +98,8 @@ No `Co-Authored-By` lines for AI tools. Every commit message ends with this line
 1. Set the version in `package.json`. Patch for anything compatible; minor when peers on the previous version lose a function.
 2. Write `release-notes/<version>.md`, one `##` section per language, and update `CHANGELOG.md`.
 3. `npm run check`, `node scripts/dist.mjs --lab`, and the tests that matter for this change ("How work goes"); `node scripts/verify.mjs` when compatibility is at stake.
-4. `npm run dist`, then install over the previous version.
-5. Commit, tag `v<version>`, push.
+4. Commit, tag `v<version>`, push.
+5. `node scripts/release-tree.mjs`; everything after this runs in `../JustTalk-release`. `npm run dist`, then install over the previous version.
 6. Put the same version of the browser version online: `node scripts/deploy.mjs ld`. If it needs the new desktop program, only after step 7.
 7. Only when the owner says so: `node scripts/deploy.mjs ld --installer`. It puts the installer, its blockmap and `latest.yml` on https://justchat.party/download/, which is also where installed programs (0.4.0 and later) look for updates, so this step releases it to everybody. Programs before 0.4.0 looked on GitHub and need one manual installation.
 
