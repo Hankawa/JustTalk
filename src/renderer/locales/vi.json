@@ -922,5 +922,6 @@
   "pic.here": "Ở đây có lẽ là",
   "pic.x.limit": "Hôm nay đã hết lượt giải thích ảnh. Thử lại vào ngày mai",
   "pic.x.fail": "Hiện chưa giải thích được ảnh này",
-  "pic.sources": "Nguồn"
+  "pic.sources": "Nguồn",
+  "pic.unfound": "Không tìm thấy nguồn xác nhận trên mạng"
 }

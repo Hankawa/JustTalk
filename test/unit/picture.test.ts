@@ -13,13 +13,14 @@ import { KIND, PictureService } from '../../server/cloud/picture.ts';
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 /** the answers of these tests are whole ones, not `more` */
 const whole = (r: any) => r as { ok: boolean; seen: any; kept: boolean; here?: string; e?: string };
-function service(answer: (body: any) => any, limits = { day: 1, month: 5, personDay: 0.05 }) {
+function service(answer: (body: any) => any, limits = { day: 1, month: 5, personDay: 0.05 }, clock?: { t: number }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jt-pic-')),
     calls: any[] = [];
   const s = new PictureService({
     key: 'test-key-0123456789',
     file: path.join(dir, 'p.db'),
     limits,
+    ...(clock ? { now: () => clock.t } : {}),
     fetch: (async (_u: string, init: any) => {
       const b = JSON.parse(init.body);
       calls.push(b);
@@ -46,12 +47,12 @@ function service(answer: (body: any) => any, limits = { day: 1, month: 5, person
 function ask(
   sk: Uint8Array,
   h: string,
-  o: { img?: string; ctx?: { w: string; t: string }[]; p?: string; lang?: string } = {},
+  o: { img?: string; ctx?: { w: string; t: string }[]; p?: string; lang?: string; at?: number } = {},
 ) {
   const ev = finalizeEvent(
     {
       kind: KIND,
-      created_at: Math.floor(Date.now() / 1000),
+      created_at: Math.floor((o.at ?? Date.now()) / 1000),
       tags: [
         ['h', h],
         ['l', o.lang ?? 'zh'],
@@ -62,7 +63,8 @@ function ask(
     },
     sk,
   );
-  return { ev, ...o };
+  const { at: _, ...rest } = o;
+  return { ev, ...rest };
 }
 /** which step a request is */
 const step = (b: any) =>
@@ -86,6 +88,7 @@ const LOOK = {
 };
 const FOUND = {
   found: true,
+  certain: true,
   name: '鸡你太美',
   aliases: ['只因你太美', 'Ji Ni Tai Mei'],
   kind: 'meme',
@@ -224,5 +227,59 @@ test('a picture whose look names the meme by one of its aliases takes the knowle
   const r = whole(await s.ask(ask(a, 'd'.repeat(64), { img: 'DDDD' })));
   assert.equal(r.seen.title, '鸡你太美');
   assert.deepEqual(calls.map(step), ['look', 'explain'], 'no match call, no research');
+  s.close();
+});
+test('what research did not find is looked for again after a day, and says so meanwhile', async () => {
+  const clock = { t: Date.now() };
+  let found = false;
+  const { s, calls } = service(
+    b =>
+      step(b) === 'research'
+        ? { __pages: ['https://a.example/x', 'https://b.example/y'], body: found ? FOUND : { found: false } }
+        : provider()(b),
+    undefined,
+    clock,
+  );
+  const a = generateSecretKey();
+  const miss = whole(await s.ask(ask(a, H, { img: 'AAAA' })));
+  assert.ok(miss.ok && miss.seen.unfound && !miss.seen.sources);
+  assert.deepEqual(calls.map(step), ['look', 'research', 'explain']);
+  // the same day: the kept explanation, nothing paid
+  calls.length = 0;
+  assert.ok(whole(await s.ask(ask(a, H))).seen.unfound);
+  assert.equal(calls.length, 0);
+  // a day later: research again, no picture needed
+  clock.t += 864e5 + 1;
+  found = true;
+  const hit = whole(await s.ask(ask(a, H, { at: clock.t })));
+  assert.equal(hit.seen.title, '鸡你太美');
+  assert.ok(!hit.seen.unfound && hit.seen.sources?.length === 2);
+  assert.deepEqual(calls.map(step), ['research', 'explain']);
+  s.close();
+});
+test('explanations kept before research existed are made again', async () => {
+  const { s, calls } = service(provider());
+  const old = { text: [], what: 'a man in suspenders', joke: '', origin: '', use: '' };
+  (s as any).db
+    .prepare('INSERT INTO kept VALUES (?, ?, ?, ?, ?, 0)')
+    .run(H, 'zh', JSON.stringify(old), Date.now(), Date.now());
+  const a = generateSecretKey();
+  assert.deepEqual(await s.ask(ask(a, H)), { ok: false, e: 'need-image' }, 'the old explanation is not served');
+  const r = whole(await s.ask(ask(a, H, { img: 'AAAA' })));
+  assert.equal(r.seen.title, '鸡你太美');
+  assert.ok(!('v' in r.seen), 'the mark stays on the server');
+  assert.deepEqual(calls.map(step), ['look', 'research', 'explain']);
+  s.close();
+});
+test('what research only thinks likely is explained as probable, and not kept for other pictures', async () => {
+  const { s, calls } = service(b =>
+    step(b) === 'research'
+      ? { __pages: ['https://a.example/x', 'https://b.example/y'], body: { ...FOUND, certain: false } }
+      : provider()(b),
+  );
+  const r = whole(await s.ask(ask(generateSecretKey(), H, { img: 'AAAA' })));
+  assert.ok(r.ok && r.seen.sources?.length === 2 && !r.seen.unfound);
+  assert.match(JSON.stringify(calls.find(b => step(b) === 'explain')), /identity_confirmed\\":false/);
+  assert.equal(s.report().knowledge, 0);
   s.close();
 });

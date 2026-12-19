@@ -39,6 +39,7 @@ export interface Explained {
   use: string;
   here?: string;
   /** pages the research read (0.6.11) */ sources?: { site: string; url: string }[];
+  /** looked for on the web, nothing confirmed (0.6.12) */ unfound?: boolean;
 }
 /** What travels: the message without anything local. */
 export type WireMsg = Omit<GroupMsg, 'out' | 'outOf' | 'heard' | 'ex'>;

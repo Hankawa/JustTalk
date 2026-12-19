@@ -2,6 +2,15 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.12 – 2026-12-20
+
+Patch: the picture service changes on our server; clients show one more line, earlier clients ignore it.
+
+- Explanations kept before research existed (0.6.7–0.6.10) carry no mark and are made again (research 32 §8)
+- Research treats the look's candidates as leads, searches for what the picture shows, and reports `found` and `certain`; only certain findings backed by two sites become knowledge, likely ones serve the one picture and are explained as probable
+- Nothing found: the explanation says so (`pic.unfound`), and the picture is researched again after a day instead of half a year
+- Each research is logged as found, likely or not found, with the number of pages and sites; never content
+
 ## 0.6.11 – 2026-12-20
 
 Patch: the picture service on our server changes; clients show two more fields, earlier clients ignore them.

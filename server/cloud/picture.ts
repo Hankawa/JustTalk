@@ -38,7 +38,11 @@ const MAX_OUT = 2000,
   FRESH_S = 600,
   KEEP_DAYS = 180,
   /** knowledge is kept for years: a meme does not change, and finding it again costs a research */
-  LORE_DAYS = 3 * 365;
+  LORE_DAYS = 3 * 365,
+  /** what research did not find is looked for again after a day: new memes appear, and one research can miss */
+  RETRY_MS = 864e5,
+  /** explanations kept before research existed (0.6.7–0.6.10) carry no mark and are made again */
+  KEPT_V = 2;
 const micro = (usd: number) => Math.ceil(usd * 1e6);
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -57,6 +61,7 @@ export interface Seen {
   origin: string;
   use: string;
   /** pages the research read (0.6.11) */ sources?: { site: string; url: string }[];
+  /** research looked on the web and found nothing it could confirm (0.6.12) */ unfound?: boolean;
 }
 /** What the vision model saw: picture-specific, in English, never shown as it is. */
 interface Look {
@@ -79,6 +84,7 @@ export interface Lore {
   why_funny: string;
   use: string;
   uncertain: string[];
+  /** the pages clearly show this picture's meme; only then is it kept for other pictures (0.6.12) */ certain?: boolean;
   sources: { site: string; url: string; title: string }[];
   /** clues of pictures that turned out to be this, for finding it again from another picture */ signs: string[];
 }
@@ -247,16 +253,10 @@ export class PictureService {
     const ctx = readContext(a.ctx),
       p = typeof a.p === 'string' ? a.p.slice(0, 2) : '';
     // explained before, in this language or another: no picture needed, and nothing to pay but what it may mean here
-    const kept =
-      this.one<{ seen: string; lang: string }>(
-        'SELECT seen, lang FROM kept WHERE h = ? AND lang = ?',
-        who.h,
-        who.lang,
-      ) ??
-      this.one<{ seen: string; lang: string }>('SELECT seen, lang FROM kept WHERE h = ? ORDER BY used DESC', who.h);
+    const kept = this.keptOf(who.h, who.lang);
     if (kept) {
       this.db.prepare('UPDATE kept SET used = ?, n = n + 1 WHERE h = ? AND lang = ?').run(this.now(), who.h, kept.lang);
-      const seen = JSON.parse(kept.seen) as Seen;
+      const seen = kept.seen;
       if (!ctx.length) return { ok: true, seen, lang: kept.lang, kept: true };
       const here = await this.here(who.pk, seen, ctx, p, who.lang);
       return { ok: true, seen, lang: kept.lang, kept: true, ...(here ? { here } : {}) };
@@ -268,6 +268,14 @@ export class PictureService {
         lore: Lore[] = look
           ? this.loreOf(JSON.parse(this.one<{ lore: string }>('SELECT lore FROM look WHERE h = ?', who.h)!.lore))
           : [];
+      let searched = false;
+      if (look && !lore.length && researchable(look) && this.now() - this.lookAt(who.h) > RETRY_MS) {
+        lore = await this.knowledge(who.pk, look);
+        searched = true;
+        this.db
+          .prepare('UPDATE look SET lore = ?, at = ? WHERE h = ?')
+          .run(JSON.stringify(lore.map(l => l.id)), this.now(), who.h);
+      }
       if (!look) {
         if (!a.img) return { ok: false, e: 'need-image' };
         if (a.img.length > MAX_IMAGE * 1.37) return { ok: false, e: 'bad' };
@@ -292,12 +300,14 @@ export class PictureService {
         look = readLook(parse(r.text));
         if (!look) return (log('picture', { unreadable: r.text.length }), { ok: false, e: 'failed' });
         // 2. research, for a public picture that may refer to something
-        if (look.public && (look.candidates.length || look.associations.length || look.text.length))
+        if (researchable(look)) {
           lore = await this.knowledge(who.pk, look);
+          searched = true;
+        }
         if (look.public)
           this.db
             .prepare(
-              'INSERT INTO look VALUES (?, ?, ?, ?, ?) ON CONFLICT (h) DO UPDATE SET look = excluded.look, lore = excluded.lore',
+              'INSERT INTO look VALUES (?, ?, ?, ?, ?) ON CONFLICT (h) DO UPDATE SET look = excluded.look, lore = excluded.lore, at = excluded.at',
             )
             .run(who.h, JSON.stringify(look), JSON.stringify(lore.map(l => l.id)), this.now(), this.now());
       }
@@ -319,13 +329,14 @@ export class PictureService {
                 .map(({ site, url }) => ({ site, url })),
             }
           : {}),
+        ...(searched && !lore.length ? { unfound: true } : {}),
       };
       if (look.public)
         this.db
           .prepare(
-            'INSERT INTO kept VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT (h, lang) DO UPDATE SET seen = excluded.seen, used = excluded.used',
+            'INSERT INTO kept VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT (h, lang) DO UPDATE SET seen = excluded.seen, at = excluded.at, used = excluded.used',
           )
-          .run(who.h, who.lang, JSON.stringify(seen), this.now(), this.now());
+          .run(who.h, who.lang, JSON.stringify({ ...seen, v: KEPT_V }), this.now(), this.now());
       const here = ctx.length ? str(j.here, 400) : '';
       return { ok: true, seen, lang: who.lang, kept: look.public, ...(here ? { here } : {}) };
     } catch (x) {
@@ -349,6 +360,21 @@ export class PictureService {
     } finally {
       this.held -= micro(most);
     }
+  }
+  /** A kept explanation: made with research, and when research found nothing, not older than a day. In this language, else the one used last. */
+  private keptOf(h: string, lang: string): { seen: Seen; lang: string } | undefined {
+    const rows = this.db
+      .prepare('SELECT seen, lang, at FROM kept WHERE h = ? ORDER BY (lang = ?) DESC, used DESC')
+      .all(h, lang) as { seen: string; lang: string; at: number }[];
+    for (const r of rows) {
+      const { v, ...seen } = JSON.parse(r.seen) as Seen & { v?: number };
+      if (v !== KEPT_V || (seen.unfound && this.now() - r.at > RETRY_MS)) continue;
+      return { seen, lang: r.lang };
+    }
+    return undefined;
+  }
+  private lookAt(h: string) {
+    return this.one<{ at: number }>('SELECT at FROM look WHERE h = ?', h)?.at ?? 0;
   }
   private lookOf(h: string): Look | undefined {
     const r = this.one<{ look: string }>('SELECT look FROM look WHERE h = ?', h);
@@ -386,6 +412,12 @@ export class PictureService {
     if ('e' in r) return [];
     const found = parse(r.text),
       pages = r.pages ?? new Map<string, string>();
+    // what happened, never what was found: whether it was, and on how many sites
+    log('picture', {
+      research: found?.found ? (found.certain === true ? 2 : 1) : 0,
+      pages: pages.size,
+      sites: new Set([...pages.keys()].map(siteOf)).size,
+    });
     if (!found?.found || !str(found.name, 120)) return [];
     const sources = [...pages]
         .map(([url, title]) => ({ site: siteOf(url), url, title: title.slice(0, 120) }))
@@ -400,6 +432,7 @@ export class PictureService {
         .filter(Boolean)
         .slice(0, 12),
       kind: str(found.kind, 30),
+      certain: found.certain === true,
       what: str(found.what, 600),
       origin: str(found.origin, 900),
       why_funny: str(found.why_funny, 900),
@@ -414,14 +447,14 @@ export class PictureService {
         .filter(Boolean)
         .slice(0, 16),
     };
-    if (sites.size >= 2) {
+    if (lore.certain && sites.size >= 2) {
       const keys = [...new Set([lore.name, ...lore.aliases].map(norm).filter(Boolean))];
       this.db
         .prepare(
           'INSERT INTO lore VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT (id) DO UPDATE SET card = excluded.card, keys = excluded.keys, used = excluded.used',
         )
         .run(lore.id, JSON.stringify(lore), JSON.stringify(keys), this.now(), this.now());
-    } else log('picture', { unconfirmed: sites.size });
+    }
     return [lore];
   }
   /** Knowledge was used again: the clues of this picture join its signs, so that the next edit is found without the model. */
@@ -573,6 +606,8 @@ function pages(message: any): Map<string, string> {
     }
   return seen;
 }
+/** Worth a research: a public picture with something that may point to a meme, a work or a person. */
+const researchable = (l: Look) => l.public && !!(l.candidates.length || l.associations.length || l.text.length);
 function readLook(j: any): Look | undefined {
   if (!j || typeof j !== 'object') return undefined;
   return {
@@ -650,10 +685,11 @@ function researchMessages(look: Look) {
 ${JSON.stringify({ text: look.text, scene: look.scene, clues: look.clues, associations: look.associations, candidates: look.candidates })}
 Suggested searches: ${JSON.stringify(look.queries)}
 
-Find out which meme, work, public figure's famous moment or event this picture refers to, if any. Search, read at least two independent pages, and check that they agree. A candidate that the pages do not confirm is dropped; do not force the picture into a meme it is not.
+Find out which meme, sticker series, character (fan-made ones too), work, public figure's famous moment or event this picture is. The candidates are guesses from the picture alone and are often wrong: they are leads, not the answer. Search for what the picture shows, in the languages the suggested searches use, and look at what the pages say about pictures like it; a sticker or meme is usually found on sticker and meme sites under its own name. Read at least two independent pages and check that they agree.
+"found" is true when the pages show what this picture is or very likely is, whatever the candidates said; it is false only when nothing that matches the picture turned up. "certain" is true when pages describe a picture with this one's distinctive details (the character or person, the pose, the props, the words) under that name; it is false when the pages only fit in general, like any cat or any anime girl. Do not force the picture into a meme it is not.
 
 Answer with one JSON object in English:
-{"found": true or false,
+{"found": true or false, "certain": true or false,
  "name": the name it is known by in its own language, "aliases": [other names, spellings, translations],
  "kind": "meme" | "reaction image" | "work" | "public figure" | "event" | "other",
  "what": what it is, two sentences,
@@ -674,20 +710,20 @@ function explainPrompt(look: Look, lore: Lore[], lang: string, ctx: { w: string;
   return `Explain a picture to someone who reads ${L} and may have grown up in another culture. They should understand what it refers to, why people find it funny and how it is used, not only what is visible.
 
 The picture: ${JSON.stringify({ text: look.text, scene: look.scene, public: look.public })}
-What research found, checked against web pages: ${lore.length ? JSON.stringify(lore.map(({ name, aliases, kind, what, origin, why_funny, use, uncertain }) => ({ name, aliases, kind, what, origin, why_funny, use, uncertain }))) : 'nothing'}${
+What research found, checked against web pages: ${lore.length ? JSON.stringify(lore.map(({ name, aliases, kind, what, origin, why_funny, use, uncertain, certain }) => ({ name, aliases, kind, what, origin, why_funny, use, not_settled: uncertain, identity_confirmed: certain !== false }))) : 'nothing'}${
     ctx.length
       ? `\nThe conversation before it (letters instead of names; ${p || '?'} sent the picture):\n${lines(ctx)}`
       : ''
   }
 
 Answer with one JSON object and nothing else, every value in ${L}:
-{"title": the name it is known by, with a short gloss in ${L} when the name is in another language, or "" when research found nothing,
+{"title": the name it is known by, with a short gloss in ${L} when the name is in another language, starting with the word for "probably" in ${L} only when identity_confirmed is false, or "" when research found nothing,
  "text": [{"o": each piece of text in the picture as written, "t": its translation into ${L}}],
  "what": what the picture shows and what it refers to, one or two sentences,
  "joke": why it is funny, including puns or sounds a reader of ${L} would miss, or "",
  "origin": the background in a few sentences, or "",
  "use": how it is used in chats, or ""${ctx.length ? `,\n "here": what ${p || 'the sender'} may mean by sending it here, one sentence that says it is a possibility` : ''}}
-Say only what the research supports; when it found nothing, describe the picture and leave "origin" empty rather than guess. A plain photo needs only its words and what it shows. Keep the tone: do not soften, strengthen or censor it. Do not name private people.`;
+Say only what the research supports, and when identity_confirmed is false, present it as what the picture probably is (details in not_settled are open questions about the background, not about what the picture is); when it found nothing, describe the picture and leave "origin" empty rather than guess. A plain photo needs only its words and what it shows. Keep the tone: do not soften, strengthen or censor it. Do not name private people.`;
 }
 export function herePrompt(seen: Seen, ctx: { w: string; t: string }[], p: string, lang: string) {
   return `A picture was sent in a chat. What is known about it:

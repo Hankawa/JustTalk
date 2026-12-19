@@ -3181,6 +3181,7 @@ export class App {
       use: await tr(e.use),
       ...(e.here ? { here: e.here } : {}),
       ...(e.sources ? { sources: e.sources } : {}),
+      ...(e.unfound ? { unfound: true } : {}),
     };
   }
   private async askPicture(

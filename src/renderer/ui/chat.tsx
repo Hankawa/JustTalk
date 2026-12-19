@@ -579,6 +579,7 @@ function Explain({ ex }: { ex?: Explained }) {
           <b>{t('pic.here')}</b> {ex.here}
         </p>
       )}
+      {ex.unfound && <small className="sources">{t('pic.unfound')}</small>}
       {!!ex.sources?.length && (
         <small className="sources">
           {t('pic.sources')}{' '}

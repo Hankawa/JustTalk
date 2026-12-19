@@ -922,5 +922,6 @@
   "pic.here": "Here it may mean",
   "pic.x.limit": "Picture explanations are used up for today. Try again tomorrow",
   "pic.x.fail": "This picture can’t be explained right now",
-  "pic.sources": "Sources"
+  "pic.sources": "Sources",
+  "pic.unfound": "No confirmed source found on the web"
 }
