@@ -5,6 +5,7 @@
 import { finalizeEvent, isPk, tagHash, verifyEvent } from './crypto.ts';
 import { isPicture } from './pictures.ts';
 import { fileTag, readFileRef, type FileRef } from './files.ts';
+import { checkExtra, signExtra, type Extra } from './acts.ts';
 
 const KIND = 25051;
 export const KEEP = 300; // messages remembered per group
@@ -21,11 +22,15 @@ export interface GroupMsg {
   /** channel; absent in the group's main conversation, the only one versions before 0.3.0 know */ c?: string;
   /** a picture, by the hash of its bytes (net/pictures.ts); since 0.4.7. Earlier versions cannot check such a message and leave it out */ p?: string;
   /** a file (net/files.ts), part of the signature as its fileTag; since 0.6.1. Earlier versions cannot check such a message and leave it out */ f?: FileRef;
+  /** reply, mentions, sticker, voice, poll (net/acts.ts), signed apart as `xs`; since 0.6.5. Earlier versions drop both and show the message */ x?: Extra;
+  xs?: string;
   /** translation for me, never sent */ out?: string;
+  /** the words it is a translation of, when they were corrected since (local) */ outOf?: string;
+  /** the words of a voice message that came without them, as this computer heard them (local) */ heard?: string;
 }
 /** What travels: the message without anything local. */
-export type WireMsg = Omit<GroupMsg, 'out'>;
-export const wire = ({ id, who, at, text, sig, c, p, f }: GroupMsg): WireMsg => ({
+export type WireMsg = Omit<GroupMsg, 'out' | 'outOf' | 'heard'>;
+export const wire = ({ id, who, at, text, sig, c, p, f, x, xs }: GroupMsg): WireMsg => ({
   id,
   who,
   at,
@@ -34,6 +39,7 @@ export const wire = ({ id, who, at, text, sig, c, p, f }: GroupMsg): WireMsg => 
   ...(c ? { c } : {}),
   ...(p ? { p } : {}),
   ...(f ? { f } : {}),
+  ...(x && xs ? { x, xs } : {}),
 });
 /** Proves membership in messages that go to one person instead of the whole group. */
 export const groupProof = (secret: string) => tagHash('group:' + secret).slice(0, 24);
@@ -58,8 +64,10 @@ export function signMessage(
   c?: string,
   p?: string,
   f?: FileRef,
+  x?: Extra,
 ): GroupMsg {
   const e = finalizeEvent(body(secret, at, text.slice(0, MAX_TEXT), c, p, f), sk);
+  const xs = x && signExtra(groupProof(secret), sk, e.id, x);
   return {
     id: e.id,
     who: e.pubkey,
@@ -69,6 +77,7 @@ export function signMessage(
     ...(c ? { c } : {}),
     ...(p ? { p } : {}),
     ...(f ? { f } : {}),
+    ...(x && xs ? { x, xs } : {}),
   };
 }
 /** A message is accepted only if its author really wrote exactly this, for exactly this group. */
@@ -100,7 +109,10 @@ export function checkMessage(secret: string, m: any, now = Date.now()): WireMsg 
   } catch {
     return undefined;
   }
-  return wire({ ...m, ...(f ? { f } : {}) });
+  // extras that do not check out are left out, the message stays
+  const x = m.x === undefined ? undefined : checkExtra(groupProof(secret), m.who, m.id, m.x, m.xs);
+  const { x: _x, xs: _xs, ...rest } = m;
+  return wire({ ...rest, ...(f ? { f } : {}), ...(x ? { x, xs: m.xs } : {}) });
 }
 /** Adds messages in time order; returns the same array when nothing was new. */
 export function merge(have: GroupMsg[], more: GroupMsg[]): GroupMsg[] {
@@ -132,7 +144,7 @@ export function missing(have: GroupMsg[], ids: unknown, old = false): WireMsg[] 
   let size = 0;
   for (const m of [...window(have)].reverse()) {
     if (known.has(m.id.slice(0, 12)) || (old && m.c)) continue;
-    size += m.text.length + (m.p ? 300 : 260) + (m.f ? 400 : 0);
+    size += m.text.length + (m.p ? 300 : 260) + (m.f ? 400 : 0) + (m.x ? 200 + JSON.stringify(m.x).length : 0);
     if (size > SYNC_CHARS) break;
     out.unshift(wire(m));
   }

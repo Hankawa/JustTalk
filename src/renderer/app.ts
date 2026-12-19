@@ -55,6 +55,18 @@ import {
   wire,
   type GroupMsg,
 } from '../net/groupchat.ts';
+import {
+  actsDigest,
+  fold,
+  mergeActs,
+  readAct,
+  readExtra,
+  signAct,
+  type Act,
+  type ActKind,
+  type Extra,
+  type Outcome,
+} from '../net/acts.ts';
 import { isLang, LANG, scriptLang, speechUnits, type Lang } from '../shared/langs.ts';
 import { latinLang } from '../shared/latin.ts';
 import { CATALOG, filesFor, type Stage } from '../shared/catalog.ts';
@@ -152,6 +164,7 @@ export interface Settings {
   /** how I hear somebody, whatever the call: `o` their own voice, `d` the translation, `m` not at all */
   tune: Record<string, { o?: number; d?: number; m?: 1 }>;
   /** people I don't want to hear from; only this computer knows */ blocked: string[];
+  /** conversations kept at the top of the list: 'd:<pk>', 'g:<secret>' (0.6.5) */ pins: string[];
   /** browsers only: the person has agreed that a paid service may recognise and translate for them */
   cloud: boolean;
   /** desktop only: the community cloud does this computer's recognition, translation and voice, by choice (a game needs the card, or it is slow) */
@@ -190,6 +203,7 @@ export interface Friend extends Look {
   share?: boolean;
   /** what they chose to share with me */ got?: Background;
   /** I understand them: play the original */ plain?: boolean;
+  /** no notifications for their messages (0.6.5) */ mute?: boolean;
 }
 export interface Group {
   secret: string;
@@ -227,8 +241,23 @@ export interface Dm {
   out?: string;
   /** a file (net/files.ts), 0.6.1 */ f?: FileRef;
   /** written with "Send feedback": what kind (0.6.1) */ fb?: FeedbackKind;
+  /** reply, mentions, sticker, voice, poll (0.6.5, net/acts.ts) */ x?: Extra;
+  /** the corrected words `out` translates (local) */ outOf?: string;
+  /** the words of a voice message that came without them, as this computer heard them (local) */ heard?: string;
 }
 export type FeedbackKind = 'bug' | 'idea' | 'note';
+export interface Sticker {
+  h: string;
+  /** type, image/webp, image/gif... */ m: string;
+  s: number;
+  /** last sent or added */ at: number;
+  /** sealed on our server for my other devices (filebox.ts), since `ut` */ u?: string;
+  k?: string;
+  ut?: number;
+}
+/** a sticker is kept as it is, animation and all, up to this size; bigger pictures are drawn again, still */
+export const STICKER_BYTES = 600 * 1024;
+const extOf = (m: string) => '.' + (m.split('/')[1] ?? 'webp').replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '');
 const isFeedback = (x: unknown): x is FeedbackKind => x === 'bug' || x === 'idea' || x === 'note';
 /** what a message with a file but no words says, for versions before 0.6.1 that do not know files */
 export const fileLine = (f: FileRef) => '📎 ' + f.n;
@@ -366,6 +395,12 @@ export interface State {
   friends: Friend[];
   groups: Group[];
   dms: Record<string, Dm[]>;
+  /** what was done with messages, by conversation: 'd:<pk>' or 'g:<secret>' (0.6.5, net/acts.ts) */
+  acts: Record<string, Act[]>;
+  /** conversations where somebody mentioned me since I last looked, as unread keys */
+  mentions: Record<string, 1>;
+  /** my stickers, newest first: files kept here by hash; synced with my other devices */
+  stickers: Sticker[];
   unread: Record<string, number>;
   engine?: EngineStatus;
   models: ModelState[];
@@ -408,7 +443,7 @@ const PROFILE_KEYS = ['name', 'hue', 'face', 'av', 'bio', 'learning', 'hears', '
 const pick = (o: any, ks: readonly string[]) =>
   Object.fromEntries(ks.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 /** what may come out of a mailbox, long after it was written */
-const LATE = new Set(['dm', 'dmok', 'mine', 'sync']);
+const LATE = new Set(['dm', 'dmok', 'mine', 'sync', 'dmx', 'minex', 'stk']);
 /** What this device is, for the list of devices that use the identity. */
 function deviceName() {
   if (!jt.web) return 'desktop';
@@ -486,6 +521,7 @@ const DEF: Settings = {
   spoken: true,
   tune: {},
   blocked: [],
+  pins: [],
   learnVoice: true,
   voiceAsked: false,
   learnTold: false,
@@ -501,6 +537,14 @@ export const spot = (secret: string, ch?: string) => (ch ? secret + ':' + ch : s
 /** They would need a translation to understand each other. */
 const apart = (s: Member, l: Member) => !!s.hears[0] && !!l.hears[0] && !l.hears.includes(s.hears[0]);
 const pic = (x: unknown) => (isPicture(x) ? x : undefined);
+/** The newest acts that fit into one letter. */
+function fitting(l: Act[], chars: number) {
+  const out: Act[] = [];
+  for (let i = l.length - 1, n = 0; i >= 0 && (n += 330 + l[i].v.length) < chars; i--) out.unshift(l[i]);
+  return out;
+}
+/** Where a message is, for what is done with it: 'd:<pk>' or 'g:<secret>'. */
+export const actsKey = (w: Where) => (w.k === 'd' ? 'd:' + w.pk : w.k === 'g' ? 'g:' + w.secret : '');
 const GROUP_BEAT = 60e3;
 /** Where somebody may be writing: a call, a channel of a group, a friend. */
 export type Where = { k: 'call' } | { k: 'g'; secret: string; ch: string } | { k: 'd'; pk: string };
@@ -630,6 +674,9 @@ export class App {
       friends: [],
       groups: [],
       dms: {},
+      acts: {},
+      mentions: {},
+      stickers: [],
       unread: {},
       models: CATALOG.map(m => ({ id: m.id, have: 0, bytes: m.bytes, status: 'missing' as const })),
       freeDisk: 0,
@@ -725,6 +772,8 @@ export class App {
       friends: (db.friends ?? []).filter((f: any) => isPk(f?.pk)),
       groups: db.groups ?? [],
       dms: db.dms ?? {},
+      acts: db.acts ?? {},
+      stickers: Array.isArray(db.stickers) ? db.stickers : [],
       voice: this.voiceInfo(),
       cardAt: db.cardAt,
       ...this.follow(info.link),
@@ -1341,10 +1390,64 @@ export class App {
   hasFile(h: string) {
     return !!this.box?.has(h);
   }
+  private urls = new Map<string, Promise<string | undefined>>();
+  private ready = new Map<string, string>();
+  /** the address of a file already shown in the window */
+  urlNow(h: string) {
+    return this.ready.get(h);
+  }
+  /** A file that is here, to show or play in the window. */
+  fileUrl(h: string, m?: string): Promise<string | undefined> {
+    if (!this.hasFile(h)) return Promise.resolve(undefined);
+    let u = this.urls.get(h);
+    if (!u) {
+      u = jt.blobs.read('files', h).then(b => {
+        const x = b ? URL.createObjectURL(new Blob([b as Uint8Array<ArrayBuffer>], m ? { type: m } : {})) : undefined;
+        if (x) this.ready.set(h, x);
+        return x;
+      });
+      this.urls.set(h, u);
+    }
+    return u;
+  }
+  /** The words of a voice message I recorded, when this computer can recognise them; '' otherwise. */
+  async transcribe(b: Blob): Promise<string> {
+    if (!this.caps.hear) return '';
+    try {
+      const ac = new AudioContext(),
+        buf = await ac.decodeAudioData(await b.arrayBuffer()).finally(() => void ac.close()),
+        off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000),
+        src = off.createBufferSource();
+      src.buffer = buf;
+      src.connect(off.destination);
+      src.start();
+      const pcm = (await off.startRendering()).getChannelData(0);
+      const r = await Promise.race([
+        this.ai.transcribe(new Float32Array(pcm), this.state.me.hears),
+        new Promise<{ text: string }>(ok => setTimeout(() => ok({ text: '' }), 15000)),
+      ]);
+      return r.text.trim();
+    } catch {
+      return '';
+    }
+  }
+  /** Where what is written in a call belongs: the group's channel, or the conversation with the friend. A room has no lasting place. */
+  whereOfCall(c = this.state.call): Where | undefined {
+    if (!c) return undefined;
+    if (c.group && this.group(c.group)) return { k: 'g', secret: c.group, ch: chatOf(c.ch ?? '') };
+    if (c.with && this.friend(c.with)?.state === 'friend') return { k: 'd', pk: c.with };
+    return undefined;
+  }
+  /** How many messages were new when a conversation was opened: where "new" begins. */
+  private opened = new Map<string, number>();
+  unreadAt(id: string) {
+    return this.opened.get(id) ?? 0;
+  }
   private sweepFiles() {
     const used = new Set<string>();
     for (const l of Object.values(this.state.dms)) for (const d of l) if (d.f) used.add(d.f.h);
     for (const l of Object.values(this.state.gmsgs)) for (const m of l) if (m.f) used.add(m.f.h);
+    for (const x of this.state.stickers) used.add(x.h);
     void this.box.sweep(used).catch(() => {});
   }
   /** A file in a message: here already, or fetched from its sender, then from others in the group, then from our server. */
@@ -1362,7 +1465,7 @@ export class App {
   }
   /** A file the person chose, into a direct message or a group's channel. When nobody there is online it also waits on our server. */
   /** `keep`: on the server as well even when they are online, so that it arrives whenever they open it (feedback) */
-  async sendFile(where: Where, file: Blob & { name?: string }, text = '', fb?: FeedbackKind, keep = false) {
+  async sendFile(where: Where, file: Blob & { name?: string }, text = '', fb?: FeedbackKind, keep = false, x?: Extra) {
     if (where.k === 'call') return;
     const c = this.state.call;
     if (c && ((where.k === 'g' && where.secret === c.group) || (where.k === 'd' && where.pk === c.with)))
@@ -1380,8 +1483,8 @@ export class App {
       const u = await this.box.upload(f.h);
       if (u) f = { ...f, ...u };
     }
-    if (where.k === 'd') this.sendDm(where.pk, text, f, fb);
-    else this.sendGroup(where.secret, text, where.ch, undefined, f);
+    if (where.k === 'd') this.sendDm(where.pk, text, f, fb, x);
+    else this.sendGroup(where.secret, text, where.ch, undefined, f, x);
     // whoever cannot open it is named, so that nobody waits for an answer about a file the other never saw (PROTOCOL.md, rule 3)
     const old =
       where.k === 'd'
@@ -1462,6 +1565,19 @@ export class App {
     this.sendHome('api/stat', { k: 'friend' });
     this.presence(true);
   }
+  pinned(key: string) {
+    return this.state.set.pins.includes(key);
+  }
+  /** Keeps a conversation at the top of the list, or not any more. */
+  pin(key: string, on: boolean) {
+    const l = this.state.set.pins.filter(x => x !== key);
+    this.setSetting({ pins: on ? [key, ...l] : l });
+  }
+  /** No notifications for their messages; counted quietly. */
+  muteFriend(pk: string, mute: boolean) {
+    this.patchFriend(pk, { mute: mute || undefined }, true);
+    this.syncSoon();
+  }
   setNote(pk: string, note: string) {
     this.patchFriend(pk, { note: note.trim().slice(0, 32) || undefined }, true);
     this.loreSoon();
@@ -1506,11 +1622,12 @@ export class App {
       text: d.text,
       at: d.at,
       ...(d.f ? { f: d.f } : {}),
+      ...(d.x ? { x: d.x } : {}),
       // feedback may reach somebody who does not know me yet: who I am comes along
       ...(d.fb ? { fb: d.fb, name: me.name, hue: me.hue, hears: me.hears, ver: this.state.info?.version } : {}),
     };
   }
-  sendDm(pk: string, text: string, f?: FileRef, fb?: FeedbackKind) {
+  sendDm(pk: string, text: string, f?: FileRef, fb?: FeedbackKind, x?: Extra) {
     const t = text.trim().slice(0, 4000) || (f ? fileLine(f) : '');
     if (!t) return;
     const d: Dm = {
@@ -1521,6 +1638,7 @@ export class App {
       state: 'sending',
       ...(f ? { f } : {}),
       ...(fb ? { fb } : {}),
+      ...(x ? { x } : {}),
     };
     this.putDm(pk, d);
     if (this.several) this.signal.mail(this.state.me.pk, { ...this.dmWire(d), t: 'mine', to: pk });
@@ -1562,7 +1680,14 @@ export class App {
     if (view.k === 'call' && c?.group && this.group(c.group))
       view = { k: 'group', secret: c.group, ch: chatOf(c.ch ?? '') };
     const id = view.k === 'dm' ? view.pk : view.k === 'group' ? spot(view.secret, view.ch) : '';
+    if (id && this.state.unread[id]) this.opened.set(id, this.state.unread[id]);
+    else if (id && !(this.state.view.k === view.k && JSON.stringify(this.state.view) === JSON.stringify(view)))
+      this.opened.delete(id);
     this.up({ view, ...(id && this.state.unread[id] ? { unread: { ...this.state.unread, [id]: 0 } } : {}) });
+    if (id && this.state.mentions[id]) {
+      const { [id]: _seen, ...mentions } = this.state.mentions;
+      this.up({ mentions });
+    }
   }
   private reading(id: string) {
     const v = this.state.view;
@@ -2052,6 +2177,10 @@ export class App {
     if (d?.t === 'dev') this.otherDevice(d);
     else if (d?.t === 'mine') this.mineElsewhere(d);
     else if (d?.t === 'sync') this.syncIn(d);
+    else if (d?.t === 'minex' && isPk(d.to) && this.friend(d.to)) {
+      const a = readAct({ ...d.a, who: this.state.me.pk });
+      if (a) this.putActs('d:' + d.to, [a]);
+    } else if (d?.t === 'stk') this.stickersIn(d);
   }
 
   // ---- one identity, several devices --------------------------------------------------------------------------------------
@@ -2117,6 +2246,7 @@ export class App {
       at: num(d.at, 0, Date.now() + 6e4, Date.now()),
       ...(f ? { f } : {}),
       ...(isFeedback(d.fb) ? { fb: d.fb } : {}),
+      ...(readExtra(d.x) ? { x: readExtra(d.x) } : {}),
     });
   }
   private forget(k: 'f' | 'g', id: string) {
@@ -2479,14 +2609,16 @@ export class App {
             at: num(d.at, 0, Date.now() + 6e4, Date.now()),
             ...(file ? { f: file } : {}),
             ...(isFeedback(d.fb) ? { fb: d.fb } : {}),
+            ...(readExtra(d.x) ? { x: readExtra(d.x) } : {}),
           };
           if (this.putDm(from, m)) {
             if (file && (file.s <= AUTO_BYTES || file.u)) void this.getFile(file, from);
             this.heardTyping(placeKey({ k: 'd', pk: from }), from, false);
             this.count(from);
             // a pile of old mail after a long time away is counted, not announced one by one
-            if (!late || Date.now() - m.at < 3600e3)
+            if ((!late || Date.now() - m.at < 3600e3) && !f?.mute)
               this.notify(this.nameOf(from), m.text, { k: 'dm', pk: from }, this.friend(from)?.av);
+            if (m.x?.v && file && !m.text) void this.hearVoice({ k: 'd', pk: from }, m.id, file, from);
             if (file && m.text === fileLine(file)) break;
             void (this.state.call ? Promise.resolve() : this.pushLore({ kind: 'friend', id: from }))
               .then(() => this.translateText(m.text, this.aroundDm(from, m.id)))
@@ -2495,6 +2627,12 @@ export class App {
                 else this.askOut(from, m.id, m.text);
               });
           }
+        }
+        break;
+      case 'dmx':
+        if (isFriend) {
+          const a = readAct({ ...d.a, who: from });
+          if (a) this.putActs('d:' + from, [a]);
         }
         break;
       case 'trq':
@@ -2554,6 +2692,11 @@ export class App {
         const g = this.state.groups.find(x => groupProof(x.secret) === d.g);
         if (!g) break;
         if (Array.isArray(d.m)) this.addGroup(g.secret, d.m.slice(0, 80), false, from);
+        if (Array.isArray(d.ga))
+          this.putActs(
+            'g:' + g.secret,
+            d.ga.slice(0, 400).flatMap((a: unknown) => readAct(a, groupProof(g.secret)) ?? []),
+          );
         this.takeRecs(g.secret, d.p, d.f, from);
         this.takeMeta(from, g, d.meta);
         const b = background(d.lore);
@@ -2643,6 +2786,7 @@ export class App {
           lore: g.lore?.at ?? 0,
           p: digest(g.recs ?? []),
           f: g.founder,
+          ad: actsDigest(this.state.acts['g:' + g.secret] ?? []),
           ...(ask ? { have: inventory(this.state.gmsgs[g.secret] ?? []) } : {}),
         });
   }
@@ -2687,7 +2831,10 @@ export class App {
       if (!was || now - was.seen > 2 * GROUP_BEAT)
         setTimeout(() => this.beat(Array.isArray(d.have), secret), 500 + Math.random() * 1500);
     } else if (d.t === 'gm') this.addGroup(secret, [d.m], true, from);
-    else if (d.t === 'gtyp') this.heardTyping(placeKey({ k: 'g', secret, ch: str(d.c, 8) }), from, !!d.on);
+    else if (d.t === 'ga') {
+      const a = readAct(d.a, groupProof(secret));
+      if (a && a.who === from) this.putActs('g:' + secret, [a]);
+    } else if (d.t === 'gtyp') this.heardTyping(placeKey({ k: 'g', secret, ch: str(d.c, 8) }), from, !!d.on);
     else if (d.t === 'gmeta') this.takeMeta(from, g, d);
     else if (d.t === 'glore') {
       const b = background(d);
@@ -2700,8 +2847,15 @@ export class App {
       m = Array.isArray(d.have) ? missing(this.state.gmsgs[g.secret] ?? [], d.have, old) : [],
       recs = !old && !!g.recs?.length && d.p !== digest(g.recs),
       meta = (g.metaAt ?? 0) > num(d.meta, 0, 1e15, 0),
-      lore = (g.lore?.at ?? 0) > num(d.lore, 0, 1e15, 0);
-    if (!(m.length || meta || lore || recs) || Math.random() > 3 / Math.max(3, this.around(g.secret).length)) return;
+      lore = (g.lore?.at ?? 0) > num(d.lore, 0, 1e15, 0),
+      mine = this.state.acts['g:' + g.secret] ?? [],
+      // they know acts (0.6.5) and have other ones: the newest of mine that fit, they keep what they have
+      ga = typeof d.ad === 'string' && d.ad !== actsDigest(mine) ? fitting(mine, 20_000) : [];
+    if (
+      !(m.length || meta || lore || recs || ga.length) ||
+      Math.random() > 3 / Math.max(3, this.around(g.secret).length)
+    )
+      return;
     const msg = {
       t: 'gsync',
       g: groupProof(g.secret),
@@ -2709,6 +2863,7 @@ export class App {
       ...(meta ? { meta: this.metaOf(g) } : {}),
       ...(lore ? { lore: g.lore } : {}),
       ...(recs ? { p: g.recs, f: g.founder } : {}),
+      ...(ga.length ? { ga } : {}),
     };
     setTimeout(() => this.signal.send(to, msg, 15e3), 200 + Math.random() * 900);
   }
@@ -2773,13 +2928,13 @@ export class App {
     const now = this.group(secret)!;
     this.signal.broadcast(secret, { t: 'gmeta', ...this.metaOf(now) }); // for versions before 0.3.0
   }
-  sendGroup(secret: string, text: string, ch?: string, picture?: Uint8Array, f?: FileRef) {
+  sendGroup(secret: string, text: string, ch?: string, picture?: Uint8Array, f?: FileRef, x?: Extra) {
     const t = text.trim();
     if (!t && !picture && !f) return;
     this.groupStat(secret);
     const p = picture && pictureHash(picture);
     if (picture && p) this.keepPicture(p, picture);
-    const m = signMessage(secret, this.sk, t, Date.now(), ch || undefined, p, f);
+    const m = signMessage(secret, this.sk, t, Date.now(), ch || undefined, p, f, x);
     this.learnWord(t, { kind: 'group', id: secret });
     this.addGroup(secret, [m]);
     this.signal.broadcast(secret, { t: 'gm', m: wire(m) });
@@ -2807,7 +2962,13 @@ export class App {
       if (this.state.call?.group === secret && (this.state.call.ch ?? '') === (m.c ?? ''))
         this.putChat({ id: m.id.slice(0, 16), who: m.who, text: clean(m.text), at: m.at, mine: m.who === me });
       if (m.who === me) continue;
+      if (m.x?.v && m.f && !m.text) void this.hearVoice({ k: 'g', secret, ch: m.c ?? '' }, m.id, m.f, m.who);
       this.count(spot(secret, m.c));
+      if (this.mentionsMe(m.x)) {
+        if (!this.reading(spot(secret, m.c))) this.up({ mentions: { ...this.state.mentions, [spot(secret, m.c)]: 1 } });
+        if (live && g.mute)
+          this.notify(g.name, `${this.nameOf(m.who)}: ${clean(m.text)}`, { k: 'group', secret, ch: m.c }, g.av);
+      }
       void this.translateGroup(secret, m);
     }
     const last = fresh.filter(m => m.who !== me).at(-1);
@@ -2848,6 +3009,213 @@ export class App {
     this.up({ gmsgs: { ...this.state.gmsgs, [secret]: l } });
     void jt.save('gmsgs', this.state.gmsgs);
     this.patchChat(id.slice(0, 16), out);
+  }
+
+  // ---- what is done with messages after they were written (0.6.5, net/acts.ts) -----------------------------------------------
+  private mentionsMe(x?: Extra) {
+    return !!x?.at && (x.at.includes(this.state.me.pk) || x.at.includes('all'));
+  }
+  /** React, correct, withdraw, pin or vote. */
+  act(w: Where, to: string, k: ActKind, v = '') {
+    const at = Date.now();
+    if (w.k === 'd') {
+      const a: Act = { id: token(12), who: this.state.me.pk, at, to, k, v };
+      this.putActs('d:' + w.pk, [a]);
+      const { who: _me, ...out } = a;
+      this.signal.mail(w.pk, { t: 'dmx', a: out });
+      if (this.several) this.signal.mail(this.state.me.pk, { t: 'minex', to: w.pk, a: out });
+    } else if (w.k === 'g') {
+      const a = signAct(groupProof(w.secret), this.sk, { at, to, k, v, ...(w.ch ? { c: w.ch } : {}) });
+      this.putActs('g:' + w.secret, [a]);
+      this.signal.broadcast(w.secret, { t: 'ga', a });
+    }
+  }
+  private putActs(key: string, more: Act[]) {
+    const have = this.state.acts[key] ?? [],
+      all = mergeActs(have, more);
+    if (all === have) return;
+    this.up({ acts: { ...this.state.acts, [key]: all } });
+    void jt.save('acts', this.state.acts);
+    // corrected words of somebody else: translated again
+    const me = this.state.me.pk;
+    for (const a of more) if (a.k === 'e' && a.who !== me && all.includes(a)) void this.translateEdit(key, a);
+  }
+  private async translateEdit(key: string, a: Act) {
+    const out = await this.translateText(a.v);
+    if (!out) return;
+    if (key.startsWith('d:')) {
+      const pk = key.slice(2);
+      if (this.state.dms[pk]?.some(m => m.id === a.to)) this.patchDm(pk, a.to, { out, outOf: a.v });
+    } else {
+      const secret = key.slice(2),
+        l = (this.state.gmsgs[secret] ?? []).map(x => (x.id === a.to ? { ...x, out, outOf: a.v } : x));
+      this.up({ gmsgs: { ...this.state.gmsgs, [secret]: l } });
+      void jt.save('gmsgs', this.state.gmsgs);
+    }
+  }
+  private folded = new Map<string, { acts: Act[]; msgs: unknown; out: Map<string, Outcome> }>();
+  /** What the acts left of each message in a conversation. */
+  outcomes(w: Where): Map<string, Outcome> {
+    const key = actsKey(w),
+      acts = this.state.acts[key] ?? [],
+      msgs = w.k === 'd' ? this.state.dms[w.pk] : w.k === 'g' ? this.state.gmsgs[w.secret] : undefined,
+      was = this.folded.get(key);
+    if (!acts.length || !msgs) return new Map();
+    if (was && was.acts === acts && was.msgs === msgs) return was.out;
+    const me = this.state.me.pk,
+      g = w.k === 'g' ? this.group(w.secret) : undefined,
+      authors =
+        w.k === 'd'
+          ? new Map(this.state.dms[w.pk].map(m => [m.id, m.mine ? me : w.pk]))
+          : new Map((msgs as GroupMsg[]).map(m => [m.id, m.who])),
+      out = fold(acts, {
+        author: id => authors.get(id),
+        // between two friends either may pin; in a group, those who may change it
+        moderates: pk => (g ? this.mayManage(g, pk) : w.k === 'd'),
+      });
+    this.folded.set(key, { acts, msgs, out });
+    return out;
+  }
+  /** A voice message whose writer's computer could not write its words: this one does, when it can, and translates them. */
+  private async hearVoice(w: Where, id: string, f: FileRef, who: string) {
+    if (!this.caps.hear || !(await this.getFile(f, who, w.k === 'g' ? w.secret : undefined))) return;
+    const b = await jt.blobs.read('files', f.h);
+    if (!b) return;
+    const heard = await this.transcribe(new Blob([b as Uint8Array<ArrayBuffer>], { type: f.m }));
+    if (!heard) return;
+    const out = await this.translateText(heard);
+    const p = { heard, ...(out ? { out, outOf: heard } : {}) };
+    if (w.k === 'd') this.patchDm(w.pk, id, p);
+    else if (w.k === 'g') {
+      const l = (this.state.gmsgs[w.secret] ?? []).map(x => (x.id === id ? { ...x, ...p } : x));
+      this.up({ gmsgs: { ...this.state.gmsgs, [w.secret]: l } });
+      void jt.save('gmsgs', this.state.gmsgs);
+    }
+  }
+  /** Translate one message again, without the messages around it, which may have misled the first one. */
+  async retranslate(w: Where, id: string, text: string) {
+    if (!this.canText) return void this.toast('msg.cant');
+    const out = await this.ai.translate(text, this.state.me.hears[0], {}).catch(() => undefined);
+    if (!out) return void this.toast('msg.cant');
+    if (w.k === 'd') this.patchDm(w.pk, id, { out, outOf: text });
+    else if (w.k === 'g') {
+      const l = (this.state.gmsgs[w.secret] ?? []).map(x => (x.id === id ? { ...x, out, outOf: text } : x));
+      this.up({ gmsgs: { ...this.state.gmsgs, [w.secret]: l } });
+      void jt.save('gmsgs', this.state.gmsgs);
+    }
+  }
+  /** A message with words, a file and extras, wherever it goes. */
+  sendTo(w: Where, text: string, o: { f?: FileRef; x?: Extra } = {}) {
+    if (w.k === 'd') this.sendDm(w.pk, text, o.f, undefined, o.x);
+    else if (w.k === 'g') this.sendGroup(w.secret, text, w.ch, undefined, o.f, o.x);
+  }
+  /** Passes messages on to another conversation: their words, pictures and files, marked as passed on. */
+  async forward(to: Where, l: { text: string; p?: string; f?: FileRef; who: string; g?: string }[]) {
+    for (const m of l) {
+      if (m.f && !(await this.getFile(m.f, m.who, m.g))) continue;
+      let f = m.f;
+      // a picture of a group goes on as a file where pictures cannot go
+      if (!f && m.p && this.state.pics[m.p]) {
+        const b = fromB64(this.state.pics[m.p].split(',')[1]);
+        if (to.k === 'g') {
+          this.sendGroup(to.secret, m.text, to.ch, b, undefined, { fw: 1 });
+          continue;
+        }
+        f = await this.box.addBytes(b, 'picture.webp', 'image/webp');
+      }
+      if (f || m.text) this.sendTo(to, f && m.f && m.text === fileLine(m.f) ? '' : m.text, { f, x: { fw: 1 } });
+    }
+  }
+
+  // ---- stickers -----------------------------------------------------------------------------------------------------------
+  /** Adds a picture or a file of a message to my stickers. */
+  async addSticker(f: { h: string; m: string; s: number }) {
+    const l = this.state.stickers.filter(x => x.h !== f.h);
+    this.saveStickers([{ ...f, at: Date.now() }, ...l].slice(0, 300));
+  }
+  /** Pictures the person chose: kept as they are, animations too, when small enough; others drawn again. */
+  async importStickers(files: File[]) {
+    let n = 0;
+    for (const file of files.slice(0, 60)) {
+      if (!file.type.startsWith('image/')) continue;
+      const raw = file.size <= STICKER_BYTES ? file : undefined,
+        b = raw ?? (await this.stickerPicture(file));
+      if (!b) continue;
+      const f = await this.box.add(b, 'sticker').catch(() => undefined);
+      if (!f) continue;
+      await this.addSticker({ h: f.h, m: raw ? file.type : 'image/webp', s: f.s });
+      n++;
+    }
+    if (!n) this.toast('pic.bad', 'bad');
+    return n;
+  }
+  private async stickerPicture(f: Blob): Promise<Blob | undefined> {
+    try {
+      const img = await createImageBitmap(f),
+        k = Math.min(1, 512 / Math.max(img.width, img.height)),
+        c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * k));
+      c.height = Math.max(1, Math.round(img.height * k));
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      const b = await new Promise<Blob | null>(r => c.toBlob(r, 'image/webp', 0.85));
+      return b && b.size <= STICKER_BYTES ? b : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  removeSticker(h: string) {
+    this.saveStickers(this.state.stickers.filter(x => x.h !== h));
+  }
+  private saveStickers(l: Sticker[], tell = true) {
+    this.up({ stickers: l });
+    void jt.save('stickers', l);
+    if (tell) this.stickersOut();
+  }
+  sendSticker(w: Where, st: Sticker) {
+    this.sendTo(w, '', { f: { h: st.h, n: 'sticker' + extOf(st.m), s: st.s, m: st.m }, x: { s: 1 } });
+    this.saveStickers([{ ...st, at: Date.now() }, ...this.state.stickers.filter(x => x.h !== st.h)], false);
+  }
+  /** The list goes to my other devices; a picture they may lack waits sealed on our server for 14 days, its key only in this letter to myself. */
+  private stickersOut() {
+    if (!this.several) return;
+    clearTimeout(this.stickerTimer);
+    this.stickerTimer = setTimeout(async () => {
+      const l = this.state.stickers.slice(0, 300),
+        fresh = Date.now() - 10 * 864e5;
+      for (const x of l)
+        if ((!x.u || (x.ut ?? 0) < fresh) && this.hasFile(x.h)) {
+          const u = await this.box.upload(x.h);
+          if (u) Object.assign(x, u, { ut: Date.now() });
+        }
+      void jt.save('stickers', this.state.stickers);
+      this.signal.mail(this.state.me.pk, {
+        t: 'stk',
+        dv: this.here.id,
+        l: l.map(({ h, m, s, u, k }) => ({ h, m, s, ...(u ? { u, k } : {}) })),
+        at: Date.now(),
+      });
+    }, 5000);
+  }
+  private stickerTimer?: any;
+  private stickersAt = 0;
+  private stickersIn(d: any) {
+    if (typeof d.dv !== 'string' || d.dv === this.here.id || !Array.isArray(d.l)) return;
+    const at = num(d.at, 0, Date.now() + 6e4, 0);
+    if (at <= this.stickersAt) return;
+    this.stickersAt = at;
+    const l: Sticker[] = d.l.slice(0, 300).flatMap((x: any) => {
+      const f = readFileRef({ ...x, n: 'sticker' });
+      return f && f.m && /^image\//.test(f.m) && f.s <= STICKER_BYTES
+        ? [{ h: f.h, m: f.m, s: f.s, at: 0, ...(f.u ? { u: f.u, k: f.k } : {}) }]
+        : [];
+    });
+    const known = new Map(this.state.stickers.map(x => [x.h, x]));
+    this.saveStickers(
+      l.map((x, i) => ({ ...x, ...known.get(x.h), at: known.get(x.h)?.at ?? at - i })),
+      false,
+    );
+    for (const x of l)
+      if (!this.hasFile(x.h) && x.u) void this.box.get({ h: x.h, n: 'sticker', s: x.s, m: x.m, u: x.u, k: x.k }, []);
   }
 
   // ---- friends whose computer can translate, for those who cannot --------------------------------------------------------------
@@ -4300,16 +4668,22 @@ export class App {
     this.mesh?.send(l.who, { t: 'huh', u: l.uid, q: l.seq });
     this.talk?.again(l.key); // with the words around it, often the half of a sentence it was cut from
   }
-  sendChat(text: string, picture?: Uint8Array) {
+  sendChat(text: string, picture?: Uint8Array, x?: Extra) {
     const t = text.trim().slice(0, 4000),
       c = this.state.call;
     if ((!t && !picture) || !c) return;
+    const w = this.whereOfCall(c);
+    // an answer or a mention: as a message of the friendship, which carries them
+    if (x && w?.k === 'd') {
+      if (t) this.callCount('text');
+      return void this.sendDm(w.pk, t, undefined, undefined, x);
+    }
     if (t) this.callCount('text');
     if (picture) this.callCount('pics');
     this.learnWord(t, this.scope());
     // in a group's room, or with a friend, what is typed belongs to that conversation and stays there
     if (this.group(c.group)) {
-      const m = this.sendGroup(c.group!, t, chatOf(c.ch ?? ''), picture)!;
+      const m = this.sendGroup(c.group!, t, chatOf(c.ch ?? ''), picture, undefined, x)!;
       this.mesh?.sendAll({ t: 'chat', id: m.id.slice(0, 16), text: t, m: wire(m) });
       return;
     }

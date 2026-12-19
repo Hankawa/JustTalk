@@ -11,6 +11,17 @@ export const EAGER = !matchMedia('(pointer: coarse)').matches;
 /** Who may use my voice. A browser cannot speak itself, so "only this computer" would mean nobody there. */
 export const VOICES = jt.web ? (['all', 'none'] as const) : (['all', 'self', 'none'] as const);
 export const GB = (n: number) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(0, Math.round(n / 1e6)) + ' MB');
+/** Any size, small ones too: a speed under a megabyte a second is not 0 MB. */
+export const bytes = (n: number) =>
+  n >= 1e9
+    ? (n / 1e9).toFixed(1) + ' GB'
+    : n >= 1e7
+      ? Math.round(n / 1e6) + ' MB'
+      : n >= 1e6
+        ? (n / 1e6).toFixed(1) + ' MB'
+        : n >= 1e3
+          ? Math.round(n / 1e3) + ' KB'
+          : Math.max(0, Math.round(n)) + ' B';
 
 const PATHS: Record<string, string> = {
   home: 'M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z',
@@ -54,6 +65,7 @@ const PATHS: Record<string, string> = {
   popout: 'M13 5h6v6M19 5l-8 8M16 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1h4',
   min: 'M5 12h14',
   up: 'M12 19V6M6 11l6-6 6 6',
+  dn: 'M12 5v13M6 13l6 6 6-6',
   lower: 'M12 5v13M6 13l6 6 6-6',
   chev: 'M7 10l5 5 5-5',
   max: 'M6 6h12v12H6z',
@@ -71,6 +83,15 @@ const PATHS: Record<string, string> = {
   ban: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM5.600 5.600l12.800 12.800',
   leave: 'M10 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M14 8l4 4-4 4M18 12H9',
   hash: 'M9 4 7 20M17 4l-2 16M4.500 9h16M3.500 15h16',
+  reply: 'M10 8 5 12.500 10 17M5 12.500h9a5 5 0 0 1 5 5V19',
+  forward: 'M14 8l5 4.500-5 4.500M19 12.500h-9a5 5 0 0 0-5 5V19',
+  pin: 'M9 4h6M10 4v5l-3 4h10l-3-4V4M12 13v7',
+  search: 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13ZM15.500 15.500 20 20',
+  undo: 'M8 6 4 10l4 4M4 10h10a5 5 0 0 1 0 10h-3',
+  stop: 'M7 7h10v10H7z',
+  pause: 'M8 6v12M16 6v12',
+  star: 'M12 4l2.400 5 5.400.700-4 3.800 1 5.400L12 16.300 7.200 18.900l1-5.400-4-3.800L9.600 9Z',
+  poll: 'M5 20V11M12 20V5M19 20v-6',
 };
 export const I = ({ n, s = 20 }: { n: string; s?: number }) => (
   <svg

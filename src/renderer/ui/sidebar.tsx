@@ -7,8 +7,10 @@ import { I, IconBtn, Pop, useApp, useT, when } from './common.tsx';
 import { Face, Faces, GroupPic, type Dot } from './face.tsx';
 import { ChannelDialog, ChannelTree } from './channels.tsx';
 import { GroupDialog, GroupMenu, InviteDialog, type GroupTab } from './group.tsx';
-import { More, useMenu } from './menu.tsx';
+import { Item, More, useMenu } from './menu.tsx';
+import { PersonMenu } from './people.tsx';
 import { ShowButton } from './screens.tsx';
+import { snippet } from './msgparts.tsx';
 import { Tiles } from './home.tsx';
 import { KeepSafe } from './web.tsx';
 import { jt } from '../engine-client.ts';
@@ -53,6 +55,8 @@ function GroupItem({ g, t }: { g: Group; t: TFn }) {
     on = s.view.k === 'group' && s.view.secret === g.secret,
     voice = app.inVoice(g.secret),
     m = s.gmsgs[g.secret]?.at(-1),
+    o = m && app.outcomes({ k: 'g', secret: g.secret, ch: '' }).get(m.id),
+    named = Object.keys(s.mentions).some(k => k === g.secret || k.startsWith(g.secret + ':')),
     menu = useMenu(),
     [dlg, setDlg] = useState<string>(),
     close = () => setDlg(undefined);
@@ -68,11 +72,13 @@ function GroupItem({ g, t }: { g: Group; t: TFn }) {
               {t('g.voice', { a: voice.length })}
             </small>
           ) : (
-            <small>{m ? `${app.nameOf(m.who)}: ${m.out ?? m.text}` : t('g.none')}</small>
+            <small>{m ? `${app.nameOf(m.who)}: ${snippet({ ...m, o }, t)}` : t('g.none')}</small>
           )}
         </span>
         <span className="end">
+          {app.pinned('g:' + g.secret) && <I n="pin" s={14} />}
           {voice.length ? <Faces pks={voice} size={20} max={3} /> : m && <time>{when(m.at, s.set.ui)}</time>}
+          {named && <em className="badge at">@</em>}
           <Unread ids={app.channels(g).map(c => spot(g.secret, c.id))} quiet={g.mute} />
         </span>
       </button>
@@ -131,9 +137,37 @@ function VoiceDock() {
   );
 }
 function FriendItem({ f, t }: { f: Friend; t: TFn }) {
+  const menu = useMenu(),
+    pin = app.pinned('d:' + f.pk);
+  return (
+    <div className={'gitem' + (menu.at ? ' menu' : '')} {...menu.bind}>
+      <FriendButton f={f} t={t} />
+      {f.state === 'friend' && (
+        <>
+          <More m={menu} label={t('msg.menu')} />
+          <PersonMenu m={menu} pk={f.pk}>
+            <Item
+              icon="pin"
+              label={t(pin ? 'msg.unpin' : 'msg.pin')}
+              act={() => (menu.close(), app.pin('d:' + f.pk, !pin))}
+            />
+            <Item
+              icon={f.mute ? 'bell' : 'belloff'}
+              label={t(f.mute ? 'g.unmute' : 'g.mute')}
+              act={() => (menu.close(), app.muteFriend(f.pk, !f.mute))}
+            />
+          </PersonMenu>
+        </>
+      )}
+    </div>
+  );
+}
+function FriendButton({ f, t }: { f: Friend; t: TFn }) {
   const s = useApp(),
     on = s.view.k === 'dm' && s.view.pk === f.pk,
     m = s.dms[f.pk]?.at(-1),
+    o = m && app.outcomes({ k: 'd', pk: f.pk }).get(m.id),
+    draft = !on && localStorage['draft:d:' + f.pk],
     live = app.online(f.pk) && f.room;
   return (
     <button className={'item' + (on ? ' on' : '')} onClick={() => app.go({ k: 'dm', pk: f.pk })}>
@@ -141,12 +175,21 @@ function FriendItem({ f, t }: { f: Friend; t: TFn }) {
       <span className="txt">
         <b>{f.name ? app.nameOf(f.pk) : t('f.pending')}</b>
         <small className={live ? 'live' : ''}>
-          {live || f.state === 'out' || !m ? statusOf(f, t) : (m.mine ? t('you') + ': ' : '') + (m.out ?? m.text)}
+          {draft ? (
+            <>
+              <span className="draft">{t('draft')}</span> {draft}
+            </>
+          ) : live || f.state === 'out' || !m ? (
+            statusOf(f, t)
+          ) : (
+            (m.mine ? t('you') + ': ' : '') + snippet({ ...m, o }, t)
+          )}
         </small>
       </span>
       <span className="end">
+        {app.pinned('d:' + f.pk) && <I n="pin" s={14} />}
         {m && <time>{when(m.at, s.set.ui)}</time>}
-        <Unread ids={[f.pk]} />
+        <Unread ids={[f.pk]} quiet={f.mute} />
       </span>
     </button>
   );
@@ -165,9 +208,13 @@ export function Sidebar({ ask }: { ask: Ask }) {
     [menu, setMenu] = useState(false),
     c = s.call,
     requests = s.friends.filter(f => f.state === 'in'),
-    friends = s.friends.filter(f => f.state !== 'in').sort(byPresence),
+    pinned = (k: string) => +app.pinned(k),
+    friends = s.friends
+      .filter(f => f.state !== 'in')
+      .sort((a, b) => pinned('d:' + b.pk) - pinned('d:' + a.pk) || byPresence(a, b)),
     groups = [...s.groups].sort(
       (a, b) =>
+        pinned('g:' + b.secret) - pinned('g:' + a.secret) ||
         app.inVoice(b.secret).length - app.inVoice(a.secret).length ||
         (s.gmsgs[b.secret]?.at(-1)?.at ?? b.at) - (s.gmsgs[a.secret]?.at(-1)?.at ?? a.at),
     );

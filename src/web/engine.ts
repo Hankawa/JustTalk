@@ -139,6 +139,8 @@ export class WebEngine {
     },
     flushStream: a => this.streams.get(a.id)?.flush(),
     translate: a => this.translate(a.text, a.to, a.o ?? {}),
+    // a voice message's words: written by the computer of whoever recorded it, when it can (renderer/app.ts)
+    transcribe: () => ({ text: '' }),
     speak: (a, pcm) => this.speak(a, pcm),
     cancelSpeak: a => {
       const i = this.speaking.get(a.id);

@@ -9,7 +9,18 @@ import { LangFinder, likely } from './langs.tsx';
 import { Back, CopyBtn, I, IconBtn, Pop, Seg, Spin, useApp, useLevel, useStick, useT } from './common.tsx';
 import { Face, hue } from './face.tsx';
 import { Clock, type Ask } from './sidebar.tsx';
-import { Composer, GroupHead, MsgRow, useMembers, type Msg } from './chat.tsx';
+import {
+  Composer,
+  ConvProvider,
+  ForwardDialog,
+  GroupHead,
+  MsgRow,
+  useConv,
+  useConvHere,
+  useMembers,
+  withActs,
+  type Msg,
+} from './chat.tsx';
 import { PersonMenu } from './people.tsx';
 import { useMenu } from './menu.tsx';
 import { Background } from './background.tsx';
@@ -293,7 +304,8 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
     who = app.look(l.who),
     huh = c.huh[l.key],
     learn = c.learn[l.key],
-    ask = mine && !l.live && (l.unsure || !!huh);
+    ask = mine && !l.live && (l.unsure || !!huh),
+    cv = useConvHere();
   const tools = !l.live && edit === undefined && (
     <span className="tools">
       {s.set.replay && (
@@ -307,6 +319,14 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
         />
       )}
       {mine && !l.nonverbal && <IconBtn n="pen" s={15} label={t('fix')} onClick={() => setEdit(l.text)} />}
+      {cv?.w && !l.nonverbal && (
+        <IconBtn
+          n="reply"
+          s={15}
+          label={t('msg.reply')}
+          onClick={() => cv.setReply({ who: l.who, text: (!mine && l.out) || l.text })}
+        />
+      )}
       {!mine && !l.nonverbal && (
         <button className="btn text" disabled={!!huh} onClick={() => app.huh(l)}>
           {t(huh ? 'huh.sent' : 'huh')}
@@ -392,19 +412,26 @@ type Side = 'bg' | undefined;
 const CALL = { k: 'call' } as const;
 type Item = { k: 'm'; at: number; who: string; m: Msg } | { k: 'l'; at: number; who: string; l: Line };
 /** Everything said and written in this conversation, in the order it happened. Said things live only as long as the call; written ones stay. */
-function Timeline({ c, g }: { c: Call; g?: Group }) {
-  const s = useApp(),
-    t = useT(),
+/** What was written in a call's conversation: in the group's channel or between the friends; in a room, only in the call. */
+function typedOf(c: Call, g: Group | undefined, t: (k: string, v?: any) => string): Msg[] {
+  const s = app.state,
     me = s.me.pk,
-    held = (pk: string) => app.blocked(pk) || (!!g && app.place(g).hush.includes(pk)),
+    w = app.whereOfCall(c),
     // a guest who came by a link writes beside the group or the friendship: in the call, never into its history
     aside = (l: Msg[]) =>
       c.chat.some(x => x.aside) ? [...l, ...c.chat.filter(x => x.aside).map(({ system: _s, ...x }) => x)] : l,
-    typed: Msg[] = g
-      ? aside(app.messagesOf(g.secret, chatOf(c.ch ?? '')))
+    l: Msg[] = g
+      ? app.messagesOf(g.secret, chatOf(c.ch ?? ''))
       : c.with
-        ? aside((s.dms[c.with] ?? []).map(d => ({ ...d, who: d.mine ? me : c.with! })))
-        : c.chat.map(x => ({ ...x, system: x.system ? t('call.' + x.text, { a: x.name }) : undefined })),
+        ? (s.dms[c.with] ?? []).map(d => ({ ...d, who: d.mine ? me : c.with! }))
+        : c.chat.map(x => ({ ...x, system: x.system ? t('call.' + x.text, { a: x.name }) : undefined }));
+  return g || c.with ? aside(w ? withActs(w, l) : l) : l;
+}
+function Timeline({ c, g }: { c: Call; g?: Group }) {
+  const s = useApp(),
+    t = useT(),
+    held = (pk: string) => app.blocked(pk) || (!!g && app.place(g).hush.includes(pk)),
+    typed = useConvHere()?.list ?? [],
     items: Item[] = [
       ...typed.filter(m => !held(m.who)).map(m => ({ k: 'm' as const, at: m.at, who: m.who, m })),
       ...(s.set.spoken
@@ -531,7 +558,8 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
     n = people.length + 1,
     watching = c.shows.some(x => x.watching),
     size = watching ? 44 : (n <= 2 ? 120 : n <= 4 ? 100 : n <= 6 ? 84 : 72) - (side || mem.panel.open ? 18 : 0),
-    held = !!g && app.place(g).hush.includes(s.me.pk);
+    held = !!g && app.place(g).hush.includes(s.me.pk),
+    cv = useConv(app.whereOfCall(c), typedOf(c, g, t), g);
   useEffect(() => {
     const k = (d: boolean) => (e: KeyboardEvent) => {
         if (e.code !== 'Space' || (e.target as HTMLElement).matches('input,textarea,select,button,summary')) return;
@@ -558,149 +586,155 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
       </small>
     );
   return (
-    <div className="split">
-      <section className={'call' + (watching ? ' watching' : '')}>
-        {g ? (
-          <GroupHead g={g} ch={group!.ch} panel={mem.panel}>
-            <Clock at={c.since} />
-            {paid}
-          </GroupHead>
-        ) : (
-          <header className="top">
-            <Back />
-            <span className="txt">
-              <b>{c.name}</b>
+    <ConvProvider value={cv}>
+      <div className="split">
+        <section className={'call' + (watching ? ' watching' : '')}>
+          {g ? (
+            <GroupHead g={g} ch={group!.ch} panel={mem.panel}>
               <Clock at={c.since} />
-            </span>
-            {paid}
-            <IconBtn n="note" label={t('bg')} on={side === 'bg'} onClick={() => toggle('bg')} />
-            <button className="btn soft" onClick={() => ask('invite')}>
-              <I n="userplus" s={18} />
-              {t('invite')}
-            </button>
-          </header>
-        )}
-        {c.micError && (
-          <div className="strip bad">
-            <I n="micoff" s={18} />
-            <span className="txt">{t(c.micError === 'NotAllowedError' ? 'mic.denied' : 'mic.none')}</span>
-            <button className="btn soft" onClick={() => void app.mic()}>
-              {t('retry')}
-            </button>
-          </div>
-        )}
-        {c.offerGroup && (
-          <div className="strip">
-            <I n="users" s={18} />
-            <span className="txt">{t('call.group.offer', { a: c.offerGroup })}</span>
-            <button className="btn soft" onClick={() => app.takeGroup()}>
-              {t('call.group.join')}
-            </button>
-          </div>
-        )}
-        {held && <div className="strip bad">{t('m.held.me')}</div>}
-        {c.full && <div className="strip bad">{t('call.full')}</div>}
-        {c.lost && <Lost c={c} />}
-        <Researching c={c} />
-        <DiagTold c={c} />
-        <Keeping c={c} ask={ask} />
-        <Showing c={c} />
-        <Watch c={c} />
-        <div className="stage" data-n={n}>
-          {people.map(p => (p.helper ? <HelperSeat key={p.id} p={p} /> : <Seat key={p.id} p={p} size={size} g={g} />))}
-          {c.ringing && !people.some(p => p.id === c.ringing) && (
-            <div className="seat ringing" style={hue(app.look(c.ringing).hue)}>
-              <span className="bubble">
-                <Face p={app.look(c.ringing)} size={size} />
+              {paid}
+            </GroupHead>
+          ) : (
+            <header className="top">
+              <Back />
+              <span className="txt">
+                <b>{c.name}</b>
+                <Clock at={c.since} />
               </span>
-              <b>{app.nameOf(c.ringing)}</b>
-              <small>{t('call.ringing')}</small>
+              {paid}
+              <IconBtn n="note" label={t('bg')} on={side === 'bg'} onClick={() => toggle('bg')} />
+              <button className="btn soft" onClick={() => ask('invite')}>
+                <I n="userplus" s={18} />
+                {t('invite')}
+              </button>
+            </header>
+          )}
+          {c.micError && (
+            <div className="strip bad">
+              <I n="micoff" s={18} />
+              <span className="txt">{t(c.micError === 'NotAllowedError' ? 'mic.denied' : 'mic.none')}</span>
+              <button className="btn soft" onClick={() => void app.mic()}>
+                {t('retry')}
+              </button>
             </div>
           )}
-          <MySeat c={c} size={size} ask={ask} />
-        </div>
-        {!people.length && !c.ringing && (
-          <div className="alone">
-            <b>{t('call.alone')}</b>
-            {g ? (
-              <small>{t('call.alone.group')}</small>
-            ) : (
-              <CopyBtn text={app.inviteLink(c.secret, c.name)} label={t('invite.copy')} kind="main" />
-            )}
-          </div>
-        )}
-        <Timeline c={c} g={g} />
-        {!held && (
-          <Composer
-            label={t('chat.ph')}
-            send={x => app.sendChat(x)}
-            picture={app.group(c.group) ? b => app.sendChat('', b) : undefined}
-            place={CALL}
-          />
-        )}
-        <footer className="bar">
-          <button
-            className={'ctl' + (c.muted ? ' off' : '')}
-            aria-pressed={c.muted}
-            disabled={s.set.ptt || held}
-            onClick={() => app.setMuted(!c.muted)}
-          >
-            <I n={c.muted ? 'micoff' : 'mic'} s={22} />
-            <span>{s.set.ptt ? t('ptt.hint') : t(c.muted ? 'unmute' : 'mute')}</span>
-          </button>
-          <button
-            className={'ctl' + (s.set.aloud ? '' : ' off')}
-            aria-pressed={s.set.aloud}
-            title={t('aloud.d')}
-            onClick={() => app.setSetting({ aloud: !s.set.aloud })}
-          >
-            <I n={s.set.aloud ? 'speak' : 'cc'} s={22} />
-            <span>{t(s.set.aloud ? 'aloud' : 'aloud.off')}</span>
-          </button>
-          <ShowButton c={c} />
-          <button
-            className={'ctl rec' + (c.rec ? ' on' : '')}
-            aria-pressed={!!c.rec}
-            title={t(c.rec ? 'rec.stop.d' : 'rec.keep.d')}
-            onClick={() => app.keepCall(!c.rec)}
-          >
-            <I n="note" s={22} />
-            <span>{t(c.rec ? 'rec.keeping' : 'rec.keep')}</span>
-          </button>
-          {app.mayResearch && s.set.research && (
-            <button
-              className={'ctl res' + (c.research ? ' on' : '')}
-              aria-pressed={!!c.research}
-              onClick={() => (c.research ? app.researchCall(false) : ask('research'))}
-            >
-              <I n="wave" s={22} />
-              <span>{t(c.research ? 'res.stop' : 'res.btn')}</span>
-            </button>
+          {c.offerGroup && (
+            <div className="strip">
+              <I n="users" s={18} />
+              <span className="txt">{t('call.group.offer', { a: c.offerGroup })}</span>
+              <button className="btn soft" onClick={() => app.takeGroup()}>
+                {t('call.group.join')}
+              </button>
+            </div>
           )}
-          <button className="ctl" onClick={() => ask('settings:audio')}>
-            <I n="gear" s={22} />
-            <span>{t('settings')}</span>
-          </button>
-          <button className="ctl hang" onClick={() => app.hangup()}>
-            <I n="phone" s={22} />
-            <span>{t(g ? 'ch.leave.short' : 'hangup')}</span>
-          </button>
-        </footer>
-        {s.busy && (
-          <p className="busy float">
-            <Spin />
-            {t('ai.starting')}
-          </p>
+          {held && <div className="strip bad">{t('m.held.me')}</div>}
+          {c.full && <div className="strip bad">{t('call.full')}</div>}
+          {c.lost && <Lost c={c} />}
+          <Researching c={c} />
+          <DiagTold c={c} />
+          <Keeping c={c} ask={ask} />
+          <Showing c={c} />
+          <Watch c={c} />
+          <div className="stage" data-n={n}>
+            {people.map(p =>
+              p.helper ? <HelperSeat key={p.id} p={p} /> : <Seat key={p.id} p={p} size={size} g={g} />,
+            )}
+            {c.ringing && !people.some(p => p.id === c.ringing) && (
+              <div className="seat ringing" style={hue(app.look(c.ringing).hue)}>
+                <span className="bubble">
+                  <Face p={app.look(c.ringing)} size={size} />
+                </span>
+                <b>{app.nameOf(c.ringing)}</b>
+                <small>{t('call.ringing')}</small>
+              </div>
+            )}
+            <MySeat c={c} size={size} ask={ask} />
+          </div>
+          {!people.length && !c.ringing && (
+            <div className="alone">
+              <b>{t('call.alone')}</b>
+              {g ? (
+                <small>{t('call.alone.group')}</small>
+              ) : (
+                <CopyBtn text={app.inviteLink(c.secret, c.name)} label={t('invite.copy')} kind="main" />
+              )}
+            </div>
+          )}
+          <Timeline c={c} g={g} />
+          {!held && (
+            <Composer
+              label={t('chat.ph')}
+              send={(x, e) => app.sendChat(x, undefined, e)}
+              picture={app.group(c.group) ? b => app.sendChat('', b) : undefined}
+              place={CALL}
+              members={g?.members.map(m => ({ pk: m.pk, name: app.nameOf(m.pk) }))}
+            />
+          )}
+          <footer className="bar">
+            <button
+              className={'ctl' + (c.muted ? ' off' : '')}
+              aria-pressed={c.muted}
+              disabled={s.set.ptt || held}
+              onClick={() => app.setMuted(!c.muted)}
+            >
+              <I n={c.muted ? 'micoff' : 'mic'} s={22} />
+              <span>{s.set.ptt ? t('ptt.hint') : t(c.muted ? 'unmute' : 'mute')}</span>
+            </button>
+            <button
+              className={'ctl' + (s.set.aloud ? '' : ' off')}
+              aria-pressed={s.set.aloud}
+              title={t('aloud.d')}
+              onClick={() => app.setSetting({ aloud: !s.set.aloud })}
+            >
+              <I n={s.set.aloud ? 'speak' : 'cc'} s={22} />
+              <span>{t(s.set.aloud ? 'aloud' : 'aloud.off')}</span>
+            </button>
+            <ShowButton c={c} />
+            <button
+              className={'ctl rec' + (c.rec ? ' on' : '')}
+              aria-pressed={!!c.rec}
+              title={t(c.rec ? 'rec.stop.d' : 'rec.keep.d')}
+              onClick={() => app.keepCall(!c.rec)}
+            >
+              <I n="note" s={22} />
+              <span>{t(c.rec ? 'rec.keeping' : 'rec.keep')}</span>
+            </button>
+            {app.mayResearch && s.set.research && (
+              <button
+                className={'ctl res' + (c.research ? ' on' : '')}
+                aria-pressed={!!c.research}
+                onClick={() => (c.research ? app.researchCall(false) : ask('research'))}
+              >
+                <I n="wave" s={22} />
+                <span>{t(c.research ? 'res.stop' : 'res.btn')}</span>
+              </button>
+            )}
+            <button className="ctl" onClick={() => ask('settings:audio')}>
+              <I n="gear" s={22} />
+              <span>{t('settings')}</span>
+            </button>
+            <button className="ctl hang" onClick={() => app.hangup()}>
+              <I n="phone" s={22} />
+              <span>{t(g ? 'ch.leave.short' : 'hangup')}</span>
+            </button>
+          </footer>
+          {s.busy && (
+            <p className="busy float">
+              <Spin />
+              {t('ai.starting')}
+            </p>
+          )}
+        </section>
+        {mem.aside}
+        {side === 'bg' && (
+          <aside className="panel">
+            <IconBtn n="x" label={t('close')} kind="shut" onClick={() => setSide(undefined)} />
+            <h2>{t('bg')}</h2>
+            <Background key={c.secret} scope={app.scope()!} />
+          </aside>
         )}
-      </section>
-      {mem.aside}
-      {side === 'bg' && (
-        <aside className="panel">
-          <IconBtn n="x" label={t('close')} kind="shut" onClick={() => setSide(undefined)} />
-          <h2>{t('bg')}</h2>
-          <Background key={c.secret} scope={app.scope()!} />
-        </aside>
-      )}
-    </div>
+        <ForwardDialog />
+      </div>
+    </ConvProvider>
   );
 }

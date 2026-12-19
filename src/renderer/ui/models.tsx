@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { app, type State } from '../app.ts';
 import { LANG } from '../../shared/langs.ts';
 import { filesFor, PACKS, type PackId, type Stage } from '../../shared/catalog.ts';
-import { GB, I, Spin, useApp, useT, VOICES } from './common.tsx';
+import { bytes, GB, I, Spin, useApp, useT, VOICES } from './common.tsx';
 import { Face } from './face.tsx';
 
 export const bytesOf = (stages: Stage[]) => filesFor(stages, app.lite).reduce((n, m) => n + m.bytes, 0);
@@ -62,7 +62,7 @@ export function Download({ strip }: { strip?: boolean }) {
         <progress value={d.have / Math.max(1, d.all)} max={1} />
         <small className="num">
           {GB(d.have)} / {GB(d.all)}
-          {!d.check && d.bps > 0 && ` · ${GB(d.bps)}/s`}
+          {!d.check && d.bps > 0 && ` · ${bytes(d.bps)}/s`}
           {!!left && ' · ' + t('dl.min', { a: left })}
           {!!d.friends.length && ' · ' + t('dl.friend', { a: d.friends.join(', ') })}
         </small>

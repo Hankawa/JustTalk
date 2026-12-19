@@ -11,7 +11,15 @@ export type UpdateState =
       bytes: number;
       /** this version no longer works */ must?: boolean;
     }
-  | { state: 'downloading'; version: string; notes: string; bytes: number; percent: number; bps: number }
+  | {
+      state: 'downloading';
+      version: string;
+      notes: string;
+      /** what has to come over the network: the whole installer, or only its changed parts */ bytes: number;
+      percent: number;
+      /** over the last few seconds; 0 while nothing is known */ bps: number;
+      /** received so far (0.6.5) */ got?: number;
+    }
   | { state: 'ready'; version: string; notes: string; must?: boolean };
 
 const TITLES = {

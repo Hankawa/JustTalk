@@ -27,6 +27,8 @@ export class Updater {
   private must = false;
   private feeds: string[];
   private feed = 0;
+  /** [time, bytes] of the last progress reports */
+  private speed: [number, number][] = [];
   /** `feed`: test rigs only, one address or several separated by commas. */
   constructor(send: (s: UpdateState) => void, feed?: string) {
     this.send = send;
@@ -46,9 +48,23 @@ export class Updater {
       this.set({ state: 'available', version: i.version, notes: this.notes, bytes: this.bytes, must: this.must });
     });
     autoUpdater.on('update-not-available', () => this.set({ state: 'current', at: Date.now() }));
+    // A differential update copies most of the installer from the installed one and downloads only what changed: its progress counts only what it
+    // downloads, in bursts, with an average since the start that sinks while blocks are copied. The speed shown is that of the last few seconds.
     autoUpdater.on('download-progress', p => {
-      if (this.state.state === 'downloading')
-        this.set({ ...this.state, percent: p.percent, bps: p.bytesPerSecond, bytes: p.total || this.bytes });
+      if (this.state.state !== 'downloading') return;
+      const now = Date.now(),
+        w = this.speed;
+      w.push([now, p.transferred]);
+      while (w.length > 2 && now - w[0][0] > 4000) w.shift();
+      const [t0, b0] = w[0],
+        bps = now - t0 >= 500 ? Math.max(0, ((p.transferred - b0) * 1000) / (now - t0)) : p.bytesPerSecond;
+      this.set({
+        ...this.state,
+        percent: p.percent,
+        bps: Math.round(bps) || 0,
+        got: p.transferred,
+        bytes: p.total || this.bytes,
+      });
     });
     autoUpdater.on('update-downloaded', i =>
       this.set({ state: 'ready', version: i.version, notes: this.notes, must: this.must }),
@@ -142,7 +158,8 @@ export class Updater {
       await this.check();
     }
     if (this.state.state !== 'available') return;
-    this.set({ ...this.state, state: 'downloading', percent: 0, bps: 0 });
+    this.speed = [];
+    this.set({ ...this.state, state: 'downloading', percent: 0, bps: 0, got: 0 });
     await autoUpdater.downloadUpdate().catch(async e => {
       if (this.state.state !== 'downloading') return;
       // a damaged file is no question of where it came from; anything else may go better from the other place

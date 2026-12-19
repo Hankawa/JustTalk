@@ -13,7 +13,19 @@ import { useMenu } from './menu.tsx';
 
 export type GroupTab = 'about' | 'members' | 'channels' | 'ai';
 /** Behind the name of a group: everything about the group, and about the channel I am looking at. */
-export function GroupMenu({ m, g, ch, open }: { m: MenuHandle; g: Group; ch?: string; open: (d: string) => void }) {
+export function GroupMenu({
+  m,
+  g,
+  ch,
+  open,
+  poll,
+}: {
+  m: MenuHandle;
+  g: Group;
+  ch?: string;
+  open: (d: string) => void;
+  /** a poll can be started in the channel on screen */ poll?: boolean;
+}) {
   const t = useT(),
     may = app.mayManage(g),
     c = ch !== undefined ? app.channel(g, ch) : undefined,
@@ -28,6 +40,7 @@ export function GroupMenu({ m, g, ch, open }: { m: MenuHandle; g: Group; ch?: st
         {g.name}
       </h4>
       <Item icon="userplus" label={t('invite')} act={done(() => open('invite'))} />
+      {poll && <Item icon="poll" label={t('poll.new')} act={done(() => open('poll'))} />}
       <Item icon="gear" label={t('g.settings')} act={done(() => open('about'))} />
       <Item icon="people" label={t('g.people')} act={done(() => open('members'))} />
       {may && <Item icon="plus" label={t('ch.add')} act={done(() => open('newchannel'))} />}
@@ -41,6 +54,11 @@ export function GroupMenu({ m, g, ch, open }: { m: MenuHandle; g: Group; ch?: st
         </>
       )}
       <Part title={t('m.mine')} />
+      <Item
+        icon="pin"
+        label={t(app.pinned('g:' + g.secret) ? 'msg.unpin' : 'msg.pin')}
+        act={done(() => app.pin('g:' + g.secret, !app.pinned('g:' + g.secret)))}
+      />
       <Item
         icon={g.mute ? 'bell' : 'belloff'}
         label={t(g.mute ? 'g.unmute' : 'g.mute')}

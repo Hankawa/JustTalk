@@ -9,7 +9,7 @@ import type { Lang } from '../../shared/langs.ts';
 import { REGIONS, regionName, speaksThere } from '../../shared/regions.ts';
 import { notesFor } from '../../shared/update.ts';
 import { filesFor, type Stage } from '../../shared/catalog.ts';
-import { CopyBtn, Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
+import { bytes, CopyBtn, Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
 import { ProfileEditor } from './profile.tsx';
 import { LangMany, LangOne } from './langs.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
@@ -684,7 +684,8 @@ function About() {
           <span className="txt">
             <progress value={u.percent / 100} max={1} />
             <small className="num">
-              {Math.round(u.percent)}% · {GB(u.bps)}/s
+              {u.got ? `${bytes(u.got)} / ${bytes(u.bytes)}` : `${Math.round(u.percent)}%`}
+              {u.bps > 0 && ` · ${bytes(u.bps)}/s`}
             </small>
           </span>
         </div>

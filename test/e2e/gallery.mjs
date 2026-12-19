@@ -73,7 +73,7 @@ await set({
         state: 'sent',
       },
       { id: '3', mine: true, at: now - 22 * min, text: say[0], state: 'sent' },
-      { id: '4', mine: false, at: now - 21 * min, text: '行くよ、10時ごろ着く', out: say[1] },
+      { id: '4', mine: false, at: now - 21 * min, text: '行くよ、10時ごろ着く', out: say[1], x: { r: '3' } },
       { id: '5', mine: false, at: now - 21 * min + 9e3, text: say[3] },
       { id: '6', mine: true, at: now - 20 * min, text: say[2], state: 'sent' },
       // a file (0.6.1): one here, one still with its sender
@@ -99,6 +99,17 @@ await set({
       },
     ],
     [P[4].pk]: [{ id: '9', mine: false, at: now - 50 * 60 * min, text: ui === 'zh' ? '明天见' : 'See you tomorrow' }],
+  },
+  acts: {
+    ['d:' + P[0].pk]: [{ id: 'act1aa', who: pk('me'), at: now - 20 * min, to: '4', k: 'r', v: '❤️' }],
+    ['g:' + G]: [
+      { id: 'act2aa', who: P[2].pk, at: now - 3 * min, to: 'd', k: 'r', v: '👍' },
+      { id: 'act3aa', who: P[3].pk, at: now - 3 * min, to: 'd', k: 'r', v: '👍' },
+      { id: 'act4aa', who: P[1].pk, at: now - 3 * min, to: 'd', k: 'r', v: '😂' },
+      { id: 'act5aa', who: P[2].pk, at: now - 2 * min, to: 'e', k: 'v', v: '1' },
+      { id: 'act6aa', who: P[0].pk, at: now - 2 * min, to: 'e', k: 'v', v: '1' },
+      { id: 'act7aa', who: P[2].pk, at: now - 2 * min, to: 'b', k: 'p', v: '1' },
+    ],
   },
   gmsgs: {
     [G]: [
@@ -128,6 +139,23 @@ await set({
         at: now - 4 * min,
         text: '土曜の夜、大丈夫です',
         out: ui === 'zh' ? '周六晚上可以' : 'Saturday evening works for me',
+        x: { r: 'c' },
+      },
+      {
+        id: 'e',
+        who: P[1].pk,
+        at: now - 3 * min,
+        text: '📊 몇 시?\n1. 8시\n2. 9시',
+        x: { q: { t: '몇 시에 모일까?', o: ['8시', '9시', '10시'] } },
+      },
+      {
+        id: 'f',
+        who: P[2].pk,
+        at: now - 2 * min,
+        text: 'On my way, the bus is late',
+        out: ui === 'zh' ? '在路上了，公交晚点' : undefined,
+        f: { h: 'e'.repeat(64), n: 'voice-20261219.webm', s: 41_000, m: 'audio/webm' },
+        x: { v: 7 },
       },
     ],
   },
@@ -159,6 +187,27 @@ await shot('rate-done', () => p.locator('.strip.rate .rates button').nth(2).clic
 await set({ rate: undefined });
 await shot('dm', () => go({ k: 'dm', pk: P[0].pk }));
 await shot('group', () => go({ k: 'group', secret: G }));
+await shot('msg-menu', () => p.locator('.msg.typed .bub').last().click({ button: 'right' }));
+await esc();
+await shot('replying', async () => {
+  await p.locator('.msg.typed .bub').nth(1).click({ button: 'right' });
+  await p.locator('.mfloat > button').first().click();
+});
+await shot('stickers', async () => {
+  await p.locator('.composer .anchor .icon').first().click();
+  await p.locator('.emojipanel .tabs button').nth(1).click();
+});
+await esc();
+await shot('emoji', async () => {
+  await p.locator('.composer .anchor .icon').first().click();
+  await p.locator('.emojipanel .tabs button').nth(0).click();
+});
+await esc();
+await shot('search', async () => {
+  await p.keyboard.press('Control+f');
+  await p.locator('.searchbar input').fill(ui === 'zh' ? '周六' : 'Saturday');
+});
+await esc();
 await shot('list-hover', async () => {
   await go({ k: 'home' });
   await p.locator('.gitem').first().hover();

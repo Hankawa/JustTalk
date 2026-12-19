@@ -276,6 +276,10 @@ export class EngineClient {
   enrol(pcm: Float32Array, langs: Lang[]) {
     return this.call<{ profile: VoiceProfile; lang: Lang; text: string }>('enrol', { pcm, langs });
   }
+  /** a voice message's words (16 kHz); empty when nothing here can recognise them */
+  transcribe(pcm: Float32Array, langs: Lang[]) {
+    return this.call<{ text: string; lang?: Lang }>('transcribe', { pcm, langs }, undefined, [pcm.buffer]);
+  }
   voiceFromCall(pcm: Float32Array) {
     return this.call<VoiceProfile | undefined>('voiceFromCall', { pcm });
   }

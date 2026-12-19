@@ -77,6 +77,7 @@ const api: Record<string, (a: any, reply: (m: any) => void) => any> = {
   speak: (a: SpeakRequest, reply) => engine.speak(a, pcm => reply({ pcm })),
   enrol: a => engine.enrol(new Float32Array(a.pcm), a.langs),
   voiceFromCall: a => engine.voiceFromCall(new Float32Array(a.pcm)),
+  transcribe: a => engine.transcribe(new Float32Array(a.pcm), a.langs),
 };
 function attach(port: any) {
   ports.add(port);

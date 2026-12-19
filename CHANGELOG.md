@@ -2,6 +2,24 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.5 – 2026-12-19
+
+Patch: everything new is ignored by earlier versions, which keep working as before; they show answers, polls and voice messages as plain messages and files, and do not see reactions, corrections, withdrawals or pins.
+
+### Messages (`src/net/acts.ts`, PROTOCOL.md)
+- Extras of a message (`x`): the message it answers (`r`), words said in a call it answers (`qt`), mentions (`at`), sticker (`s`), voice message (`v`), poll (`q`), passed on (`fw`). In groups signed apart (kind 25061, `xs`) so that 0.6.4 still checks the message; between friends a field of `dm`
+- Acts: reaction, correction, withdrawal, pin, vote. Signed in groups (kind 25062, `ga`; `ghi.ad` digest, `gsync.ga`), mailed between friends (`dmx`, `minex` to own devices). The newest act per person and kind counts; only the author corrects; the author or a group manager withdraws and pins
+- Stickers are files; the list syncs to own devices (`stk`), pictures through the sealed drop
+- The engine transcribes a voice message (`transcribe`); a desktop that receives one without words transcribes it itself
+
+### Interface
+- Message menu: quick reactions, reply, copy, show original, translate again, edit, forward, pin, add to stickers, save, select, withdraw or remove. A double click answers, the arrow up corrects the last message, Ctrl+F searches the original and the translation
+- New-messages divider, jump to the latest, drafts per conversation (also in the list), pinned bar, @ list in groups, emoji and sticker panel, voice recording in the composer, pictures and videos shown in the line, picture viewer with zoom and arrows, polls (group menu), pictures, files and links beside a conversation, pinned and muted conversations
+- The desktop's content policy allows `blob:` pictures
+
+### Updates
+- The speed shown while downloading an update is that of the last few seconds; differential updates count only what they download and show received/total. Speeds under 1 MB/s are shown in KB/s instead of 0 MB/s (updates and models)
+
 ## 0.6.4 – 2026-12-19
 
 Patch: only between programs and our server; nothing changes between people. Older servers ignore what is new, older programs keep reporting as before.

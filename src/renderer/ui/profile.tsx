@@ -1,4 +1,5 @@
 // Who somebody is: editing my own profile, choosing a picture, and the panel that shows a friend.
+import { Shared, withActs } from './msgparts.tsx';
 import { useEffect, useRef, useState, type PointerEvent as Ptr } from 'react';
 import { app, type Friend } from '../app.ts';
 import { LANG, type Lang } from '../../shared/langs.ts';
@@ -340,6 +341,12 @@ export function FriendPanel({ f, close }: { f: Friend; close: () => void }) {
           <Background key={f.pk} scope={{ kind: 'friend', id: f.pk }} />
         </>
       )}
+      <Shared
+        list={withActs(
+          { k: 'd', pk: f.pk },
+          (s.dms[f.pk] ?? []).map(m => ({ ...m, who: m.mine ? s.me.pk : f.pk })),
+        )}
+      />
       <Sure label={t('f.remove')} sure={t('f.removesure')} act={() => app.removeFriend(f.pk)} />
     </aside>
   );

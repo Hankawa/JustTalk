@@ -1,3 +1,4 @@
+import { Viewer } from './ui/msgparts.tsx';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { app } from './app.ts';
@@ -169,6 +170,7 @@ function Root() {
       {s.cardIn && <CardDialog info={s.cardIn} />}
       {s.invite && s.onboarded && <Invited />}
       {s.incoming && <Incoming key={s.incoming.secret} />}
+      <Viewer />
       {s.toast && (
         <div className={'toast ' + s.toast.kind} role="status" key={s.toast.n}>
           {t(s.toast.text)}

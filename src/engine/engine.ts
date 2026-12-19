@@ -682,6 +682,22 @@ export class Engine extends EventEmitter {
       text: heard.text,
     };
   }
+  /** The words of a voice message (16 kHz), in pieces of 25 s; nothing when this computer cannot recognise speech. */
+  async transcribe(pcm16k: Float32Array, speaks: Lang[]): Promise<{ text: string; lang?: Lang }> {
+    if (!this.hear || this.status().hear !== 'ready') return { text: '' };
+    const step = 16000 * 25,
+      hear = settled(this.hear, new Tongues(speaks)),
+      parts: string[] = [];
+    let lang: Lang | undefined;
+    for (let i = 0; i < pcm16k.length; i += step) {
+      const x = pcm16k.subarray(i, i + step);
+      if (x.length < 16000 * 0.4) break;
+      const h = await hear(x);
+      if (h.text.trim()) parts.push(h.text.trim());
+      lang ??= new Tongues(speaks).of(h.text, h.lang);
+    }
+    return { text: parts.join(' ').slice(0, 4000), ...(lang ? { lang } : {}) };
+  }
   /** With explicit permission, derives a temporary voice from what a participant says during the call. */
   async voiceFromCall(pcm24k: Float32Array): Promise<VoiceProfile | undefined> {
     if (!this.tts || pcm24k.length < RATE * 4) return undefined;

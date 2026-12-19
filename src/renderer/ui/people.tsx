@@ -1,4 +1,5 @@
 // People in a group or a call: who they are, and what can be done about them. What counts only for me and what counts for everybody are kept apart.
+import { Shared, withActs } from './msgparts.tsx';
 import { app, type Group } from '../app.ts';
 import { friendCode } from '../../net/crypto.ts';
 import { roomOf } from '../../net/place.ts';
@@ -211,6 +212,7 @@ export function MembersPanel({ g, close, invite }: { g: Group; close: () => void
         {part(t('online'), on, 'on')}
         {part(t('offline'), off, 'off')}
       </div>
+      <Shared list={withActs({ k: 'g', secret: g.secret, ch: '' }, s.gmsgs[g.secret] ?? [])} g={g.secret} />
     </aside>
   );
 }
