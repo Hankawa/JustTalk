@@ -4,6 +4,7 @@ import type { Lang } from '../shared/langs.ts';
 import type { UpdateState } from '../shared/update.ts';
 import type { CloudState } from '../web/cloud.ts';
 import type { CallRecord, RecordHead } from '../shared/records.ts';
+import { forTranslation } from '../shared/spoken.ts';
 export type { CloudState };
 export type CardInfo = { kind: 'identity'; at: number } | { kind: 'name'; code: string; name: string };
 export interface CardOwner {
@@ -256,8 +257,9 @@ export class EngineClient {
   probe() {
     return this.call<ProbeResult>('probe');
   }
+  /** Everything this client has translated passes here, for itself and for others; spoken versions and decimals go as digits (shared/spoken.ts). */
   translate(text: string, to: Lang, o: any) {
-    return this.call<string>('translate', { text, to, o });
+    return this.call<string>('translate', { text: forTranslation(text), to, o });
   }
   speak(r: SpeakRequest, f: (p: Int16Array) => void) {
     return this.call<{ seconds: number }>('speak', r, f);
