@@ -2,6 +2,20 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.3 – 2026-12-19
+
+Patch: card flag `st` added, `rx` also goes to people who keep diagnostics (`dg`); earlier versions ignore both.
+
+### Changed
+- One stream of events for research recordings and diagnostics (`trail()` in app.ts): diagnostics now write research format 2 (`<call>.events.jsonl`): every line update, `asr` pieces with times, every translation made here (`tr`), `voice`/`voice-end`, `track`/`track-end` with the exact start of each recorder, `person` with `dk`/`st`/`nr`, `consent`, `plan`, `chat`, `talk`, `join`, `leave`, and `rx` from listeners (who now send it to everybody with `dg` as well, unless they refused)
+- Voices synthesised here are kept per speaker and language as Ogg Opus 24 kbit/s (WebCodecs `AudioEncoder`, `src/shared/ogg.ts`), with each sentence's offset (`voice-file.sec`); refusing removes the voices made of that person's words too
+- Feedback: the words go at once; the diagnostics follow in the background as ZIPs of at most 95 MB (first: about, logs, all text; others: sound), each on the drop. A report about a call holds all of it; from Settings, text of all recent calls and sound of whole calls, newest first, up to 200 MB. Drop: 100 MB per file (was 25), 1 GB per address and day
+- Diagnostics cap 1 GB on the desktop, 100 MB in a browser
+- Research and training use: setting `study` (off by default, "Also help improve" in the one-time notice, Settings › Privacy) sends `st`; the feedback form has a separate tick for the report, following that setting
+
+### Added
+- `test/e2e/diagcall.mjs`: a real call with models, checks the report's events, the Ogg file (ffprobe) and the tracks
+
 ## 0.6.2 – 2026-12-19
 
 Patch: card flag `dk` added; earlier versions never send it, so their voices are not kept, and they ignore it.

@@ -856,5 +856,11 @@
   "diag.notmine": "Jangan simpan milik saya",
   "diag.ok": "Oke",
   "diag.let": "Orang lain boleh menyimpan suara dan ucapan saya untuk masukan",
-  "diag.let.d": "Di perangkat mereka, selama beberapa hari. Dikirim ke pengembang hanya jika mereka mengirim masukan. Jika mati, tidak ada yang menyimpan apa pun dari Anda."
+  "diag.let.d": "Di perangkat mereka, selama beberapa hari. Dikirim ke pengembang hanya jika mereka mengirim masukan. Jika mati, tidak ada yang menyimpan apa pun dari Anda.",
+  "fb.study": "Boleh juga dipakai untuk memperbaiki JustChat (riset dan pelatihan model)",
+  "fb.size": "Sekitar {a}; dikirim di latar belakang setelah pesan Anda.",
+  "fb.sent.files": "Terkirim. Diagnostik menyusul di latar belakang; biarkan JustChat terbuka sampai selesai. Hankawa tetap menerimanya walau sedang offline, dan balasannya datang sebagai pesan langsung.",
+  "diag.study": "Suara dan ucapan saya boleh dipakai untuk memperbaiki JustChat",
+  "diag.study.d": "Dari panggilan yang dikirim seseorang sebagai masukan, Hankawa juga boleh memakai ucapan Anda beserta pengenalan dan terjemahannya untuk riset dan melatih model. Hanya bagian orang yang mengizinkan ini. Mati kecuali Anda menyalakannya.",
+  "diag.alsohelp": "Ikut bantu memperbaiki"
 }

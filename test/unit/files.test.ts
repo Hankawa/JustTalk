@@ -95,7 +95,7 @@ test('the drop keeps sealed files in pieces, hands them out once complete, and n
     d = new Drop(dir, 3 * PIECE);
   try {
     assert.ok('error' in d.create(10, 'a'), 'too small to be sealed');
-    assert.ok('error' in d.create(26 * 1024 * 1024, 'a'), 'too large');
+    assert.ok('error' in d.create(101 * 1024 * 1024, 'a'), 'too large');
     const r = d.create(PIECE + 100, 'a');
     assert.ok(!('error' in r));
     const { id, w } = r as { id: string; w: string };
@@ -201,27 +201,37 @@ test('diagnostics keep themselves: sound for two days, text for seven, and never
   assert.deepEqual([...files.keys()].sort(), ['c4.mic-1.webm', 'c5.mic-1.webm', 'c6.lines.jsonl']);
   const total = [...files.values()].reduce((s, x) => s + x.b.length, 0);
   assert.ok(total <= DIAG_CAP);
-  // lines are written once they are final, again when their translation comes, and not at all while off
+  // the same events as a research recording, each with its time; a report of one call in parts the server takes
   files.clear();
   d.begin({ app: 'test' });
-  const line = { key: 'a:1:1', who: 'p'.repeat(64), uid: 1, seq: 1, at: now, text: 'hola', live: true, sec: 1 };
-  d.line(line, { mine: false, name: 'Ana' });
-  d.line({ ...line, live: false }, { mine: false, name: 'Ana' });
-  d.line({ ...line, live: false }, { mine: false, name: 'Ana' });
-  d.line({ ...line, live: false, out: 'hello', state: 'done' }, { mine: false, name: 'Ana' });
-  d.end();
-  await new Promise(r => setTimeout(r, 50));
-  const log = new TextDecoder()
-    .decode([...files].find(([n]) => n.endsWith('.lines.jsonl'))![1].b)
+  const line = { key: 'p:1:1', who: 'p'.repeat(64), uid: 1, seq: 1, at: now, text: 'hola', live: false, sec: 1 };
+  d.event({ ev: 'line', ...line });
+  d.event({ ev: 'asr', stream: 'p'.repeat(64), uid: 1, seq: 1, text: 'hola', asrMs: 120 });
+  d.event({ ev: 'tr', s: 'p'.repeat(64), u: 1, q: 1, lang: 'en', text: 'hello', ms: 80 });
+  const id = d.end({})!;
+  await d.summary();
+  const ev = new TextDecoder()
+    .decode(files.get(`${id}.events.jsonl`)!.b)
     .trim()
-    .split('\n');
-  assert.equal(log.length, 2);
-  assert.equal(JSON.parse(log[1]).out, 'hello');
-  assert.equal(JSON.parse(log[0]).who, 'pppppppp', 'others by a short key, not their whole identity');
-  // the bundle holds what was ticked, and always what the program is
-  const z = await d.bundle(new Set(['lines']), { app: 'test' }),
-    names = new TextDecoder('latin1').decode(z);
-  assert.ok(names.includes('about.json') && names.includes('.lines.jsonl') && !names.includes('.webm'));
+    .split('\n')
+    .map(l => JSON.parse(l));
+  assert.deepEqual(
+    ev.map(e => e.ev),
+    ['line', 'asr', 'tr', 'end'],
+  );
+  assert.ok(
+    ev.every(e => typeof e.now === 'number' && typeof e.at === 'number'),
+    'every event has its time',
+  );
+  assert.equal(ev[0].at, now, 'a line keeps its own time, when it was said');
+  const { PART_BYTES } = await import('../../src/renderer/diag.ts');
+  files.set(`${id}.me-1.webm`, { b: new Uint8Array(PART_BYTES - 1000), at: now });
+  files.set(`${id}.pppppppp-1.webm`, { b: new Uint8Array(5000), at: now });
+  const parts = await d.bundle({ app: 'test' }, { id, since: now - 6e4, end: now });
+  assert.equal(parts.length, 2, 'a long call is sent whole, in parts');
+  const first = new TextDecoder('latin1').decode(parts[0]);
+  assert.ok(first.includes('about.json') && first.includes('.events.jsonl') && first.includes('.meta.json'));
+  assert.ok(parts.every(p => p.length <= PART_BYTES + 4096));
   d.on = false;
   files.clear();
   d.begin({});
@@ -237,30 +247,57 @@ test('a rating after a call is only a count of the day, and only one of three', 
   assert.deepEqual(got, ['rate.3', 'rate.1', 'rate.web.1', 'rate.2']);
 });
 
-test('somebody who says no in a call: what was kept of them in it goes, voice and lines, and nothing else', async () => {
+test('somebody who says no in a call: what was kept of them in it goes, voice, the voices made of their words, lines, and nothing else', async () => {
   const files = (globalThis as any).window.jt.blobs,
     { Diag } = await import('../../src/renderer/diag.ts'),
-    d = new Diag();
+    d = new Diag(),
+    A = 'a'.repeat(64),
+    B = 'b'.repeat(64);
   await files.drop('diag');
   d.on = true;
   d.begin({});
   await d.summary(); // what begin() writes is on its way
-  const id = (await files.list('diag')).find((x: any) => x.name.endsWith('.meta.json')).name.split('.')[0],
-    line = (who: string, k: string) => ({ key: k, who, uid: 1, seq: 1, at: 1, text: 'x', live: false, sec: 1 });
-  d.line(line('a'.repeat(64), '1'), { mine: false, name: 'A' });
-  d.line(line('b'.repeat(64), '2'), { mine: false, name: 'B' });
-  d.line(line('m'.repeat(64), '3'), { mine: true, name: 'Me' });
-  await files.put('diag', `${id}.aaaaaaaa-1.webm`, new Uint8Array(10));
-  await files.put('diag', `${id}.bbbbbbbb-1.webm`, new Uint8Array(10));
-  d.refuse('aaaaaaaa');
+  const id = (await files.list('diag')).find((x: any) => x.name.endsWith('.meta.json')).name.split('.')[0];
+  d.event({ ev: 'line', key: 'x1', who: A, text: 'a' });
+  d.event({ ev: 'line', key: 'x2', who: B, text: 'b' });
+  d.event({ ev: 'rx', from: B, k: `${A}:1:1`, text: 'a' });
+  d.event({ ev: 'tr', s: B, u: 1, q: 1, text: 'b' });
+  for (const n of [
+    `${id}.aaaaaaaa-1.webm`,
+    `${id}.bbbbbbbb-1.webm`,
+    `${id}.heard-1.webm`,
+    `${id}.tts-aaaaaaaa-en.ogg`,
+    `${id}.me-1.webm`,
+  ])
+    await files.put('diag', n, new Uint8Array(10));
+  d.refuse(A);
+  d.event({ ev: 'line', key: 'x3', who: A, text: 'after' });
   await d.summary();
-  const names = (await files.list('diag')).map((x: any) => x.name),
-    lines = new TextDecoder()
-      .decode(await files.read('diag', `${id}.lines.jsonl`))
+  const names = (await files.list('diag')).map((x: any) => x.name).sort(),
+    kept = new TextDecoder()
+      .decode(await files.read('diag', `${id}.events.jsonl`))
       .trim()
       .split('\n')
-      .map(l => JSON.parse(l).who);
-  assert.ok(!names.includes(`${id}.aaaaaaaa-1.webm`) && names.includes(`${id}.bbbbbbbb-1.webm`));
-  assert.deepEqual(lines, ['bbbbbbbb', 'me']);
+      .map(l => JSON.parse(l).key ?? JSON.parse(l).ev);
+  assert.deepEqual(
+    names.filter((n: string) => n.endsWith('.webm') || n.endsWith('.ogg')),
+    [`${id}.bbbbbbbb-1.webm`, `${id}.me-1.webm`],
+  );
+  assert.deepEqual(kept, ['x2', 'tr']);
   d.end();
+});
+
+test('Ogg pages as players read them: the CRC of RFC 3533 and lacing for long packets', async () => {
+  const { oggCrc, oggPage, opusHead } = await import('../../src/shared/ogg.ts');
+  assert.equal(oggCrc(new TextEncoder().encode('123456789')), 0x89a1897f);
+  const head = opusHead(7, 24000);
+  assert.equal(new TextDecoder().decode(head.subarray(0, 4)), 'OggS');
+  assert.equal(head[5], 2, 'the first page begins the stream');
+  const p = oggPage([new Uint8Array(300), new Uint8Array(10)], { serial: 7, seq: 2, granule: 960, last: true });
+  assert.deepEqual([...p.subarray(26, 30)], [3, 255, 45, 10]);
+  assert.equal(p[5], 4);
+  // the stored CRC is that of the page with its CRC field as zero
+  const copy = p.slice();
+  copy.fill(0, 22, 26);
+  assert.equal(new DataView(p.buffer).getUint32(22, true), oggCrc(copy));
 });

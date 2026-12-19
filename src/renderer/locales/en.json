@@ -856,5 +856,11 @@
   "diag.notmine": "Don't keep mine",
   "diag.ok": "OK",
   "diag.let": "Others may keep my voice and words for feedback",
-  "diag.let.d": "On their own device, for a few days. Sent to the developer only if they send feedback. Off: no one keeps anything of you."
+  "diag.let.d": "On their own device, for a few days. Sent to the developer only if they send feedback. Off: no one keeps anything of you.",
+  "fb.study": "Also let it be used to improve JustChat (research and model training)",
+  "fb.size": "About {a}; it is sent in the background after your message.",
+  "fb.sent.files": "Sent. The diagnostics follow in the background; keep JustChat open until they are through. Hankawa gets everything even if he is offline, and his answer comes as a direct message.",
+  "diag.study": "Let my voice and words help improve JustChat",
+  "diag.study.d": "From calls someone sends as feedback, Hankawa may also use what you said, and how it was recognised and translated, for research and to train the models. Only parts of people who allowed this. Off unless you switch it on.",
+  "diag.alsohelp": "Also help improve"
 }

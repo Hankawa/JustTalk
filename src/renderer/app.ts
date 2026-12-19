@@ -91,7 +91,7 @@ import { makeT, UI_LANGS, type UiLang } from './i18n.ts';
 import type { UpdateState } from '../shared/update.ts';
 import type { CallRecord, RecLine, RecordHead } from '../shared/records.ts';
 import { isDeveloper, mayResearch, Research } from './research.ts';
-import { Diag, type CallScope, type DiagKind } from './diag.ts';
+import { Diag, type CallScope } from './diag.ts';
 
 export interface Settings {
   mic: string;
@@ -121,6 +121,7 @@ export interface Settings {
   /** keep recent logs, call lines and voices for fault reports (renderer/diag.ts), 0.6.1 */ diag: boolean;
   /** others may keep my voice and words in theirs (`dk`, 0.6.2); off: `nr` in every call */ letDiag: boolean;
   /** was told once what diagnostics keep, in a call (0.6.2) */ diagTold: boolean;
+  /** what others keep of me, and reports I send, may also be used to improve JustChat: research, evaluation, training (`st`, 0.6.3) */ study: boolean;
   ptt: boolean;
   device: string;
   /** system notifications while the window is not in front */
@@ -254,6 +255,7 @@ export interface Person extends Look {
   noRec?: boolean;
   /** keeps recent diagnostics of this call on their computer (0.6.1, renderer/diag.ts) */ diag?: boolean;
   /** lets the others keep their voice and words in diagnostics (0.6.2, `dk`); earlier versions never say so */ keepOk?: boolean;
+  /** and lets them be used to improve JustChat (0.6.3, `st`) */ study?: boolean;
 }
 export interface ChatMsg {
   id: string;
@@ -462,6 +464,7 @@ const DEF: Settings = {
   diag: true,
   letDiag: true,
   diagTold: false,
+  study: false,
   ptt: false,
   device: 'auto',
   notify: true,
@@ -990,7 +993,8 @@ export class App {
       this.diag.on = p.diag;
       if (!p.diag) void this.diag.clear(); // switched off: what was kept goes as well
     }
-    if (p.diag !== undefined || p.letDiag !== undefined) this.mesh?.sendAll(this.card());
+    if (p.diag !== undefined || p.letDiag !== undefined || p.study !== undefined) this.mesh?.sendAll(this.card());
+    if (p.study !== undefined) this.trail({ ev: 'consent', who: this.state.me.pk, st: p.study });
     if (p.pace !== undefined) void this.ai.call('pace', { pace: p.pace }).catch(() => {});
     if (
       p.voiceShare !== undefined ||
@@ -2851,7 +2855,7 @@ export class App {
       line = `plan me=${who(me.id)} gpu=${e?.onGpu ? 1 : 0} slow=${e?.slow ? 1 : 0} | ${people} | ${plan}`;
     if (line === this.planLog) return;
     this.planLog = line;
-    this.research?.event({ ev: 'plan', line });
+    this.trail({ ev: 'plan', line });
     void jt.log(line).catch(() => {});
   }
   // ---- the paid service, for browsers when nobody else can do it ------------------------------------------------------------------
@@ -3515,6 +3519,8 @@ export class App {
     this.diag.on = s.diag;
     this.diag.begin({
       place: [...new Set([this.group(at.group)?.name, name])].filter(Boolean).join(' · '),
+      who: this.state.me.pk,
+      study: s.study,
       app: this.state.info?.version,
       web: !!jt.web,
       kind,
@@ -3713,11 +3719,10 @@ export class App {
     }
     for (const k of this.diag.tracks) if (!keys.has(k)) this.diag.track(k, undefined, false);
   }
-  private diagLine(l: Line) {
-    const c = this.state.call,
-      mine = l.who === this.state.me.pk;
-    if (!c || (!mine && c.people.find(p => p.id === l.who)?.noRec)) return;
-    this.diag.line(l, { mine, name: mine ? this.state.me.name : this.nameOf(l.who) });
+  /** One event of the call, for a research recording and for diagnostics alike (renderer/research.ts, diag.ts). */
+  private trail(e: Record<string, unknown>) {
+    this.research?.event(e);
+    this.diag.event(e);
   }
   /** what goes with every bundle: version, abilities and settings, nothing about other people */
   private about() {
@@ -3776,11 +3781,15 @@ export class App {
     this.signal.send(from, { t: 'fok', ...this.meCard() }, 30e3);
   }
   /** Sends feedback, with what the person chose of the diagnostics. Asks for nothing more: the form said what goes where. */
+  /** Sends feedback. The words go at once (mailed like any message); with `attach`, the diagnostics follow as files, whole calls in parts of at
+   *  most PART_BYTES, each on the server's drop when it fits, uploaded in the background. `study`: the sender also lets this report be used to
+   *  improve JustChat; it says so in the report, beside what each person in its calls allowed. */
   async sendFeedback(
     kind: FeedbackKind,
     text: string,
-    kinds: DiagKind[],
+    attach: boolean,
     call?: CallScope,
+    study = false,
   ): Promise<'ok' | 'off' | 'failed'> {
     const to = await this.developer();
     if (!to) return 'off';
@@ -3792,23 +3801,27 @@ export class App {
     // their name, in case the developer is not online to say it himself
     if (!this.friend(to)?.name) this.patchFriend(to, { name: 'Hankawa' }, true);
     const words = text.trim().slice(0, 4000);
-    try {
-      if (!kinds.length) this.sendDm(to, words, undefined, kind);
-      else {
-        const b = await this.diag.bundle(new Set(kinds), { ...this.about(), ...(call ? { call } : {}) }, call),
-          name = `JustChat-${kind}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.zip`;
-        await this.sendFile(
-          { k: 'd', pk: to },
-          new File([b as Uint8Array<ArrayBuffer>], name, { type: 'application/zip' }),
-          words,
-          kind,
-          true,
-        );
-      }
-    } catch {
-      return 'failed';
-    }
-    void jt.log?.(`feedback sent: ${kind}, with ${kinds.join(' ') || 'nothing attached'}`).catch(() => {});
+    this.sendDm(to, words, undefined, kind);
+    if (attach)
+      void (async () => {
+        const parts = await this.diag.bundle(
+            { ...this.about(), ...(call ? { call } : {}), study: { sender: study } },
+            call,
+          ),
+          base = `JustChat-${kind}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`;
+        for (const [i, b] of parts.entries()) {
+          const name = parts.length > 1 ? `${base}-${i + 1}of${parts.length}.zip` : `${base}.zip`;
+          await this.sendFile(
+            { k: 'd', pk: to },
+            new File([b as Uint8Array<ArrayBuffer>], name, { type: 'application/zip' }),
+            '',
+            kind,
+            true,
+          );
+        }
+        void jt.log?.(`feedback diagnostics sent: ${parts.length} part(s)`).catch(() => {});
+      })().catch(() => this.toast(this.t('fb.failed'), 'bad'));
+    void jt.log?.(`feedback sent: ${kind}${attach ? ', diagnostics follow' : ', words only'}`).catch(() => {});
     return 'ok';
   }
   diagSummary(call?: CallScope) {
@@ -3889,6 +3902,8 @@ export class App {
   private voiced = new Set<string>();
   /** What this computer made for others, for the recording: every translation, and every voice as it went out (one raw file per language). */
   private researchTrace(e: Record<string, unknown>, pcm?: Int16Array) {
+    if (pcm) this.diag.voice(e as { s: string; u: number; q: number; n?: number; lang?: string }, pcm);
+    else this.diag.event(e);
     const r = this.research;
     if (!r) return;
     if (!pcm) return r.event(e);
@@ -4214,7 +4229,7 @@ export class App {
     const l = this.look(m.who);
     this.patchCall({ chat: [...c.chat, { ...m, name: l.name, hue: l.hue }].slice(-300) });
     this.recChat({ ...m, name: l.name });
-    this.research?.event({ ev: 'chat', ...m });
+    this.trail({ ev: 'chat', ...m });
     return true;
   }
   private patchChat(id: string, out: string) {
@@ -4253,7 +4268,7 @@ export class App {
       // so that everybody here knows (0.4.8; earlier versions ignore it, and are named to the one who keeps it)
       ...(this.state.call?.rec ? { rec: 1 } : {}),
       ...(this.state.call?.research ? { ra: 1 } : {}),
-      ...(this.state.call?.noRec || !s.letDiag ? { nr: 1 } : { dk: 1 }),
+      ...(this.state.call?.noRec || !s.letDiag ? { nr: 1 } : { dk: 1, ...(s.study ? { st: 1 } : {}) }),
       // keeps recent diagnostics of this call here: the lines as text, my own microphone (0.6.1; earlier versions ignore it)
       ...(this.diag.active ? { dg: 1 } : {}),
       // the group whose voice channel this is, for those who came by a link that only names the room (0.4.10; earlier versions ignore it)
@@ -4310,7 +4325,7 @@ export class App {
     if (p.plain) this.talk?.plain.add(id);
     this.lostSoon();
     this.patchCall({ ringing: undefined, people: [...c.people.filter(x => x.id !== id), p] });
-    this.research?.event({ ev: 'join', who: id });
+    this.trail({ ev: 'join', who: id });
     this.applyTune(id);
     this.company();
     this.loreSoon();
@@ -4322,7 +4337,7 @@ export class App {
     this.remote.delete(id);
     setTimeout(() => this.diagTracks(), 0); // their voice ends here, and what was played may now be kept
     this.research?.stop(id.slice(0, 8));
-    this.research?.event({ ev: 'leave', who: id });
+    this.trail({ ev: 'leave', who: id });
     this.talk?.leave(id);
     /* drops their voice from memory too */ if (this.listening.delete(id)) this.ai.closeStream(id);
     this.mixer.remove(id);
@@ -4414,7 +4429,18 @@ export class App {
         this.pictures.want(id, card.av);
         this.loreSoon();
         if (!person.ready) this.system('joined', { ...person, name });
-        this.research?.event({ ev: 'person', who: id, name, hears, ver: card.ver, caps: k, from: m.from });
+        this.trail({
+          ev: 'person',
+          who: id,
+          name,
+          hears,
+          ver: card.ver,
+          caps: k,
+          from: m.from,
+          dk: !!m.dk,
+          st: !!m.st,
+          nr: !!m.nr,
+        });
         if (!!m.ra !== !!person.researching) {
           this.patchPerson(id, { researching: !!m.ra });
           if (m.ra || person.ready) this.system(m.ra ? 'res.on' : 'res.off', { ...person, name });
@@ -4426,9 +4452,13 @@ export class App {
           this.patchPerson(id, { keepOk: !!m.dk });
           this.diagTracks();
         }
+        if (!!m.st !== !!person.study) {
+          this.patchPerson(id, { study: !!m.st });
+          this.trail({ ev: 'consent', who: id, st: !!m.st });
+        }
         if (!!m.nr !== !!person.noRec) {
           this.patchPerson(id, { noRec: !!m.nr });
-          if (m.nr) this.diag.refuse(id.slice(0, 8));
+          if (m.nr) this.diag.refuse(id);
           if (m.nr && this.research) this.system('res.skip', { ...person, name });
           this.researchTracks();
         }
@@ -4461,7 +4491,7 @@ export class App {
         this.patchPerson(id, { muted: !!m.on, talking: false });
         break;
       case 'talk':
-        this.research?.event({ ev: 'talk', who: id, on: !!m.on, u });
+        this.trail({ ev: 'talk', who: id, on: !!m.on, u });
         // for somebody heard here, the lines carry this engine's numbers; theirs would land on other sentences
         if (!this.listening.has(id)) this.mark(id, u, !!m.on);
         this.patchPerson(id, { talking: !!m.on });
@@ -4484,9 +4514,9 @@ export class App {
         }
         break;
       case 'rx':
-        // what reached them, for my research recording; only while I record, and only what they chose to send (docs/research/20)
-        if (this.research && typeof m.k === 'string')
-          this.research.event({
+        // what reached them, for my research recording or my diagnostics; only what they chose to send (docs/research/20)
+        if ((this.research || this.diag.active) && typeof m.k === 'string')
+          this.trail({
             ev: 'rx',
             from: id,
             k: m.k.slice(0, 160),
@@ -4710,7 +4740,14 @@ export class App {
   private rxSeen = new Map<string, { final: number; out?: number; voice?: number; sent?: boolean }>();
   private rxTrack(l: Line) {
     const c = this.state.call;
-    if (!c || c.noRec || l.who === this.state.me.pk || !c.people.some(p => p.researching)) return;
+    if (
+      !c ||
+      c.noRec ||
+      !this.state.set.letDiag ||
+      l.who === this.state.me.pk ||
+      !c.people.some(p => p.researching || (p.diag && !p.helper))
+    )
+      return;
     const now = Date.now();
     let x = this.rxSeen.get(l.key);
     if (!x && !l.live) this.rxSeen.set(l.key, (x = { final: now }));
@@ -4724,8 +4761,9 @@ export class App {
       const k = this.state.call;
       if (!k || k.noRec) return;
       const v = k.lines.find(y => y.key === l.key) ?? l;
+      // to whoever records this call for research, and to whoever keeps its diagnostics (0.6.3): what reached me, so that they can tell later
       for (const p of k.people)
-        if (p.researching)
+        if (p.researching || (p.diag && !p.helper))
           this.mesh?.send(p.id, {
             t: 'rx',
             k: v.key,
@@ -4753,8 +4791,7 @@ export class App {
     if (!c) return;
     this.rxTrack(l);
     this.recLine(l);
-    this.diagLine(l);
-    this.research?.event({ ev: 'line', ...l });
+    this.trail({ ev: 'line', ...l });
     if (l.gone) return this.patchCall({ lines: c.lines.filter(x => x.key !== l.key) });
     const i = c.lines.findIndex(x => x.key === l.key);
     this.patchCall({ lines: i >= 0 ? c.lines.map((x, k) => (k === i ? l : x)) : [...c.lines, l].slice(-200) });
@@ -4989,7 +5026,7 @@ export class App {
       this.talk?.tentative(who(d.stream), d);
     });
     e.on('piece', p => {
-      this.research?.event({
+      this.trail({
         ev: 'asr',
         stream: p.stream,
         uid: p.uid,

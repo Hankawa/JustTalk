@@ -81,11 +81,13 @@ try {
   await r.page.evaluate(`window.__jt.ask('feedback')`);
   const dlg = r.page.locator('dialog form.feedback');
   await dlg.waitFor({ timeout: 10000 });
+  const ticks = dlg.locator('input[type=checkbox]');
   ok(
-    'one box to write in and one tick, already ticked',
+    'one box to write in; "attach" ticked, "also for improving JustChat" not',
     (await dlg.locator('textarea').count()) === 1 &&
-      (await dlg.locator('input').count()) === 1 &&
-      (await dlg.locator('input[type=checkbox]').isChecked()),
+      (await ticks.count()) === 2 &&
+      (await ticks.nth(0).isChecked()) &&
+      !(await ticks.nth(1).isChecked()),
   );
   await dlg.locator('textarea').fill('The voice stopped after a minute.');
   await dlg.locator('.fbgoes small').first().waitFor({ timeout: 10000 });
@@ -99,9 +101,15 @@ try {
   await dlg.locator('button.btn.main').click();
   await r.page.getByText('Open conversation').waitFor({ timeout: 60000 });
   await r.page.locator('dialog[open] .btn.main').click();
-  const sent = await r.state(`s => s.dms[${J(hpk)}]?.[0]`);
-  ok('sent as a direct message with its bundle on the server', sent?.fb === 'note' && !!sent?.f?.u, J(sent?.f));
-  await r.wait(`s => s.dms[${J(hpk)}]?.[0]?.state === 'stored'`, 20000);
+  // the words go at once, the diagnostics follow as a file of their own
+  await r.wait(`s => s.dms[${J(hpk)}]?.some(m => m.fb && m.f)`, 60000);
+  const sent = await r.state(`s => s.dms[${J(hpk)}].find(m => m.fb && m.f)`);
+  ok(
+    'sent as direct messages, the words and then the bundle on the server',
+    sent?.fb === 'note' && !!sent?.f?.u,
+    J(sent?.f),
+  );
+  await r.wait(`s => s.dms[${J(hpk)}]?.every(m => m.state === 'stored')`, 20000);
   ok('the message waits in the mailbox', true);
   ok(
     'the developer is a friend on the way',
@@ -124,10 +132,10 @@ try {
   const dpk = await d.state(s => s.me.pk);
   // the desktop program does not use our server here (publicRelays off): no drop, the bundle waits on this computer
   await asDeveloper(d, hpk, { feedback: hpk });
-  const dr = await d.page.evaluate(`window.__jt.sendFeedback('idea', '能不能加个暗色的图标？', ['logs'])`);
+  const dr = await d.page.evaluate(`window.__jt.sendFeedback('idea', '能不能加个暗色的图标？', true)`);
   ok('the desktop program sends feedback too', dr === 'ok', dr);
-  await d.wait(`s => s.dms[${J(hpk)}]?.[0]?.state === 'stored'`, 20000);
-  const df = await d.state(`s => s.dms[${J(hpk)}][0].f`);
+  await d.wait(`s => s.dms[${J(hpk)}]?.some(m => m.f) && s.dms[${J(hpk)}].every(m => m.state === 'stored')`, 30000);
+  const df = await d.state(`s => s.dms[${J(hpk)}].find(m => m.f).f`);
   ok('its bundle stays with it: no server of ours', !!df && !df.u, J(df));
 
   // ---- the developer comes back -----------------------------------------------------------------------------------------------------
@@ -137,13 +145,13 @@ try {
     init: `Object.defineProperty(window, '__jt', { configurable: true, get() { return this.__app; }, set(a) { a.isDeveloper = pk => pk === ${J(hpk)}; this.__app = a; } });`,
   });
   await h.wait(s => s.relays.some(r => r.up), 20000);
-  await h.wait(`s => s.dms[${J(rpk)}]?.some(m => m.fb === 'note')`, 60000);
+  await h.wait(`s => s.dms[${J(rpk)}]?.some(m => m.fb === 'note' && m.f)`, 60000);
   ok('the feedback reached him from the mailbox', true);
   ok(
     'and the sender is his friend, with their name',
     await h.state(`s => s.friends.some(f => f.pk === ${J(rpk)} && f.state === 'friend' && f.name === 'Mia')`),
   );
-  const fr = await h.state(`s => s.dms[${J(rpk)}].find(m => m.fb === 'note').f`);
+  const fr = await h.state(`s => s.dms[${J(rpk)}].find(m => m.fb === 'note' && m.f).f`);
   await hasFile(h, fr.h);
   ok('the bundle came from the server, whole', (await fileHash(h, fr.h)) === fr.h);
   const inside = await h.page.evaluate(
@@ -165,7 +173,7 @@ try {
   await sleep(800);
   await h.shot('feedback-received');
 
-  await h.wait(`s => s.dms[${J(dpk)}]?.some(m => m.fb === 'idea')`, 60000);
+  await h.wait(`s => s.dms[${J(dpk)}]?.some(m => m.fb === 'idea' && m.f)`, 60000);
   ok('the desktop feedback reached him as well', true);
   await hasFile(h, df.h);
   ok('its bundle came directly from the desktop program', (await fileHash(h, df.h)) === df.h);
@@ -242,7 +250,7 @@ try {
   await r.page.getByText('Open conversation').waitFor({ timeout: 60000 });
   await r.page.locator('dialog[open] .btn.main').click();
   await h.wait(`s => s.dms[${J(rpk)}]?.some(m => m.fb === 'bug' && m.f)`, 60000);
-  const cf = await h.state(`s => s.dms[${J(rpk)}].find(m => m.fb === 'bug').f`);
+  const cf = await h.state(`s => s.dms[${J(rpk)}].find(m => m.fb === 'bug' && m.f).f`);
   await hasFile(h, cf.h);
   const cin = await h.page.evaluate(
     `(async () => new TextDecoder('latin1').decode(await jt.blobs.read('files', ${J(cf.h)})))()`,
@@ -272,7 +280,7 @@ try {
   const wdlg = r.page.locator('dialog form.feedback');
   await wdlg.waitFor({ timeout: 10000 });
   await wdlg.locator('textarea').fill('Only words this time.');
-  await wdlg.locator('input[type=checkbox]').uncheck();
+  await wdlg.locator('input[type=checkbox]').first().uncheck();
   const ws = await wdlg.locator('.fbgoes').innerText();
   ok('unticked: the form says only the message goes', !/logs|voices|calls/.test(ws), ws);
   await wdlg.locator('button.btn.main').click();

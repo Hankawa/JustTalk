@@ -1,7 +1,8 @@
 // Feedback to the developer (0.6.1): one box to say what happened, one button. The message goes to Hankawa as a direct message and he becomes a
-// friend, so the conversation can go on there. "Attach diagnostics" is ticked: then everything the diagnostics kept goes along (renderer/diag.ts),
-// of the call that just ended or of recent ones, and the line above the button says what that is, from which calls, and who receives it; pressing
-// Send is the consent. Unticked, only the words go (0.6.2). Nothing goes before Send.
+// friend, so the conversation can go on there. "Attach diagnostics" is ticked: then what the diagnostics kept goes along (renderer/diag.ts), the call
+// that just ended or recent ones, whole, in the background after the words; the line above the button says what that is, from which calls, how
+// much and who receives it, and pressing Send is the consent. Unticked, only the words go (0.6.2). A second tick, off unless the person allowed it
+// in Settings, also lets this report be used to improve JustChat (research and training, 0.6.3). Nothing goes before Send.
 import { useEffect, useState } from 'react';
 import { app, type FeedbackKind } from '../app.ts';
 import type { CallScope, DiagKind } from '../diag.ts';
@@ -11,6 +12,8 @@ type Sum = Awaited<ReturnType<typeof app.diagSummary>>;
 const KINDS: DiagKind[] = ['logs', 'lines', 'audio'];
 const has = (s: Sum | undefined, k: DiagKind) =>
   !!s && (k === 'logs' ? s.logs > 0 : k === 'lines' ? s.calls > 0 : s.audioSec > 0);
+const size = (n: number) =>
+  n >= 1e6 ? Math.max(1, Math.round(n / 1e6)) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 
 /** `call`: about the call that just ended (after rating it), with what was kept of that call only. */
 export function FeedbackDialog({
@@ -24,6 +27,7 @@ export function FeedbackDialog({
     t = useT(),
     [text, setText] = useState(''),
     [attach, setAttach] = useState(true),
+    [study, setStudy] = useState(st0.set.study),
     [sum, setSum] = useState<Sum>(),
     [to, setTo] = useState<string | null | undefined>(null),
     [st, setSt] = useState<'form' | 'sending' | 'done' | 'failed'>('form');
@@ -43,7 +47,7 @@ export function FeedbackDialog({
     kind: FeedbackKind = call?.r === 1 ? 'bug' : 'note';
   const send = async () => {
     setSt('sending');
-    const r = await app.sendFeedback(kind, text, kinds, call).catch(() => 'failed' as const);
+    const r = await app.sendFeedback(kind, text, kinds.length > 0, call, study).catch(() => 'failed' as const);
     setSt(r === 'ok' ? 'done' : 'failed');
   };
   if (st === 'done')
@@ -52,7 +56,7 @@ export function FeedbackDialog({
         <div className="stack">
           <p className="good">
             <I n="check" s={18} />
-            {t('fb.sent')}
+            {t(kinds.length ? 'fb.sent.files' : 'fb.sent')}
           </p>
           <div className="acts end">
             {to && (
@@ -97,6 +101,12 @@ export function FeedbackDialog({
           <input type="checkbox" checked={attach} onChange={e => setAttach(e.target.checked)} />
           <span>{t('fb.attach')}</span>
         </label>
+        {attach && (
+          <label className="row check fbattach">
+            <input type="checkbox" checked={study} onChange={e => setStudy(e.target.checked)} />
+            <span>{t('fb.study')}</span>
+          </label>
+        )}
         {to === undefined ? (
           <p className="warn">{t('fb.off')}</p>
         ) : (
@@ -115,6 +125,7 @@ export function FeedbackDialog({
                 })}
               </small>
             )}
+            {!!kinds.length && !!sum && <small>{t('fb.size', { a: size(sum.bytes + sum.logs) })}</small>}
             {kinds.includes('audio') && <small>{t('fb.voices')}</small>}
           </div>
         )}

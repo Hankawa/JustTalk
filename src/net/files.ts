@@ -13,8 +13,8 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 
 /** largest file that is sent at all; a browser keeps it in its own storage */
 export const MAX_FILE = 100 * 1024 * 1024;
-/** largest file that waits on the server for somebody who is offline */
-export const MAX_DROP = 25 * 1024 * 1024;
+/** largest file that waits on the server for somebody who is offline; a report of a long call comes in parts of this size (renderer/diag.ts) */
+export const MAX_DROP = 100 * 1024 * 1024;
 /** how long it waits there, the same days as the drop on the server */
 export const DROP_DAYS = 14;
 const BLOCK = 64 << 10;

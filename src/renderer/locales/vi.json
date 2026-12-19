@@ -856,5 +856,11 @@
   "diag.notmine": "Đừng giữ của tôi",
   "diag.ok": "Đã hiểu",
   "diag.let": "Cho phép người khác giữ giọng và lời tôi nói để góp ý",
-  "diag.let.d": "Trên thiết bị của họ, trong vài ngày. Chỉ gửi đến nhà phát triển khi họ gửi góp ý. Tắt: không ai giữ gì của bạn."
+  "diag.let.d": "Trên thiết bị của họ, trong vài ngày. Chỉ gửi đến nhà phát triển khi họ gửi góp ý. Tắt: không ai giữ gì của bạn.",
+  "fb.study": "Cho phép dùng thêm để cải thiện JustChat (nghiên cứu và huấn luyện mô hình)",
+  "fb.size": "Khoảng {a}; được gửi ngầm sau tin nhắn của bạn.",
+  "fb.sent.files": "Đã gửi. Thông tin chẩn đoán được gửi tiếp ở chế độ nền; đừng đóng JustChat cho đến khi xong. Hankawa vẫn nhận được dù đang ngoại tuyến, và câu trả lời sẽ đến dưới dạng tin nhắn riêng.",
+  "diag.study": "Cho phép giọng nói và lời tôi giúp cải thiện JustChat",
+  "diag.study.d": "Trong các cuộc gọi được ai đó gửi làm góp ý, Hankawa cũng có thể dùng lời bạn nói, phần nhận dạng và bản dịch của nó để nghiên cứu và huấn luyện mô hình. Chỉ phần của những người đã cho phép. Tắt cho đến khi bạn tự bật.",
+  "diag.alsohelp": "Cùng giúp cải thiện"
 }

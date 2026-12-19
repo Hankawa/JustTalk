@@ -475,11 +475,14 @@ function DiagTold({ c }: { c: Call }) {
     t = useT();
   if (s.set.diagTold || !c.people.some(p => !p.helper)) return null;
   return (
-    <div className="strip keeps">
+    <div className="strip keeps told">
       <I n="info" s={18} />
       <span className="txt">{t('diag.told')}</span>
       <button className="btn text" onClick={() => app.setSetting({ letDiag: false, diagTold: true })}>
         {t('diag.notmine')}
+      </button>
+      <button className="btn text" onClick={() => app.setSetting({ study: true, diagTold: true })}>
+        {t('diag.alsohelp')}
       </button>
       <button className="btn soft" onClick={() => app.setSetting({ diagTold: true })}>
         {t('diag.ok')}

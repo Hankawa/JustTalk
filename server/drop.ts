@@ -9,7 +9,7 @@ import { limiter, log } from './util.ts';
 
 export const PIECE = 56 * 1024;
 /** net/files.ts MAX_DROP, sealed: 12 bytes of nonce and 16 of tag more */
-export const MAX = 25 * 1024 * 1024 + 28;
+export const MAX = 100 * 1024 * 1024 + 28;
 export const DAYS = 14;
 const UNFINISHED_MS = 3600e3;
 const isId = (s: string) => /^[0-9A-Za-z_-]{24}$/.test(s);
@@ -78,7 +78,7 @@ export class Drop {
     const now = Date.now(),
       b = this.bytes.get(who);
     if (!b || now - b.t > 864e5) this.bytes.set(who, { n: s, t: now });
-    else if ((b.n += s) > 400 * 1024 * 1024) return { error: 'slow-down' };
+    else if ((b.n += s) > 1024 * 1024 * 1024) return { error: 'slow-down' };
     const id = randomBytes(18).toString('base64url'),
       w = randomBytes(18).toString('base64url'),
       m: Meta = { s, n: Math.ceil(s / PIECE), at: now, w: createHash('sha256').update(w).digest('hex') };
