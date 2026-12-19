@@ -911,5 +911,7 @@
   "poll.many": "{a} người đã chọn · chọn nhiều",
   "mention.all": "mọi người",
   "draft": "Bản nháp:",
-  "media.title": "Ảnh, tệp và liên kết"
+  "media.title": "Ảnh, tệp và liên kết",
+  "move.wait": "Cài xong và mở ra là tiếp tục ngay bằng tài khoản của bạn, cuộc gọi cũng nối tiếp",
+  "move.call": "Cuộc gọi “{a}” sẽ tiếp tục ở đây."
 }

@@ -13,7 +13,7 @@ import { SettingsView } from './ui/settings.tsx';
 import { Onboarding } from './ui/onboarding.tsx';
 import { AddFriend, CallInvite, Incoming, Invited, JoinRoom, NewGroup } from './ui/dialogs.tsx';
 import { CardDialog, Elsewhere, HandoffDialog, HandoffWait } from './ui/card.tsx';
-import { Download, GiveModels, Helping, progress, Upgrade, VoiceNotes } from './ui/models.tsx';
+import { Download, GiveModels, Helping, Offer, progress, Upgrade, VoiceNotes } from './ui/models.tsx';
 import { KeepSafe, Start } from './ui/web.tsx';
 import './styles.css';
 import { KeptStrip, RecordsDialog, ResearchAsk } from './ui/records.tsx';
@@ -144,7 +144,7 @@ function Root() {
             <Helping />
             <VoiceNotes />
             <KeepSafe ask={ask} at="page" />
-            {jt.web ? null : app.outdated && !progress(s) ? <Upgrade /> : <Download strip />}
+            {jt.web ? null : app.outdated && !progress(s) ? <Upgrade /> : progress(s) ? <Download strip /> : <Offer />}
             <Stage ask={ask} />
           </div>
         </main>

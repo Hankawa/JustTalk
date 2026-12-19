@@ -591,6 +591,26 @@ ipcMain.handle('app:background', (_e, p: Partial<typeof background>) => {
   );
 });
 
+/** Installed just now from a browser that is moving its account here (0.6.6): the installer it downloaded carries a short code in its name
+ *  (net/handoff.ts). Only file names are looked at, only in the downloads folder, only before anybody uses this program, and only for three hours. */
+function movedHere(): string | undefined {
+  try {
+    const dir = (E2E && arg('downloads')) || app.getPath('downloads'),
+      now = Date.now(),
+      found = fs
+        .readdirSync(dir)
+        .flatMap(n => {
+          const m = /^JustChat-Setup-[\d.]+-([a-z2-9]{16})(?: \(\d+\))?\.exe$/.exec(n);
+          if (!m) return [];
+          const at = fs.statSync(path.join(dir, n)).mtimeMs;
+          return now - at < 3 * 3600e3 ? [{ code: m[1], at }] : [];
+        })
+        .sort((a, b) => b.at - a.at);
+    return found[0] && `justtalk://move/${found[0].code}`;
+  } catch {
+    return undefined;
+  }
+}
 // ---- start and end ------------------------------------------------------------------------------------------------------------
 const takeLink = (argv: string[]) => {
   // links of both names: justtalk:// from before, justchat:// from now on
@@ -612,6 +632,7 @@ else {
     Menu.setApplicationMenu(null);
     store.load();
     takeLink(process.argv);
+    if (!pendingLink && !store.all().onboarded) pendingLink = movedHere();
     handleCapture();
     const ok = new Set([
       'media',

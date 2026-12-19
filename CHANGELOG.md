@@ -2,6 +2,20 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.6 – 2026-12-19
+
+Patch: earlier desktop programs ignore move codes; earlier versions receive moving pictures as files, as before.
+
+### From the browser to the desktop program
+- `MoveHint` (home, and in a call after its first minute, browsers on Windows): one click leaves the account and the current call in the mailboxes under a 16-character code (`moveToApp`, `fromCode`, letters for 180 minutes, every `ho` piece carries `g`) and opens `get.html#latest~<code>`, which saves `JustChat-Setup-<version>-<code>.exe`; then "Open in the desktop app" (`justchat://move/<code>`)
+- A desktop program nobody has used yet looks once at the names in the downloads folder (three hours at most) and takes the code as a link (`movedHere` in main.ts); after the confirmation it joins the call (`resume`), and the browser leaves it as any older device does
+- A card carries the languages even when they were only guessed (`hears` stored when onboarding ends and before a card is made)
+- A desktop program without its engine offers the recommended pack on top of the page (`Offer`), never in a call
+
+### Pictures that move
+- `shared/anim.ts` tells GIF, animated WebP and APNG from still pictures; moving ones go as files in groups too, unchanged; stickers keep moving up to 3 MB (still ones up to 600 KB, bigger ones are drawn again); stickers in groups come by themselves up to that size
+- A browser that cannot write WebP (Safari) sends a picture as a file instead of refusing
+
 ## 0.6.5 – 2026-12-19
 
 Patch: everything new is ignored by earlier versions, which keep working as before; they show answers, polls and voice messages as plain messages and files, and do not see reactions, corrections, withdrawals or pins.

@@ -13,7 +13,10 @@ const T = {
 };
 const L = T[(navigator.language || 'en').slice(0, 2)] || T.en,
   $ = id => document.getElementById(id),
-  file = decodeURIComponent(location.hash.slice(1)),
+  // `<installer>` or `latest`, then `~<code>` when a browser moves its account to the program (0.6.6): the file is saved under a name that carries
+  // the code, where the newly installed program finds it (src/main/main.ts)
+  [asked, code] = decodeURIComponent(location.hash.slice(1)).split('~'),
+  move = /^[a-z2-9]{16}$/.test(code || '') ? code : '',
   PARTS = 6,
   PIECE = 4 << 20;
 $('t').textContent = L[0];
@@ -27,10 +30,13 @@ const fallback = why => {
   $('m').replaceChildren(why + ' ', a, document.createElement('br'), b);
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+let file = asked;
 async function main() {
-  if (!/^JustChat-Setup-[\d.]+\.exe$/.test(file)) return fallback(L[2]);
   // the size and the checksum, from the feed that installed programs read
-  const y = await (await fetch('latest.yml', { cache: 'no-store' })).text(),
+  const y = await (await fetch('latest.yml', { cache: 'no-store' })).text();
+  if (file === 'latest') file = (/^path:\s*(\S+)/m.exec(y) || [])[1] || '';
+  if (!/^JustChat-Setup-[\d.]+\.exe$/.test(file)) return fallback(L[2]);
+  const
     size = +/^\s*size:\s*(\d+)/m.exec(y)[1],
     want = /^\s*sha512:\s*(\S+)/m.exec(y)[1];
   if (!y.includes(file)) return fallback(L[2]);
@@ -76,7 +82,7 @@ async function main() {
   if (new URLSearchParams(location.search).has('dry')) return void ($('m').textContent = L[1] + ' (dry)');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = file;
+  a.download = move ? file.replace(/\.exe$/, `-${move}.exe`) : file;
   document.body.append(a);
   a.click();
   $('m').textContent = L[1];

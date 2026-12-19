@@ -73,6 +73,39 @@ export function Download({ strip }: { strip?: boolean }) {
     </div>
   );
 }
+/** The pack that suits this computer: everything with a graphics card or a strong processor, else captions. */
+export function recommended(s: State): PackId {
+  const ram = s.info?.ramGB ?? 16,
+    gpu = s.engine?.gpus.find(g => !g.integrated && g.totalMB >= 3500);
+  return gpu || ((s.info?.cores ?? 4) >= 12 && ram >= 12) ? 'full' : 'captions';
+}
+/** A desktop program without its engine, as after moving from the browser: the engine, one click away, until it is there or declined. Never in a call,
+ *  where somebody else's computer translates meanwhile. */
+export function Offer() {
+  const s = useApp(),
+    t = useT(),
+    pack = usePack(),
+    [no, setNo] = useState(() => !!localStorage.noOffer);
+  if (s.call || no || !s.engine || progress(s) || app.stageReady('hear') || app.stageReady('translate')) return null;
+  const p = recommended(s),
+    stages = PACKS.find(x => x.id === p)!.stages;
+  return (
+    <div className="strip">
+      <I n="chip" s={18} />
+      <span className="txt">
+        {t('app.hint')}
+        {pack.err && <small className="badtxt"> {pack.err}</small>}
+      </span>
+      <button className="btn main" onClick={() => void pack.go(p)}>
+        <I n="down" s={18} />
+        {t('download')} ({GB(bytesOf([...stages]))})
+      </button>
+      <button className="btn text" onClick={() => setNo(!!(localStorage.noOffer = '1'))}>
+        {t('later')}
+      </button>
+    </div>
+  );
+}
 /** After an update that replaced the recogniser: nothing works until the new one is here, so say it plainly. */
 export function Upgrade() {
   const t = useT(),

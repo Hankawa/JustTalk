@@ -4,7 +4,8 @@ import { app } from '../app.ts';
 import { jt, type CardInfo, type CardOwner } from '../engine-client.ts';
 import { LANG } from '../../shared/langs.ts';
 import { WEB_HOME } from '../../net/crypto.ts';
-import { CopyBtn, Dialog, I, Spin, Sure, Switch, useApp, useT } from './common.tsx';
+import type { Go } from '../../net/handoff.ts';
+import { CopyBtn, Dialog, I, IconBtn, Spin, Sure, Switch, useApp, useT } from './common.tsx';
 import { Character, Face } from './face.tsx';
 
 export type CardKind = 'identity' | 'name';
@@ -125,6 +126,52 @@ async function draw(c: HTMLCanvasElement, kind: CardKind, face: SVGElement | nul
     g.fillText(t('card.identity.keep'), X, 668, 530);
   }
 }
+/** In a browser on a Windows computer: the desktop program, and moving there without starting again. One click downloads it under a name that lets
+ *  the new program take over this account and this call (app.moveToApp); a second button opens it when it is already installed. */
+export function MoveHint({ call }: { call?: boolean }) {
+  const s = useApp(),
+    t = useT(),
+    c = useRef<HTMLCanvasElement>(null),
+    [code, setCode] = useState<string>(),
+    [busy, setBusy] = useState(false);
+  if (!jt.web?.desktop || !s.set.appHint) return null;
+  const get = async () => {
+    setBusy(true);
+    // the tab must open while the click still counts; it learns where to go once the account waits in the mailboxes
+    const tab = open('about:blank', '_blank');
+    const r = await app.moveToApp(await bytes(c.current!)).catch(() => ({ error: 'ho.failed' }));
+    setBusy(false);
+    const to = 'error' in r ? WEB_HOME + 'download/' : `${R2}get.html#latest~${r.code}`;
+    if (tab) tab.location.href = to;
+    else jt.openExternal(to);
+    if (!('error' in r)) setCode(r.code);
+  };
+  return (
+    <div className={'apphint' + (call ? ' strip' : '')}>
+      <span hidden>
+        <CardView kind="identity" at={c} />
+      </span>
+      <I n="chip" s={22} />
+      <span className="txt">
+        <b>{t(code ? 'move.wait' : 'app.hint')}</b>
+        {!call && !code && <small>{t('app.hint.d')}</small>}
+      </span>
+      {code ? (
+        <button className="btn soft" onClick={() => (location.href = `justchat://move/${code}`)}>
+          <I n="popout" s={18} />
+          {t('ho.app')}
+        </button>
+      ) : (
+        <button className="btn soft" disabled={busy} onClick={() => void get()}>
+          {busy ? <Spin /> : <I n="down" s={18} />}
+          {t('about.download')}
+        </button>
+      )}
+      <IconBtn n="x" label={t('app.hint.hide')} onClick={() => app.setSetting({ appHint: false })} />
+    </div>
+  );
+}
+const R2 = 'https://models.justchat.party/download/';
 const bytes = (c: HTMLCanvasElement) =>
   new Promise<Uint8Array>((ok, no) =>
     c.toBlob(b => (b ? void b.arrayBuffer().then(a => ok(new Uint8Array(a))) : no(new Error('canvas'))), 'image/png'),
@@ -482,7 +529,7 @@ function SaveCard({ close }: { close: () => void }) {
   );
 }
 /** A card was chosen or dropped onto the window. */
-export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity' }> & { pw?: string } }) {
+export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity' }> & { pw?: string; go?: Go } }) {
   const s = useApp(),
     t = useT(),
     [pw, setPw] = useState(''),
@@ -530,6 +577,7 @@ export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity
           </div>
           <p className={who.replaces !== undefined ? 'warn' : 'sub'}>
             {who.replaces !== undefined ? t('id.replaces', { a: who.replaces }) : t(who.same ? 'id.same' : 'id.moves')}
+            {info.go && ' ' + t('move.call', { a: info.go.name || t('room') })}
           </p>
           {err && <p className="warn">{t(err)}</p>}
           <div className="acts end">
@@ -540,8 +588,13 @@ export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity
               className="btn main"
               disabled={!!s.call}
               onClick={async () => {
+                // the call it came with goes on as soon as the account is in use here (app.ts, resume)
+                if (info.go) localStorage.resume = JSON.stringify({ ...info.go, at: Date.now() });
                 const r = await jt.cardApply();
-                if (r !== true) setErr('card.failed');
+                if (r !== true) {
+                  delete localStorage.resume;
+                  setErr('card.failed');
+                }
               }}
             >
               {t(info.pw ? 'ho.signin' : 'id.use')}

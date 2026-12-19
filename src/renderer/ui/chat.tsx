@@ -7,6 +7,7 @@ import { roomOf } from '../../net/place.ts';
 import { jt } from '../engine-client.ts';
 import { LANG } from '../../shared/langs.ts';
 import { CHAT_BYTES, CHAT_SIDE } from '../../net/pictures.ts';
+import { animated, pictureType } from '../../shared/anim.ts';
 import { Back, bytes, Dialog, EAGER, Empty, I, IconBtn, Pop, Switch, useApp, useT } from './common.tsx';
 import { Face, Faces, GroupPic } from './face.tsx';
 import { dotOf, statusOf, type Ask } from './sidebar.tsx';
@@ -912,8 +913,14 @@ export function Composer({
   };
   const put = async (f: File | undefined | null) => {
     if (!f || busy) return;
-    // an animation stays one where files can go; other pictures are made smaller where pictures go; anything else as a file
-    const moving = f.type === 'image/gif' && !!sendFile;
+    // a picture that moves (GIF, animated WebP, APNG) goes as it is, where files can go; still pictures are made smaller where pictures go; anything
+    // else as a file
+    const head =
+        f.type.startsWith('image/') || !f.type ? new Uint8Array(await f.slice(0, 512 << 10).arrayBuffer()) : undefined,
+      moving = !!head && animated(head) && !!sendFile;
+    // a picture whose file does not say what it is (.apng often) is shown as one all the same
+    if (head && !f.type && pictureType(head).startsWith('image/'))
+      f = new File([f], f.name, { type: pictureType(head) });
     if (!picture || !f.type.startsWith('image/') || moving) {
       if (!sendFile) return;
       setBusy(true);
@@ -926,6 +933,8 @@ export function Composer({
     try {
       const b = await chatPicture(f);
       if (b) picture(b);
+      // a browser that cannot make WebP (Safari) sends the picture as a file instead
+      else if (sendFile) await sendFile(f, '', answer());
       else app.toast('pic.cant');
     } catch {
       app.toast('pic.bad');

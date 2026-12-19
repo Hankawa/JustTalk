@@ -12,8 +12,12 @@ import { generic } from '../shared/voices.ts';
 import { DEFAULT_RELAYS, Signal, type Envelope, type RelayState } from '../net/signal.ts';
 import {
   appLogin,
+  fromCode,
   HANDOFF_MIN,
   handoffPk,
+  MOVE_MIN,
+  readGo,
+  type Go,
   newHandoff,
   parseLogin,
   pieces,
@@ -69,6 +73,7 @@ import {
 } from '../net/acts.ts';
 import { isLang, LANG, scriptLang, speechUnits, type Lang } from '../shared/langs.ts';
 import { latinLang } from '../shared/latin.ts';
+import { animated, pictureType } from '../shared/anim.ts';
 import { CATALOG, filesFor, type Stage } from '../shared/catalog.ts';
 import { fit, knows, OLDEST } from '../shared/compat.ts';
 import { akas, background, caps, langs, num, ownWords, readPiece, region, str, writePiece } from '../net/wire.ts';
@@ -255,8 +260,9 @@ export interface Sticker {
   k?: string;
   ut?: number;
 }
-/** a sticker is kept as it is, animation and all, up to this size; bigger pictures are drawn again, still */
-export const STICKER_BYTES = 600 * 1024;
+/** a sticker that moves is kept as it is up to this size (GIF, animated WebP, APNG); a still one up to STILL_BYTES, bigger ones are drawn again */
+export const STICKER_BYTES = 3 * 1024 * 1024;
+const STILL_BYTES = 600 * 1024;
 const extOf = (m: string) => '.' + (m.split('/')[1] ?? 'webp').replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '');
 const isFeedback = (x: unknown): x is FeedbackKind => x === 'bug' || x === 'idea' || x === 'note';
 /** what a message with a file but no words says, for versions before 0.6.1 that do not know files */
@@ -383,6 +389,7 @@ export interface State {
   /** an identity card waiting for its password */
   cardIn?: Extract<CardInfo, { kind: 'identity' }> & {
     /** came by a sign-in link: its password, nothing to type */ pw?: string;
+    /** and a call to go on with once it is in use (0.6.6) */ go?: Go;
   };
   /** a sign-in link was opened: the account is on its way from the other device */ handoffIn?: boolean;
   /** the same identity is in use on another computer, which took over later */
@@ -808,6 +815,8 @@ export class App {
     this.bindFiles();
     this.signal = new Signal(this.sk, this.relayUrls(), { uncounted: this.uncounted, about: this.hello });
     setTimeout(() => this.sendStats(), 20e3);
+    // the account just came from another device, with a call that goes on here: once the relays are reached
+    if (localStorage.resume && db.onboarded) setTimeout(() => this.resume(), 2500);
     this.signal.mailSince = num(db.mailSince, 0, Date.now() / 1000 + 900, 0);
     this.profileAt = num(db.profileAt, 0, Date.now() + 6e4, 0);
     if (db.gone && typeof db.gone === 'object') this.gone = { f: { ...db.gone.f }, g: { ...db.gone.g } };
@@ -1014,6 +1023,8 @@ export class App {
   finishOnboarding() {
     this.up({ onboarded: true });
     void jt.save('onboarded', true);
+    // a guess from this device's language is stored now, so that an identity card or another device carries it
+    void jt.save('hears', this.state.me.hears);
     this.setSetting({ learnTold: true }); // setting up has just explained it
     this.presence(true);
     this.beat(true);
@@ -2958,7 +2969,9 @@ export class App {
     for (const m of fresh) {
       if (m.who !== me) this.heardTyping(placeKey({ k: 'g', secret, ch: m.c ?? '' }), m.who, false);
       if (m.p) this.pictures.want(from ?? m.who, m.p, groupProof(secret), true);
-      if (m.f && m.who !== me && (m.f.s <= AUTO_BYTES / 8 || m.f.u)) void this.getFile(m.f, m.who, secret);
+      // small files come by themselves, and stickers, which are no use when they have to be asked for
+      if (m.f && m.who !== me && (m.f.s <= AUTO_BYTES / 8 || m.f.u || (m.x?.s && m.f.s <= STICKER_BYTES)))
+        void this.getFile(m.f, m.who, secret);
       if (this.state.call?.group === secret && (this.state.call.ch ?? '') === (m.c ?? ''))
         this.putChat({ id: m.id.slice(0, 16), who: m.who, text: clean(m.text), at: m.at, mine: m.who === me });
       if (m.who === me) continue;
@@ -3137,13 +3150,16 @@ export class App {
   async importStickers(files: File[]) {
     let n = 0;
     for (const file of files.slice(0, 60)) {
-      if (!file.type.startsWith('image/')) continue;
-      const raw = file.size <= STICKER_BYTES ? file : undefined,
-        b = raw ?? (await this.stickerPicture(file));
+      const head = new Uint8Array(await file.slice(0, 512 << 10).arrayBuffer()),
+        type = pictureType(head, file.type);
+      if (!type.startsWith('image/')) continue;
+      const moving = animated(head),
+        raw = file.size <= (moving ? STICKER_BYTES : STILL_BYTES) ? file : undefined,
+        b = raw ?? (moving ? undefined : await this.stickerPicture(file));
       if (!b) continue;
       const f = await this.box.add(b, 'sticker').catch(() => undefined);
       if (!f) continue;
-      await this.addSticker({ h: f.h, m: raw ? file.type : 'image/webp', s: f.s });
+      await this.addSticker({ h: f.h, m: raw ? type : 'image/webp', s: f.s });
       n++;
     }
     if (!n) this.toast('pic.bad', 'bad');
@@ -3873,19 +3889,55 @@ export class App {
   }
   // ---- signing in on another device with one click (net/handoff.ts) ------------------------------------------------------------------
   /** Leaves this account, as an identity card with a password made for this once, in the mailboxes; the links lead another device to it. */
-  async giveHandoff(png: Uint8Array, talks: boolean): Promise<{ web: string; app: string } | { error: string }> {
-    const h = newHandoff(),
-      card = await jt.cardMake({ png, password: h.pw, talks });
+  async giveHandoff(
+    png: Uint8Array,
+    talks: boolean,
+    h = newHandoff(),
+    o: { go?: Go; min?: number } = {},
+  ): Promise<{ web: string; app: string } | { error: string }> {
+    // languages that were only guessed from this device are not stored yet: the other device would guess again, maybe otherwise
+    await jt.save('hears', this.state.me.hears);
+    const card = await jt.cardMake({ png, password: h.pw, talks });
     if (!(card instanceof Uint8Array)) return { error: 'ho.failed' };
     const to = handoffPk(h);
     let all;
     try {
-      all = pieces(card);
+      all = pieces(card, o.go);
     } catch {
       return { error: 'ho.big' };
     }
-    for (const p of all) this.signal.mail(to, p, undefined, { days: HANDOFF_MIN / 1440 });
+    for (const p of all) this.signal.mail(to, p, undefined, { days: (o.min ?? HANDOFF_MIN) / 1440 });
     return { web: webLogin(h, jt.web?.base ?? WEB_HOME), app: appLogin(h) };
+  }
+  /** From the browser to the desktop program (0.6.6): the account and the call I am in wait in the mailboxes under a short code, and the installer
+   *  is downloaded under a name that carries it. The newly installed program finds the code there (main.ts), asks, and goes on with the call. */
+  async moveToApp(png: Uint8Array): Promise<{ code: string } | { error: string }> {
+    const code = token(16),
+      c = this.state.call,
+      go: Go | undefined = c && {
+        secret: c.secret,
+        name: c.name,
+        k: c.kind,
+        ...(c.with ? { w: c.with } : {}),
+        ...(c.group ? { group: c.group } : {}),
+        ...(c.ch ? { ch: c.ch } : {}),
+      },
+      r = await this.giveHandoff(png, true, fromCode(code), { go, min: MOVE_MIN });
+    return 'error' in r ? r : { code };
+  }
+  /** The call that came with the account from another device, once this one has it: joined as soon as the account is here. */
+  private resume() {
+    let r: (Go & { at: number }) | undefined;
+    try {
+      r = JSON.parse(localStorage.resume ?? 'null');
+    } catch {
+      r = undefined;
+    }
+    delete localStorage.resume;
+    const go = r && readGo(r);
+    if (!go || Date.now() - r!.at > 20 * 60e3 || this.state.call) return;
+    void this.join(go.secret, go.name, go.k, go.w, { group: go.group, ch: go.ch });
+    this.go({ k: 'call' });
   }
   private handoffWait?: { stop: () => void };
   /** A sign-in link was opened here: fetch the card, then ask, exactly as with a card file. */
@@ -3893,12 +3945,12 @@ export class App {
     this.handoffWait?.stop();
     this.up({ handoffIn: true });
     this.handoffWait = receive(h, this.relayUrls(), this.mailboxes(), {
-      done: async card => {
+      done: async (card, go) => {
         this.handoffWait = undefined;
         const info = await jt.cardLoad(card);
         this.up({ handoffIn: undefined });
         if ('error' in info || info.kind !== 'identity') return this.toast('ho.bad', 'bad');
-        this.up({ cardIn: { ...info, pw: h.pw } });
+        this.up({ cardIn: { ...info, pw: h.pw, ...(go ? { go } : {}) } });
       },
       fail: () => {
         this.handoffWait = undefined;

@@ -22,7 +22,7 @@ export function useFileUrl(f: { h: string; m?: string } | undefined) {
   }, [f?.h, here, s.files[f?.h ?? '']]);
   return url;
 }
-export const isImage = (f?: FileRef) => !!f?.m && /^image\/(?:png|jpe?g|gif|webp|avif|bmp)$/.test(f.m);
+export const isImage = (f?: FileRef) => !!f?.m && /^image\/(?:a?png|jpe?g|gif|webp|avif|bmp)$/.test(f.m);
 export const isVideo = (f?: FileRef) => !!f?.m && /^video\/(?:mp4|webm|ogg|quicktime)$/.test(f.m);
 export const isAudio = (f?: FileRef) => !!f?.m && /^audio\//.test(f.m);
 

@@ -911,5 +911,7 @@
   "poll.many": "{a} 人已投票 · 多选",
   "mention.all": "所有人",
   "draft": "[草稿]",
-  "media.title": "图片、文件和链接"
+  "media.title": "图片、文件和链接",
+  "move.wait": "装好打开后，会以你的身份接着聊，通话也会接上",
+  "move.call": "通话“{a}”会在这里接着进行。"
 }

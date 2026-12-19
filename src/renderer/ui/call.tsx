@@ -1,4 +1,5 @@
 // A call: who is here, who is speaking, and what is being said.
+import { MoveHint } from './card.tsx';
 import { useEffect, useState } from 'react';
 import { app, type Call, type Group, type Person } from '../app.ts';
 import { chatOf } from '../../net/place.ts';
@@ -559,7 +560,14 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
     watching = c.shows.some(x => x.watching),
     size = watching ? 44 : (n <= 2 ? 120 : n <= 4 ? 100 : n <= 6 ? 84 : 72) - (side || mem.panel.open ? 18 : 0),
     held = !!g && app.place(g).hush.includes(s.me.pk),
-    cv = useConv(app.whereOfCall(c), typedOf(c, g, t), g);
+    cv = useConv(app.whereOfCall(c), typedOf(c, g, t), g),
+    // the desktop program is offered once the call has settled, never while somebody is joining
+    [settled, settle] = useState(() => Date.now() - c.since > 60e3);
+  useEffect(() => {
+    if (settled) return;
+    const k = setTimeout(() => settle(true), Math.max(0, 60e3 - (Date.now() - c.since)));
+    return () => clearTimeout(k);
+  }, [settled]);
   useEffect(() => {
     const k = (d: boolean) => (e: KeyboardEvent) => {
         if (e.code !== 'Space' || (e.target as HTMLElement).matches('input,textarea,select,button,summary')) return;
@@ -630,6 +638,7 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
           {held && <div className="strip bad">{t('m.held.me')}</div>}
           {c.full && <div className="strip bad">{t('call.full')}</div>}
           {c.lost && <Lost c={c} />}
+          {settled && <MoveHint call />}
           <Researching c={c} />
           <DiagTold c={c} />
           <Keeping c={c} ask={ask} />

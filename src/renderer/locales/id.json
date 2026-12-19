@@ -911,5 +911,7 @@
   "poll.many": "{a} memilih · beberapa jawaban",
   "mention.all": "semua",
   "draft": "Draf:",
-  "media.title": "Gambar, file, dan tautan"
+  "media.title": "Gambar, file, dan tautan",
+  "move.wait": "Setelah dipasang dan dibuka, kamu lanjut di sana sebagai dirimu, panggilan ikut berlanjut",
+  "move.call": "Panggilan “{a}” berlanjut di sini."
 }

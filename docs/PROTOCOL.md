@@ -101,6 +101,8 @@ Unless noted, messages exist since 0.2.0.
 
 **Signing in on another device** (0.4.11, `src/net/handoff.ts`). The device that has the identity makes a key `x` and a password `pw` for this once, writes an identity card with `pw` (the same format as a card file) and mails it in pieces `{t: 'ho', i, n, d}` (12 000 bytes each, base 64) to the public half of `x`, with an `expiration` of 30 minutes. The link is `https://justchat.party/#login/<x>/<pw>` or `justchat://login/<x>/<pw>`; the part after `#` or `login/` never reaches a server. The device that opens it listens as `x`, puts the pieces together, opens the card with `pw` and asks before it changes anything, exactly as with a card file. Earlier versions do not know these links: a web link opens the start page, an app link does nothing.
 
+**Moving from the browser to the desktop program** (0.6.6). The same letters, for a key and a password both derived from a 16-character code (`fromCode`: SHA-256 of `jt-move-sk:` + code, and `tokenFrom` of `jt-move-pw:` + code); every piece also carries `g`, the call to go on with (`secret`, `name`, `k`, `w`, `group`, `ch`), and they wait 180 minutes. The browser opens the download page as `get.html#latest~<code>`, which saves the installer as `JustChat-Setup-<version>-<code>.exe`. A desktop program that nobody has used yet looks once, at start, for such a file name in the downloads folder (three hours at most) and takes it as the link `justchat://move/<code>`, which also works by itself. It asks as for any sign-in link, then joins the call; the browser leaves it, as any device does when another of the same identity joins later. Earlier desktop programs ignore the code.
+
 ### In a group
 
 | `t` | Meaning | Since |

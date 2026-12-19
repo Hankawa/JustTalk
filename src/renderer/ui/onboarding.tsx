@@ -9,7 +9,7 @@ import { Face } from './face.tsx';
 import { PictureEditor } from './profile.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
 import { LangPick, UiLangSelect } from './settings.tsx';
-import { bytesOf, canWorld, Download, needsWorld, progress, usePack } from './models.tsx';
+import { bytesOf, canWorld, Download, needsWorld, progress, recommended, usePack } from './models.tsx';
 
 const HELLO: Record<Lang, string> = {
   zh: '你好！',
@@ -66,7 +66,7 @@ export function Onboarding() {
     [pick, setPick] = useState<PackId | 'none'>();
   const ram = s.info?.ramGB ?? 16,
     gpu = s.engine?.gpus.find(g => !g.integrated && g.totalMB >= 3500),
-    rec: PackId = gpu || ((s.info?.cores ?? 4) >= 12 && ram >= 12) ? 'full' : 'captions',
+    rec: PackId = recommended(s),
     full = (['hear', 'translate', 'speak'] as const).every(g => app.stageReady(g)),
     chosen = pick ?? rec,
     busy = !!progress(s),

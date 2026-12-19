@@ -101,3 +101,23 @@ test('the newest act of each person counts; only the author corrects, the author
   assert.equal(mergeActs(more, more), more, 'nothing new: the same list');
   assert.notEqual(actsDigest(l), actsDigest(more));
 });
+
+test('moving to the desktop program: a short code stands for the key and the password, and the call comes along', async () => {
+  const { fromCode, parseLogin, pieces, Pieces, readGo, isMoveCode } = await import('../../src/net/handoff.ts');
+  const a = fromCode('abcdefghjkmnpq23');
+  assert.deepEqual(fromCode('abcdefghjkmnpq23'), a, 'the same code, the same key');
+  assert.notDeepEqual(fromCode('abcdefghjkmnpq24'), a);
+  assert.match(a.sk, /^[0-9a-f]{64}$/);
+  assert.match(a.pw, /^[a-z2-9]{32}$/);
+  assert.deepEqual(parseLogin('justtalk://move/abcdefghjkmnpq23'), a);
+  assert.equal(parseLogin('justtalk://move/short'), undefined);
+  assert.ok(isMoveCode('abcdefghjkmnpq23') && !isMoveCode('ABCDEFGHJKMNPQ23'));
+  const go = { secret: 'room-secret', name: 'Weekend', k: 'group' as const, group: 'g'.repeat(40), ch: 'abcd1234' };
+  const p = new Pieces(),
+    l = pieces(new Uint8Array(30_000).fill(7), go);
+  let card: Uint8Array | undefined;
+  for (const x of l.reverse()) card = p.add('x'.repeat(64), x) ?? card;
+  assert.equal(card?.length, 30_000);
+  assert.deepEqual(p.go, go);
+  assert.equal(readGo({ secret: 's', k: 'friend', w: 'nope' })?.w, undefined, 'a friend is a key');
+});

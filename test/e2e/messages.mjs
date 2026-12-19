@@ -148,6 +148,27 @@ try {
   await d.page.locator('.media.sticker').last().click({ button: 'right' });
   await d.page.locator('.mfloat button', { hasText: '添加到表情包' }).click();
   ok('and the friend can keep it', await until(() => d.state(s => s.stickers.length === 1)));
+  // a picture that moves goes as it is, in a group too (0.6.6), and stays moving as a sticker
+  const gif = path.resolve('node_modules/electron-winstaller/resources/install-spinner.gif'),
+    gifSize = fs.statSync(gif).size;
+  await a.page.locator('.composer > .row > input[type=file]').setInputFiles(gif);
+  ok(
+    'a GIF in a group arrives whole, as a GIF',
+    await until(() =>
+      d.state(
+        `s => (s.gmsgs[Object.keys(s.gmsgs)[0]] ?? []).some(m => m.f?.m === 'image/gif' && m.f.s === ${gifSize})`,
+      ),
+    ),
+  );
+  ok('and moves in the line', await seen(d, '.bub .media img'));
+  await a.page.locator('.composer .anchor .icon').first().click();
+  await a.page.locator('.emojipanel .tabs button').nth(1).click();
+  await a.page.locator('.emojipanel input[type=file]').setInputFiles(gif);
+  ok(
+    'imported as a sticker it stays a GIF',
+    await until(() => a.state(`s => s.stickers.some(x => x.m === 'image/gif' && x.s === ${gifSize})`)),
+  );
+  await a.page.keyboard.press('Escape');
   // a voice message from the desktop's microphone (a test sound)
   await d.page.locator('.composer textarea').fill('');
   await d.page.locator('.composer button[aria-label="录制语音消息"]').click();

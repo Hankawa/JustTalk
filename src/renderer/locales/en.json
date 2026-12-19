@@ -911,5 +911,7 @@
   "poll.many": "{a} voted · several answers",
   "mention.all": "everyone",
   "draft": "Draft:",
-  "media.title": "Pictures, files and links"
+  "media.title": "Pictures, files and links",
+  "move.wait": "Once it is installed and open, you go on there as you, call included",
+  "move.call": "The call “{a}” goes on here."
 }
