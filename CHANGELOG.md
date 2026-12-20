@@ -2,6 +2,15 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.22 – 2026-12-20
+
+Patch. Compatible both ways: an earlier peer still speaks reactions, and gets this one's reactions as captions.
+
+- The original voice of somebody who will be translated follows the conversation (`Mixer.bedFor`): `bed` (0.12) while their translation plays, 6.5 × `bed` while I talk (my own voice activity; mostly laughs, "mm", "oh" come then), 3.3 × `bed` otherwise (they have started, the translation has not come). The setting still scales all three; 0 still silences it. Laughs are replayed from the ring only when a translation covered them (`Mixer.masked`)
+- With one other person, their original sits at −0.6 and their translation in the middle (separate panners `opan`/`tpan`); with more people both share the person's seat as before; the spatial setting off centres both
+- With one other person, reactions are judged by what they do (`shared/reactions.ts`): listening and agreeing ("mm", "yeah", 네, うん) and short exclamations ("oh", 哇, 헐) are captioned only and not synthesised (`Line.quiet`, `tr` with `audio: 0`); a "yes" right after the other person's question, anything that asks, negations and anything with content are spoken. Lines joined by "didn't get that" are spoken again
+- Diagnostics: an event `play` for the first sound of every translated clip (time from its first samples to scheduling, what had arrived, how far ahead it was scheduled, base and output latency), to find the ~150 ms of the speaker-stop → first-voice gap nobody has explained yet; an event `quiet` for reactions left in the original
+
 ## 0.6.21 – 2026-12-20
 
 Patch.

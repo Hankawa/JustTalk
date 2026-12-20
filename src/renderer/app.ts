@@ -778,6 +778,9 @@ export class App {
       turn: { ...DEF.turn, ...db.settings?.turn },
     };
     this.mixer = new Mixer();
+    // when the first sound of a translated clip was scheduled: the speaker-stop → first-voice gap has ~150 ms not yet explained
+    this.mixer.onFirst = (who, clip, x) =>
+      this.trail({ ev: 'play', who: who.slice(0, 8), clip: clip.replace(/^[^:]{16,}:/, ''), ...x });
     this.mixer.bed = set.bed;
     this.mixer.spatial = set.spatial;
     this.mixer.setMaster(set.volume);
@@ -4408,6 +4411,7 @@ export class App {
         this.mixer.play(h.s, `r${h.u}:${h.q}`, p);
     });
     this.mixer.setMuted(s.ptt);
+    this.mixer.setTalking(false);
     let track: MediaStreamTrack | null = null;
     try {
       track = await this.openMic();
@@ -5604,9 +5608,10 @@ export class App {
     this.mixer.playRaw('~replay', x);
     return true;
   }
+  /** A laugh or a short reaction is not translated: its original is replayed only if a translation was covering it. */
   private playLaugh(who: string, sec: number) {
     const r = this.mixer.ring(who);
-    if (r && this.state.set.aloud)
+    if (r && this.state.set.aloud && this.mixer.masked(who, sec + 0.75))
       this.mixer.playRaw(who, r.get(r.total - 24000 * (sec + 0.75), r.total - 24000 * 0.3));
   }
   private noteLang(id: string, l: Lang) {
@@ -5916,6 +5921,7 @@ export class App {
       this.mark(d.stream, d.uid, d.active);
       if (d.stream === 'self') {
         this.mesh?.sendAll({ t: 'talk', u: d.uid, on: d.active });
+        this.mixer.setTalking(d.active);
         this.unheard(d.active);
       } else this.patchPerson(d.stream, { talking: d.active });
     });

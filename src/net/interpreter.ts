@@ -2,6 +2,7 @@
 import { assignee, canSpeak, duties, needs, type Member } from './plan.ts';
 import { LANG, speechUnits, type Lang } from '../shared/langs.ts';
 import { DROP_BACKLOG_SEC } from '../shared/playout.ts';
+import { reaction } from '../shared/reactions.ts';
 import type { SpeakRequest, VoiceProfile } from '../shared/types.ts';
 import { learn, likeness, milestone, unpack, voiceOf, type Learned } from '../shared/voicebank.ts';
 import { GENERIC, generic, nearestGeneric, NEUTRAL } from '../shared/voices.ts';
@@ -30,6 +31,8 @@ export interface Line {
   outLang?: Lang;
   state?: 'translating' | 'speaking' | 'done' | 'skipped' | 'failed';
   nonverbal?: boolean;
+  /** a short reaction between two people ("mm", "oh"): its original was enough, it is only captioned (shared/reactions.ts) */
+  quiet?: 'ack' | 'wow';
   sec: number;
   gone?: boolean;
   unsure?: boolean;
@@ -209,6 +212,14 @@ export class Interpreter {
       this.show(l);
       return;
     }
+    // between two people a reaction keeps its original voice; with more, who reacted to whom is not clear enough
+    const all = this.all(),
+      other = all.length === 2 ? all.find(m => m.id !== who) : undefined;
+    l.quiet = other ? reaction(p.text, p.sec, who, other.id, this.history) : undefined;
+    if (l.quiet) {
+      this.io.trace?.({ ev: 'quiet', s: who, u: p.uid, q: p.seq, kind: l.quiet });
+      if (mine) this.io.original(who, p.sec);
+    }
     if (mine) {
       l.state = 'translating';
       l.outLang = this.self.hears[0];
@@ -288,6 +299,7 @@ export class Interpreter {
       ...(own[i + 1] && near(l, own[i + 1]) ? [own[i + 1]] : []),
     ];
     if (parts.length < 2) return false;
+    l.quiet = undefined; // joined with its neighbours it is a sentence, not a reaction
     const text = parts
       .map(x => x.text.trim())
       .join(LANG[l.lang].cjk ? '' : ' ')
@@ -342,6 +354,8 @@ export class Interpreter {
   redo(from: string, p: WirePiece & { who: string }) {
     const s = this.members.get(p.who);
     // the request carries no voice description; the line here may have one
+    const l = this.lines.get(`${p.who}:${p.uid}:${p.seq}`);
+    if (l) l.quiet = undefined; // asked for again, joined: no longer a reaction
     if (s && this.members.get(from)?.hears.length)
       this.work(s, { ...p, spk: p.spk ?? this.lines.get(`${p.who}:${p.uid}:${p.seq}`)?.spk }, 0, from);
   }
@@ -499,15 +513,15 @@ export class Interpreter {
         text,
         src: p.text,
         sl: p.lang,
-        audio: j.audio ? 1 : 0,
+        audio: j.audio && !l.quiet ? 1 : 0,
       });
     if (me) {
       l.out = text;
-      l.state = j.audio && loud ? 'speaking' : 'done';
+      l.state = j.audio && loud && !l.quiet ? 'speaking' : 'done';
       this.joined(l, p.text);
       this.show(l);
     }
-    const aloud = j.audio && (others.length > 0 || (me && loud));
+    const aloud = j.audio && !l.quiet && (others.length > 0 || (me && loud));
     if (!aloud) return;
     const waiting = this.io.backlog(s.id) + q.jobs.reduce((n, x) => n + x.est, 0);
     if (me && waiting > DROP_BACKLOG_SEC && q.jobs.length) {

@@ -149,8 +149,8 @@ test('a generic voice somebody chose is used, whatever was heard or recorded', a
 });
 test('before anything of their voice is known, a generic voice about as high as they speak stands in, and stays', async () => {
   const { x, log } = rig('B', [M('A', ['zh']), M('B', ['ja'])]);
-  x.piece('A', P(1, '嗯对', 'zh', { sec: 0.5, f0: 14 }));
-  x.piece('A', P(2, '是啊', 'zh', { sec: 0.5, f0: 3 }));
+  x.piece('A', P(1, '我到了', 'zh', { sec: 0.5, f0: 14 }));
+  x.piece('A', P(2, '走吧', 'zh', { sec: 0.5, f0: 3 }));
   await sleep(60);
   const [a, b] = log.speak.filter((r: any) => typeof r === 'object');
   assert.match(a.voice.id, /^gen-g[56]$/, 'high: one of the two high ones');
@@ -220,6 +220,40 @@ test('laughter is played as the original sound', async () => {
   await sleep(20);
   assert.deepEqual(log.orig, [['A', 2]]);
   assert.equal(log.tr.length, 0);
+});
+test('between two people a short reaction keeps its original voice and is only captioned; an answer is spoken', async () => {
+  const two = () => [M('A', ['ko']), M('B', ['zh'])];
+  // B listens to A, on B's own computer
+  const { x, log } = rig('B', two());
+  x.piece('B', P(1, '我今天去了海边。', 'zh'));
+  x.piece('A', P(2, '네네.', 'ko', { sec: 0.6 }));
+  await sleep(30);
+  assert.deepEqual(log.orig, [['A', 0.6]], 'the original is played if a translation covered it');
+  assert.equal(log.lines.get('A:2:0').out, 'zh(네네.)', 'still captioned');
+  assert.equal(log.lines.get('A:2:0').state, 'done');
+  assert.equal(log.speak.length, 0, 'never spoken again');
+  // a "yes" right after B's question answers it
+  x.piece('B', P(3, '你明天来吗？', 'zh'));
+  x.piece('A', P(4, '네.', 'ko', { sec: 0.5 }));
+  // asking back is spoken too
+  x.piece('A', P(5, '진짜?', 'ko', { sec: 0.5 }));
+  await sleep(40);
+  assert.equal(log.speak.length, 2);
+  assert.equal(log.orig.length, 1);
+  // with three people a reaction is spoken as before
+  const r = rig('B', [...two(), M('C', ['en'])]);
+  r.x.piece('A', P(1, '네네.', 'ko', { sec: 0.6 }));
+  await sleep(30);
+  assert.equal(r.log.speak.length, 1);
+});
+test('a reaction I make is sent to the other person as a caption, without a voice', async () => {
+  // A has no models; B translates and speaks for both
+  const { x, log } = rig('B', [M('A', ['ko'], { caps: none }), M('B', ['zh'])]);
+  x.piece('B', P(1, '嗯嗯', 'zh', { sec: 0.5 }));
+  await sleep(30);
+  const tr = log.sent.find(([, m]: any) => m.t === 'tr');
+  assert.equal(tr[1].audio, 0);
+  assert.equal(log.audio.length, 0);
 });
 test('duplicates are ignored, speculation is reused, failures surface', async () => {
   const { x, log } = rig('D', four());
@@ -467,8 +501,8 @@ test('a speaker without a voice profile keeps one voice: short lines and repeats
   const v = (seed: number) => pack(Float32Array.from({ length: 1024 }, (_, i) => Math.sin(i * seed) + 0.1));
   const { x, log } = rig('B', [M('A', ['es']), M('B', ['zh'])]);
   x.piece('A', P(1, 'usualmente yo puedo conectarme a las tres', 'es', { spk: v(1), sec: 3 }));
-  x.piece('A', P(2, 'sí', 'es', { sec: 0.4 }));
-  x.piece('A', P(3, 'jaja ya', 'es', { spk: v(7), sec: 1 }));
+  x.piece('A', P(2, 'mañana', 'es', { sec: 0.4 }));
+  x.piece('A', P(3, 'ya me voy', 'es', { spk: v(7), sec: 1 }));
   await sleep(80);
   const [a, b, c] = log.speak.filter((r: any) => typeof r === 'object');
   assert.equal(a.voice.spk, v(1));

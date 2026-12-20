@@ -49,7 +49,9 @@ interface Voice {
   orig: GainNode;
   tts: GainNode;
   vol: GainNode;
-  pan: StereoPannerNode;
+  /** where their own voice and their translation sit, apart in a call with one other person (research: original slightly left) */
+  opan: StereoPannerNode;
+  tpan: StereoPannerNode;
   ring: Ring;
   next: number;
   gate: SilenceGate;
@@ -58,6 +60,12 @@ interface Voice {
   pend: Float32Array;
   nodes: Set<AudioBufferSourceNode>;
   foreign: boolean;
+  /** the original's level now, so it is only set when it changes */
+  bedNow?: number;
+  /** ctx time until which the original was stepped back under a translation: what was said then may need replaying */
+  duckedTo: number;
+  /** the first samples of the clip now playing, for timing it (diagnostics) */
+  first?: { clip: string; wall: number; got: number };
   onAudio?: (x: Float32Array) => void;
 }
 export class Mixer {
@@ -173,6 +181,7 @@ export class Mixer {
   }
   setMuted(m: boolean) {
     this.muted = m;
+    if (m) this.setTalking(false);
     if (this.mic) this.mic.gain.gain.setTargetAtTime(m ? 0 : (this.mic as any).base, this.ctx.currentTime, 0.01);
   }
   micLevel() {
@@ -194,18 +203,20 @@ export class Mixer {
         orig = c.createGain(),
         tts = c.createGain(),
         vol = c.createGain(),
-        pan = c.createStereoPanner(),
+        opan = c.createStereoPanner(),
+        tpan = c.createStereoPanner(),
         meter = this.meter();
       tts.gain.value = this.ttsVol;
-      orig.connect(vol);
-      tts.connect(vol);
-      vol.connect(pan).connect(this.master);
+      orig.connect(opan).connect(vol);
+      tts.connect(tpan).connect(vol);
+      vol.connect(this.master);
       vol.connect(meter);
       v = {
         orig,
         tts,
         vol,
-        pan,
+        opan,
+        tpan,
         meter,
         ring: new Ring(),
         next: 0,
@@ -214,21 +225,28 @@ export class Mixer {
         pend: new Float32Array(0),
         nodes: new Set(),
         foreign: false,
+        duckedTo: 0,
       };
       this.voices.set(id, v);
       this.seat();
     }
     return v;
   }
-  /** Gives everyone a stable place between left and right, which makes overlapping voices much easier to tell apart. */
+  /**
+   * Gives everyone a stable place between left and right, which makes overlapping voices much easier to tell apart. With one
+   * other person, their own voice sits a little to the left and their translation in the middle: in listening tests it felt
+   * more like being with them (research notes, 2026-12-20).
+   */
   private seat() {
     const ids = [...this.voices.keys()].filter(k => !k.startsWith('~')).sort(),
-      n = ids.length;
-    ids.forEach((id, i) =>
-      this.voices
-        .get(id)!
-        .pan.pan.setTargetAtTime(this.spatial && n > 1 ? -0.55 + (1.1 * i) / (n - 1) : 0, this.ctx.currentTime, 0.05),
-    );
+      n = ids.length,
+      t = this.ctx.currentTime;
+    ids.forEach((id, i) => {
+      const v = this.voices.get(id)!,
+        at = this.spatial && n > 1 ? -0.55 + (1.1 * i) / (n - 1) : 0;
+      v.opan.pan.setTargetAtTime(this.spatial && n === 1 ? -0.6 : at, t, 0.05);
+      v.tpan.pan.setTargetAtTime(at, t, 0.05);
+    });
   }
   setSpatial(b: boolean) {
     this.spatial = b;
@@ -292,22 +310,52 @@ export class Mixer {
       v.el.pause();
       v.el.srcObject = null;
     }
-    v.pan.disconnect();
+    v.vol.disconnect();
     this.voices.delete(id);
     this.seat();
   }
-  /** Foreign speech stays faintly audible underneath: you hear that, and how, someone speaks before the translation arrives. */
+  /**
+   * The original voice of somebody who will be translated is a channel of its own and follows the conversation: low only while
+   * their translation plays; clear while I talk (what comes then is mostly laughs, "mm", "oh"); in between while they have
+   * started and their translation has not come yet, so I hear who talks and how. `bed` (a setting) is the low level and scales
+   * the other two. Research notes 2026-12-20 (backlog §6): the owner kept this after listening.
+   */
   setForeign(id: string, foreign: boolean) {
     const v = this.voice(id);
     if (v.foreign === foreign) return;
     v.foreign = foreign;
-    v.orig.gain.setTargetAtTime((foreign ? this.bed : 1) * (this.own.get(id)?.o ?? 1), this.ctx.currentTime, 0.06);
+    this.bedFor(id, v);
   }
   setBed(b: number) {
     this.bed = b;
-    for (const [id, v] of this.voices)
-      if (v.foreign) v.orig.gain.setTargetAtTime(b * (this.own.get(id)?.o ?? 1), this.ctx.currentTime, 0.06);
+    for (const [id, v] of this.voices) this.bedFor(id, v);
   }
+  private meTalking = false;
+  /** whether I am talking now (my own voice activity) */
+  setTalking(on: boolean) {
+    if (this.meTalking === on) return;
+    this.meTalking = on;
+    for (const [id, v] of this.voices) this.bedFor(id, v);
+  }
+  private bedFor(id: string, v: Voice) {
+    if (id.startsWith('~')) return;
+    const dub = v.nodes.size > 0,
+      want = (v.foreign ? (dub ? 1 : this.meTalking ? 6.5 : 3.3) * this.bed : 1) * (this.own.get(id)?.o ?? 1),
+      x = Math.min(1, want),
+      t = this.ctx.currentTime;
+    if (v.foreign && dub) v.duckedTo = Math.max(v.duckedTo, v.next);
+    if (v.bedNow === x) return;
+    // stepping back is quick so a translation never starts over the original; coming back is a little softer
+    v.orig.gain.setTargetAtTime(x, t, v.bedNow !== undefined && x < v.bedNow ? 0.03 : 0.08);
+    v.bedNow = x;
+  }
+  /** Was somebody's original stepped back under a translation during the last `sec` seconds? Then it was not really heard. */
+  masked(id: string, sec: number) {
+    const v = this.voices.get(id);
+    return !!v && v.foreign && v.duckedTo > this.ctx.currentTime - sec;
+  }
+  /** When the first sound of a clip was scheduled, against when its first samples came (diagnostics: where the gap goes). */
+  onFirst?: (id: string, clip: string, x: Record<string, number>) => void;
   setVolume(id: string, x: number) {
     this.voice(id).vol.gain.setTargetAtTime(x, this.ctx.currentTime, 0.03);
   }
@@ -317,7 +365,7 @@ export class Mixer {
     this.own.set(id, { o, d });
     const v = this.voice(id),
       t = this.ctx.currentTime;
-    v.orig.gain.setTargetAtTime((v.foreign ? this.bed : 1) * o, t, 0.06);
+    this.bedFor(id, v);
     v.tts.gain.setTargetAtTime(this.ttsVol * d, t, 0.03);
   }
   /** How loud translated voices are, apart from everything else. */
@@ -345,7 +393,7 @@ export class Mixer {
     const v = this.voices.get(id);
     return v ? Math.max(0, v.next - this.ctx.currentTime) : 0;
   }
-  private emit(v: Voice, x: Float32Array) {
+  private emit(v: Voice, x: Float32Array, id?: string) {
     if (!x.length) return;
     const b = this.ctx.createBuffer(1, x.length, 24000);
     b.copyToChannel(x as Float32Array<ArrayBuffer>, 0);
@@ -356,11 +404,27 @@ export class Mixer {
     n.start(t);
     v.next = t + x.length / 24000;
     v.nodes.add(n);
+    if (id) {
+      const f = v.first;
+      if (f && f.clip === v.clip) {
+        v.first = undefined;
+        const c = this.ctx as AudioContext & { outputLatency?: number };
+        this.onFirst?.(id, f.clip, {
+          waitMs: Math.round(performance.now() - f.wall), // first samples in → first sound scheduled
+          heldMs: Math.round((f.got / 24000) * 1000), // what had come in by then
+          leadMs: Math.round((t - this.ctx.currentTime) * 1000), // scheduled this far ahead
+          baseMs: Math.round(this.ctx.baseLatency * 1000),
+          outMs: Math.round((c.outputLatency ?? 0) * 1000),
+        });
+      }
+      if (v.nodes.size === 1) this.bedFor(id, v);
+    }
     n.onended = () => {
       v.nodes.delete(n);
       n.disconnect();
-      n.buffer = null;
-    }; /* frees the samples now instead of at some distant GC */
+      n.buffer = null; /* frees the samples now instead of at some distant GC */
+      if (id && !v.nodes.size) this.bedFor(id, v);
+    };
   }
   /** Streams one translated clip; `null` ends it. Clips from the same person never overlap. */
   play(id: string, clip: string, pcm: Int16Array | null) {
@@ -377,18 +441,21 @@ export class Mixer {
         v.pend.length &&
         (last || v.pend.length >= 4800 || this.backlog(id) < 0.12)
       ) {
-        this.emit(v, v.pend);
+        this.emit(v, v.pend, id);
         v.pend = new Float32Array(0);
       }
     };
     const finish = () => {
       put(v.gate.end(), true);
-      this.emit(v, v.st.end());
+      this.emit(v, v.st.end(), id);
       v.clip = undefined;
+      v.first = undefined;
     };
     if (v.clip && v.clip !== clip) finish();
     if (pcm) {
+      if (v.clip !== clip) v.first = { clip, wall: performance.now(), got: 0 };
       v.clip = clip;
+      if (v.first) v.first.got += pcm.length;
       const f = new Float32Array(pcm.length);
       for (let i = 0; i < f.length; i++) f[i] = pcm[i] / 32768;
       put(v.gate.push(f));
@@ -435,7 +502,7 @@ export class Mixer {
     this.playRaw('~ui', x);
   }
   playRaw(id: string, x: Float32Array) {
-    if (x.length) this.emit(this.voice(id), x);
+    if (x.length) this.emit(this.voice(id), x, id);
   }
   hush(id: string) {
     const v = this.voices.get(id);
@@ -454,6 +521,8 @@ export class Mixer {
     v.gate = new SilenceGate();
     v.st = new Stretcher();
     v.clip = undefined;
+    v.first = undefined;
+    this.bedFor(id, v);
   }
   ring(id: string) {
     return this.voices.get(id)?.ring;
