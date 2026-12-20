@@ -534,16 +534,16 @@ function Ask({ w, id, picture, mine }: { w: Where; id: string; picture: boolean;
           if (picture && !open) void app.lensNow();
         }}
       >
-        <I n="ask" s={18} />
+        <I n="ask" s={17} />
+        <span>{t('meaning')}</span>
       </button>
       <Pop open={open} close={() => setOpen(false)} kind="up askpop">
-        <b>{t('meaning')}</b>
+        <span className="title">
+          <I n="ask" s={16} />
+          <b>{t('meaning')}</b>
+        </span>
         <p>{t(picture ? 'meaning.pic.d' : 'meaning.text.d')}</p>
-        {picture && lens && (
-          <small className={lens.left ? undefined : 'none'}>
-            {lens.left ? t('meaning.lens', { n: lens.left, m: lens.of }) : t('meaning.no.month')}
-          </small>
-        )}
+        {picture && lens && (lens.left ? <LensBar lens={lens} /> : <small>{t('meaning.no.month')}</small>)}
         <button
           className="btn main"
           onClick={() => {
@@ -554,6 +554,19 @@ function Ask({ w, id, picture, mine }: { w: Where; id: string; picture: boolean;
           {t('meaning.go')}
         </button>
       </Pop>
+    </span>
+  );
+}
+/** The community's picture searches left this month: a slim bar (green, then yellow below 40 %, red below 15 %) and the number. */
+function LensBar({ lens }: { lens: { left: number; of: number } }) {
+  const t = useT(),
+    share = lens.of ? lens.left / lens.of : 0;
+  return (
+    <span className={'lensbar' + (share < 0.15 ? ' out' : share < 0.4 ? ' low' : '')}>
+      <span className="track" role="presentation">
+        <i style={{ width: `${Math.round(Math.min(1, share) * 100)}%` }} />
+      </span>
+      {t('meaning.lens', { n: lens.left, m: lens.of })}
     </span>
   );
 }
@@ -682,14 +695,16 @@ function Explain({ ex, w, id }: { ex?: Explained; w?: Where; id: string }) {
           ))}
         </small>
       )}
-      <small className="sources">
-        {ex.lens && <span>{t('meaning.lens', { n: ex.lens.left, m: ex.lens.of })}</span>}
+      <div className="foot">
+        {ex.lens ? <LensBar lens={ex.lens} /> : <span />}
         {w && (
-          <button className="link" onClick={() => void app.explain(w, id, true)}>
-            {t('meaning.redo')}
-          </button>
+          <small className="sources">
+            <button className="link" onClick={() => void app.explain(w, id, true)}>
+              {t('meaning.redo')}
+            </button>
+          </small>
         )}
-      </small>
+      </div>
     </div>
   );
 }

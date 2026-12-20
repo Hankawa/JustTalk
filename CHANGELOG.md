@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.20 – 2026-12-20
+
+Patch.
+
+- The way into "什么意思？" invites exploring instead of looking like help: a small sparkle (`ask` icon) beside the bubble, quiet until looked at; on hover or focus it opens into a soft pill with its name, in a colour of its own (`--explore`, indigo, in light and dark; coral stays for talking to somebody); on touch screens the sparkle alone, 32 px
+- The community's picture searches as a slim bar beside the number (`LensBar`), the same in the note before asking and under explanations: green, yellow below 40 %, red below 15 %; calm, no animation
+- The follow-the-system dark theme lacked the dark `--thanks`; added with the new tokens
+
 ## 0.6.19 – 2026-12-20
 
 Patch.

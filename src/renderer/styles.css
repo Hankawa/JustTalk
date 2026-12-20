@@ -22,6 +22,9 @@
   --on: oklch(68% 0.16 155);
   /* the small mark of somebody who supported JustChat: warm, quiet, never coral */
   --thanks: oklch(74% 0.13 78);
+  /* curiosity: the way into "什么意思？", nothing else */
+  --explore: oklch(54% 0.13 265);
+  --explore-soft: oklch(95% 0.03 265);
   --shadow: 0 1px 2px oklch(25% 0.04 300 / 0.06), 0 8px 28px oklch(25% 0.04 300 / 0.12);
   --face-l: 78%;
   --face-c: 0.12;
@@ -61,6 +64,8 @@
   --warn: oklch(80% 0.13 80);
   --warn-soft: oklch(31% 0.045 75);
   --thanks: oklch(82% 0.12 82);
+  --explore: oklch(80% 0.1 265);
+  --explore-soft: oklch(31% 0.05 265);
   --bad: oklch(73% 0.15 22);
   --bad-soft: oklch(31% 0.06 22);
   --shadow: 0 1px 2px oklch(0% 0 0 / 0.3), 0 10px 32px oklch(0% 0 0 / 0.45);
@@ -84,6 +89,9 @@
     --warn-soft: oklch(31% 0.045 75);
     --bad: oklch(73% 0.15 22);
     --bad-soft: oklch(31% 0.06 22);
+    --thanks: oklch(82% 0.12 82);
+    --explore: oklch(80% 0.1 265);
+    --explore-soft: oklch(31% 0.05 265);
     --shadow: 0 1px 2px oklch(0% 0 0 / 0.3), 0 10px 32px oklch(0% 0 0 / 0.45);
     --face-l: 74%;
   }
@@ -4197,37 +4205,55 @@ dialog .dlg > input.fwdq {
   flex: none;
 }
 .askq {
-  display: grid;
-  place-items: center;
-  width: 26px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   height: 26px;
-  padding: 0;
+  padding: 0 4px;
   border: 0;
-  border-radius: 50%;
+  border-radius: 13px;
   background: none;
   color: var(--dim);
-  opacity: 0.7;
+  font: 500 12.5px/1 inherit;
+  white-space: nowrap;
+  opacity: 0.75;
   cursor: pointer;
   transition:
     opacity 0.15s,
-    background 0.15s;
+    background 0.15s,
+    color 0.15s;
+}
+/* the label opens on hover: what it is, said once you look at it */
+.askq > span {
+  max-width: 0;
+  overflow: hidden;
+  transition: max-width 0.2s ease;
 }
 .msg .line:hover .askq,
-.askq:hover,
 .askq:focus-visible,
 .askq[aria-expanded='true'] {
   opacity: 1;
 }
 .askq:hover,
+.askq:focus-visible,
 .askq[aria-expanded='true'] {
-  background: var(--press);
-  color: var(--ink);
+  padding: 0 9px 0 6px;
+  background: var(--explore-soft);
+  color: var(--explore);
+}
+.askq:hover > span,
+.askq:focus-visible > span,
+.askq[aria-expanded='true'] > span {
+  max-width: 10em;
 }
 @media (pointer: coarse) {
   .askq {
-    width: 32px;
     height: 32px;
-    opacity: 0.85;
+    padding: 0 6px;
+    opacity: 0.9;
+  }
+  .askq > span {
+    display: none;
   }
 }
 .pop.askpop {
@@ -4248,9 +4274,6 @@ dialog .dlg > input.fwdq {
 }
 .pop.askpop small {
   font-size: 12.5px;
-}
-.pop.askpop small.none {
-  color: var(--bad);
 }
 .pop.askpop .btn {
   justify-self: end;
@@ -4320,4 +4343,48 @@ dialog .dlg > input.fwdq {
 }
 .bub .picnote > .unfold + :not(.title) {
   margin-top: 18px;
+}
+/* the community's picture searches: a slim bar and the number, calm in every state */
+.lensbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.lensbar > .track {
+  flex: 0 0 64px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.lensbar > .track > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--good);
+}
+.lensbar.low > .track > i {
+  background: var(--warn);
+}
+.lensbar.out > .track > i {
+  background: var(--bad);
+}
+.pop.askpop .title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--explore);
+}
+.pop.askpop .title b {
+  color: var(--ink);
+}
+.bub .picnote .foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 4px;
 }

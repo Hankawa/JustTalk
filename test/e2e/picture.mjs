@@ -196,6 +196,7 @@ try {
     /Google Lens/.test(notice) && /DeepSeek/.test(notice) && /250\/250/.test(notice),
     notice.replace(/\n/g, ' | '),
   );
+  await b.page.waitForTimeout(400); // the label opens in 0.2 s
   await b.shot('meaning-ask');
   await pop.locator('.btn.main').click();
   const note = b.page.locator('.msg .bub:has(.pic) .picnote');
@@ -226,6 +227,9 @@ try {
       !seen.bodies.filter(x => x !== explained).some(x => /server down/.test(x)),
   );
   await b.shot('meaning-picture');
+  await b.page.evaluate(() => window.__jt.setSetting({ theme: 'dark' }));
+  await b.shot('meaning-dark');
+  await b.page.evaluate(() => window.__jt.setSetting({ theme: 'light' }));
   // a long explanation folds away to one line and opens again, whole
   await note.locator('.unfold').click();
   const folded = b.page.locator('.msg .bub:has(.pic) .picnote.folded');
