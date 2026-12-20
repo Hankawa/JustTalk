@@ -1,4 +1,5 @@
 // The identity card (secret, with a password) and the name card (for everybody). They look different on purpose, so that nobody shows the wrong one.
+import { KeepAccount } from './keep.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { app } from '../app.ts';
 import { jt, type CardInfo, type CardOwner } from '../engine-client.ts';
@@ -242,6 +243,7 @@ export function Identity() {
             : t('acc.backup.no')}
         </p>
       )}
+      <KeepAccount />
       <h3>{t('card.identity')}</h3>
       <CardView kind="identity" />
       <div className="acts">
@@ -590,6 +592,7 @@ export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity
               onClick={async () => {
                 // the call it came with goes on as soon as the account is in use here (app.ts, resume)
                 if (info.go) localStorage.resume = JSON.stringify({ ...info.go, at: Date.now() });
+                await app.beforeRestore(who); // a newcomer's groups come along (0.6.23)
                 const r = await jt.cardApply();
                 if (r !== true) {
                   delete localStorage.resume;

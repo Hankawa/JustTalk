@@ -23,6 +23,8 @@ for f in data/*; do
   case "$f" in *.db | *.db-wal | *.db-shm | *.db-journal) ;; *) [ -f "$f" ] && cp -p "$f" "$dir/" ;; esac
 done
 [ -f env ] && cp -p env "$dir/env"
+# kept accounts (keep.ts): only ciphertext. Hard links, so an unchanged copy takes no room; a new version is a new file (written, then renamed)
+[ -d data/keep ] && cp -al data/keep "$dir/keep"
 ls -1d backups/*/ | sort | head -n -30 | xargs -r rm -rf --
 copy=$(sed -n 's/^BACKUP_COPY=//p' env 2>/dev/null | tail -1)
 if [ -n "$copy" ] && [ -d "$(dirname "$copy")" ]; then

@@ -16,6 +16,7 @@ import { Files } from './files.ts';
 import { Downloads } from './downloads.ts';
 import { Push } from './push.ts';
 import { Drop, dropRoutes } from './drop.ts';
+import { Keep, keepRoutes } from './keep.ts';
 import { Usage, type About } from './usage.ts';
 import { LANG_CODES } from './activity.ts';
 import { limiter, log } from './util.ts';
@@ -44,6 +45,10 @@ export interface Options {
     dir: string;
     capBytes?: number;
   };
+  /** sealed copies of identity cards that people chose to keep here (keep.ts) */ keep?: {
+    dir: string;
+    capBytes?: number;
+  };
   /** pictures explained by a vision model, with a fund of its own (cloud/picture.ts) */ pictures?: PictureService;
   /** announcements to everybody, written on /admin (news.ts) */ news?: NewsBoard;
   /** where feedback from inside the app goes: the developer's public key, checked by every client against the hash it carries (renderer/research.ts) */
@@ -61,6 +66,7 @@ export async function start(o: Options) {
     downloads = o.downloads ? new Downloads(o.downloads, count) : undefined,
     push = o.pushDir ? new Push(o.pushDir) : undefined,
     drop = o.drop ? new Drop(o.drop.dir, o.drop.capBytes) : undefined,
+    keep = o.keep ? new Keep(o.keep.dir, o.keep.capBytes) : undefined,
     supporters = o.supporters ? new Supporters(o.supporters.dir, o.supporters.kofiToken) : undefined,
     relay = createRelay({
       maxConnections: 3000,
@@ -111,6 +117,7 @@ export async function start(o: Options) {
               connections: relay.clients.size,
               mail: relay.box?.size ?? 0,
               push: push?.subscriptions ?? 0,
+              keep: keep?.size ?? 0,
               dataDir: o.usageDir ?? '.',
             });
             // what the knowledge collector made last (lexicon/collect.ts)
@@ -165,6 +172,12 @@ export async function start(o: Options) {
     const p = pathOf(q);
     if (manage && p.startsWith('/admin') && (await manage(q, r, p, address(q)))) return;
     if (await dropRoutes(drop, q, r, p, address(q))) return;
+    if (
+      await keepRoutes(keep, q, r, p, address(q), k => {
+        if (o.countTests || !(/[?&]uncounted\b/.test(q.url ?? '') || localOrigin(q.headers.origin))) count(k);
+      })
+    )
+      return;
     if (p === '/api/push' && q.method === 'POST' && push) {
       if (!ask(address(q))) return json(r, 429, { error: 'slow-down' });
       let body = '';
@@ -305,6 +318,7 @@ export async function start(o: Options) {
         cloud: o.cloud?.public,
         ...(push ? { push: push.vapid } : {}),
         ...(drop ? { drop: true } : {}),
+        ...(keep ? { keep: true } : {}),
         ...(o.feedback ? { feedback: o.feedback } : {}),
         ...(o.pictures?.ready ? { pic: true } : {}),
       });
@@ -345,6 +359,7 @@ export async function start(o: Options) {
         relay.close();
         push?.close();
         drop?.close();
+        keep?.close();
         usage?.close();
         o.cloud?.close();
         server.closeAllConnections();
@@ -424,6 +439,14 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
                 drop: {
                   dir: path.join(path.resolve(e.DATA_DIR), 'drop'),
                   capBytes: (+(e.DROP_GB ?? 5) || 5) * 1024 ** 3,
+                },
+              }),
+          ...(e.KEEP === 'off'
+            ? {}
+            : {
+                keep: {
+                  dir: path.join(path.resolve(e.DATA_DIR), 'keep'),
+                  capBytes: (+(e.KEEP_GB ?? 4) || 4) * 1024 ** 3,
                 },
               }),
           ...(e.USAGE === 'off' ? {} : { usageDir: path.resolve(e.DATA_DIR) }),

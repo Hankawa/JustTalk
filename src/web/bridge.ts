@@ -15,6 +15,7 @@ import { getPublicKey, hexToBytes, token } from '../net/crypto.ts';
 import type { UpdateState } from '../shared/update.ts';
 import { blobs, data, pictures, records } from './db.ts';
 import { WebEngine } from './engine.ts';
+import { canPasskey, forgetPasskey, makePasskey, usePasskey } from './passkey.ts';
 
 declare const __VERSION__: string;
 /** Set by the server, see server/config.mjs. Everything is optional: without it the app works with public servers only. */
@@ -26,6 +27,7 @@ interface Config {
   /** files wait there for people who are offline (server/drop.ts) */ drop?: boolean;
   /** where feedback goes, checked against the hash the app carries */ feedback?: string;
   /** pictures can be explained (server/cloud/picture.ts, 0.6.7) */ pic?: boolean;
+  /** accounts can be kept, sealed (server/keep.ts, 0.6.23) */ keep?: boolean;
 }
 const base = new URL('./', location.href.split('#')[0]).href;
 let config: Config = {};
@@ -41,7 +43,7 @@ const answer = async <T>(f: () => Promise<T> | T): Promise<T | { error: string }
 const taken = () => {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 };
-const linkHere = () => (/^#(join|add|login)\//.test(location.hash) ? location.href : undefined);
+const linkHere = () => (/^#(join|add|login|keep)\//.test(location.hash) ? location.href : undefined);
 
 // ---- files ----------------------------------------------------------------------------------------------------------------------
 function pick(accept: string): Promise<File | undefined> {
@@ -152,7 +154,9 @@ export const web: WebInfo = {
     drop: !!config.drop,
     ...(config.feedback ? { feedback: config.feedback } : {}),
     ...(config.pic ? { pic: true } : {}),
+    ...(config.keep ? { keep: true } : {}),
   }),
+  passkey: { can: canPasskey, make: makePasskey, use: () => usePasskey(), forget: forgetPasskey },
   canText: () => engine.canText,
   desktop: /Windows NT/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches,
   canPush() {

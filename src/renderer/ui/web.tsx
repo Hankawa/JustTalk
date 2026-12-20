@@ -9,6 +9,7 @@ import { PictureEditor } from './profile.tsx';
 import { UiLangSelect } from './settings.tsx';
 import { LangOne, langName } from './langs.tsx';
 import { Greeting } from './onboarding.tsx';
+import { PasskeySignIn } from './keep.tsx';
 
 /** Somebody followed a link and wants to talk. One press: the name and the language are already there, and can be changed here or any time later.
  *  The press is needed anyway: browsers play nothing and ask for the microphone of nobody who has not touched the page, and it keeps
@@ -80,6 +81,7 @@ export function Start() {
           )}
           {before ? (
             <>
+              <PasskeySignIn />
               <button
                 type="button"
                 className="btn text"
@@ -112,17 +114,19 @@ export function KeepSafe({ ask, at }: { ask: (d: string) => void; at: 'list' | '
   const s = useApp(),
     t = useT(),
     [hidden, hide] = useState(() => +(localStorage.keepLater ?? 0));
-  if (!jt.web || s.call || s.cardAt || Date.now() - hidden < 3 * 864e5) return null;
+  if (!jt.web || s.call || s.cardAt || s.keeping || Date.now() - hidden < 3 * 864e5) return null;
   if (!s.friends.some(f => f.state === 'friend') && !s.groups.length) return null;
+  // once there is something to lose: keeping the account where this server offers it (0.6.23), else an identity card
+  const keep = app.keepOffered();
   return (
     <div className={'strip keep in' + at}>
-      <I n="idcard" s={18} />
-      <span className="txt">{t('web.keep')}</span>
+      <I n={keep ? 'key' : 'idcard'} s={18} />
+      <span className="txt">{t(keep ? 'keep.offer' : 'web.keep')}</span>
       <button className="btn text" onClick={() => hide((localStorage.keepLater = Date.now()))}>
         {t('later')}
       </button>
       <button className="btn soft" onClick={() => ask('settings:id')}>
-        {t('id.save')}
+        {t(keep ? 'keep.t' : 'id.save')}
       </button>
     </div>
   );

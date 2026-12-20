@@ -232,6 +232,8 @@ const PERSONAL = [
   'moved',
   'rk',
   'revoked',
+  // a kept account (net/keep.ts, 0.6.23): a device restored from a card goes on writing the same box
+  'keep',
 ] as const;
 const TALKS = ['dms', 'gmsgs'] as const;
 const LOCAL_SETTINGS = ['mic', 'spk', 'device', 'micGain', 'volume'];
@@ -287,6 +289,7 @@ export function merge(here: Db, card: Db, samePerson: boolean): Db {
     if (card[k] !== undefined && (later || here[k] === undefined)) o[k] = card[k];
   if (later) o.profileAt = card.profileAt;
   o.voice = here.voice ?? card.voice;
+  o.keep = here.keep ?? card.keep;
   if ((card.learned?.n ?? 0) > (here.learned?.n ?? 0)) {
     o.learned = card.learned;
     o.voice = card.voice ?? o.voice;
