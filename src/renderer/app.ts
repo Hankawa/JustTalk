@@ -465,7 +465,7 @@ export interface State {
   invite?: { secret: string; name: string; ch?: InviteChannel };
   /** a friend code that came with a link */ adding?: string;
   /** when the identity card was last saved; only kept in browsers, which may forget everything */ cardAt?: number;
-  /** the account is kept on our server, sealed (net/keep.ts, 0.6.23): when it was last written, and whether a passkey holds its key */
+  /** the account is kept on our server, sealed (net/keep.ts, 0.6.24): when it was last written, and whether a passkey holds its key */
   keeping?: { at?: number; passkey: boolean };
   info?: Awaited<ReturnType<typeof jt.info>>;
   busy?: string;
@@ -2917,7 +2917,7 @@ export class App {
       });
     else if (d.t === 'gkick') this.kicked(g, d.r);
     else if (d.t === 'gbye') {
-      // somebody left this group (0.6.23): not a member any more. Only ever about the sender itself.
+      // somebody left this group (0.6.24): not a member any more. Only ever about the sender itself.
       if (g.members.some(m => m.pk === from))
         this.saveGroups(
           this.state.groups.map(x => (x === g ? { ...g, members: g.members.filter(m => m.pk !== from) } : x)),
@@ -4228,7 +4228,7 @@ export class App {
   }
   leaveGroup(secret: string) {
     if (this.state.call?.group === secret) this.hangup();
-    // the others take me off their list of members (0.6.23); earlier versions keep me there as somebody who is away
+    // the others take me off their list of members (0.6.24); earlier versions keep me there as somebody who is away
     this.signal.broadcast(secret, { t: 'gbye' });
     this.signal.exit(secret);
     this.forget('g', secret);

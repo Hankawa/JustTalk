@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.24 – 2026-12-20
+
+Patch. A new group message (`gbye`) that earlier versions ignore: they keep somebody who left as an absent member, as before.
+
+- "Keep my account" (browser; `src/net/keep.ts`, `server/keep.ts`, `src/web/passkey.ts`, `docs/research/35-first-join.md`): off until the person turns it on (Settings › Account, or a reminder once they have a friend or group; never before joining, never in a call). The identity card without chats is sealed with a random data key and uploaded in 56 KB pieces to `/api/keep/<random id>`; the server keeps ciphertext, size, time and the hash of a write token, logs only the event kind, counts `keep.made/write/read/gone` through `Usage`, 2 MB per copy, 4 GB in all (`KEEP_GB`; new copies refused when full, none deleted), gone after 400 days without a write; `KEEP=off` turns it off. Writes at most every 5 minutes and only on a change, monthly anyway. The key is held by a passkey (WebAuthn PRF, HKDF-SHA-256 then AES-256-GCM; offered only where `getClientCapabilities` reports PRF on https or localhost; Electron's file:// window fails WebAuthn, so not on the desktop) or by a `mailto:` link to oneself with id and key after `#`. Turning it off deletes the server copy. `backup.sh` hard-links `data/keep`
+- A newcomer identity without friends that signs in with a kept account hangs up, sends `gbye` to the groups it joined and the restored identity joins them; leaving a group sends `gbye` too
+- /admin shows how many accounts are kept
+
 ## 0.6.23 – 2026-12-20
 
 Patch. 0.6.22 was never published; this release carries it. No change to identity, stored data or the protocol.
