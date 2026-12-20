@@ -37,7 +37,7 @@ try {
   w = await browse('ana', srv.url, { wav: silent, locale: 'en-US', engine });
   ok('the page opens without anything to install', await w.page.getByRole('heading').first().isVisible());
   await w.shot('web-start');
-  await w.page.locator('input').first().fill('Ana');
+  await w.page.evaluate(() => window.__jt.setProfile({ name: 'Ana' })); // a name is given since 0.6.23; this test wants its own
   await w.page.getByRole('button', { name: 'Start', exact: true }).click();
   await w.wait(s => s.onboarded);
   await w.wait(s => s.relays.some(r => r.up), 20000);
@@ -104,10 +104,10 @@ try {
   ok('the invitation is a web address', link.startsWith(srv.url + '#join/'), link.replace(/join\/.{14}/, 'join/…'));
   p = await browse('yui', '', { wav: silent, locale: 'ja-JP', device: devices['Pixel 7'], engine: 'edge', link });
   await p.shot('web-phone-start');
-  await p.page.locator('input').first().fill('ゆい');
+  await p.page.evaluate(() => window.__jt.setProfile({ name: 'ゆい' }));
   await p.page.locator('form .btn.main').tap();
   await Promise.all([joined(p, 2), joined(d, 2), joined(w, 2)]);
-  ok('a phone joins with one form', true, 'three people, three languages');
+  ok('a phone joins with one press', true, 'three people, three languages');
   await p.page.evaluate(`window.__clip=${J(clips)}`);
   await ears(p);
   await d.page.evaluate('window.__n={}');
