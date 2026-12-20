@@ -12,7 +12,7 @@ import { Greeting } from './onboarding.tsx';
 
 /** Somebody followed a link and wants to talk. One press: the name and the language are already there, and can be changed here or any time later.
  *  The press is needed anyway: browsers play nothing and ask for the microphone of nobody who has not touched the page, and it keeps
- *  anybody who allowed the microphone before from being heard the moment they open an old link (docs/research/33-first-join.md). */
+ *  anybody who allowed the microphone before from being heard the moment they open an old link (docs/research/35-first-join.md). */
 export function Start() {
   const s = useApp(),
     t = useT(),

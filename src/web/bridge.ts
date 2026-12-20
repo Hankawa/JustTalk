@@ -130,7 +130,7 @@ async function flushLog() {
 }
 addEventListener('pagehide', () => void flushLog());
 
-// ---- the identity lives only here: ask the browser not to clear it when the disk gets full (docs/research/33-first-join.md) --------------
+// ---- the identity lives only here: ask the browser not to clear it when the disk gets full (docs/research/35-first-join.md) --------------
 // Chrome, Edge and Safari decide silently; Firefox would ask with a window of its own, so there it waits until the person saves their identity.
 function keep() {
   if (/Firefox\//.test(navigator.userAgent)) return;

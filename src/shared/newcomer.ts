@@ -1,4 +1,4 @@
-// Somebody new needs neither to think of a name nor to choose a language before they can talk (docs/research/33-first-join.md).
+// Somebody new needs neither to think of a name nor to choose a language before they can talk (docs/research/35-first-join.md).
 // The language is the first one this device lists that we know; the name is a friendly animal in that language, the same for an identity every time.
 import { isLang, speechUnits, type Lang } from './langs.ts';
 

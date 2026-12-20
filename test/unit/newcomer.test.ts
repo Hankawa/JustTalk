@@ -1,4 +1,4 @@
-// Somebody new gets a language and a name without being asked (shared/newcomer.ts, docs/research/33-first-join.md). Examples invented.
+// Somebody new gets a language and a name without being asked (shared/newcomer.ts, docs/research/35-first-join.md). Examples invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultName, guessLang, isDefaultName, spokenOther } from '../../src/shared/newcomer.ts';
