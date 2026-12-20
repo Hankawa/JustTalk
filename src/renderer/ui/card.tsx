@@ -236,7 +236,7 @@ export function Identity() {
           {t('ho.go')}
         </button>
       </div>
-      {jt.web && (
+      {jt.web && !s.keeping && (
         <p className={s.cardAt ? 'sub' : 'warn'}>
           {s.cardAt
             ? t('acc.backup.at', { a: new Date(s.cardAt).toLocaleDateString(s.set.ui, { dateStyle: 'medium' }) })

@@ -81,7 +81,7 @@ export function KeepAccount() {
             </button>
           )}
           <button
-            className={'btn ' + (can && !k?.passkey ? 'soft' : k ? 'soft' : 'main')}
+            className={'btn mailme ' + (can && !k?.passkey ? 'soft' : k ? 'soft' : 'main')}
             onClick={() => setMail(true)}
           >
             <I n="mail" s={17} />
