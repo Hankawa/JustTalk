@@ -77,7 +77,10 @@ systemctl restart coturn
 
 # the service hands out access; the secret stays readable by its owner only
 touch "$ENV"
-sed -i '/^TURN_SECRET=/d;/^TURN_URLS=/d' "$ENV"
+# an earlier run appended to a file without a final newline and glued the secret onto the line before it: cut it off there
+sed -i 's/\(.\)TURN_SECRET=.*$/\1/;/^TURN_SECRET=/d;/^TURN_URLS=/d' "$ENV"
+# what follows must start on a line of its own
+[ -s "$ENV" ] && [ -n "$(tail -c1 "$ENV")" ] && echo >>"$ENV"
 printf 'TURN_SECRET=%s\nTURN_URLS=turn:%s:3478?transport=udp turn:%s:3478?transport=tcp turns:%s:5349?transport=tcp\n' "$SECRET" "$NAME" "$NAME" "$NAME" >>"$ENV"
 chown "${SUDO_USER:-ld}": "$ENV"
 chmod 600 "$ENV"

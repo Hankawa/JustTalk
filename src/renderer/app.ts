@@ -5083,6 +5083,11 @@ export class App {
               .then(j => (Array.isArray(j.servers) ? j.servers : []))
               .catch(() => []),
       };
+    // no relay (yet, or not reached): ask again after a few minutes instead of an hour, so one switched on in the meantime is used
+    const h = this.home;
+    void h.servers.then(x => {
+      if (!x.length && this.home === h) h.at = Date.now() - 3300e3;
+    });
     return this.home.servers;
   }
   /** How this network will do in calls; see net/netcheck.ts. */
