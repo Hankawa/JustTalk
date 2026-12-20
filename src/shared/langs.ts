@@ -317,3 +317,11 @@ export function speechUnits(text: string): number {
     n += Math.max(w.length < 3 ? 1.6 : 2.4, w.length * 0.42);
   return n;
 }
+/** Whether a piece of speech changes the language shown for its speaker (docs/research/36-shown-language.md). A language they named counts at
+ *  once, even while the sentence is still being heard; one they never named needs a clear sentence or a second piece in a row, so that "OK"
+ *  or one misheard word does not turn a Chinese speaker Portuguese. `run`: final pieces in a row in that language, this one included. */
+export const shows = (
+  named: readonly Lang[],
+  p: { lang: Lang; text: string; live?: boolean; nonverbal?: boolean },
+  run: number,
+) => !p.nonverbal && (named.includes(p.lang) || (!p.live && (run >= 2 || speechUnits(p.text) >= 10)));

@@ -74,7 +74,7 @@ import {
   type Extra,
   type Outcome,
 } from '../net/acts.ts';
-import { isLang, LANG, scriptLang, speechUnits, type Lang } from '../shared/langs.ts';
+import { isLang, LANG, scriptLang, shows, speechUnits, type Lang } from '../shared/langs.ts';
 import { defaultName, guessLang, isDefaultName } from '../shared/newcomer.ts';
 import {
   boxOf,
@@ -697,6 +697,8 @@ export class App {
   /** where each sentence lies in the replay buffer; `o` turns the engine's time into the buffer's, `p` holds its pieces */
   private marks = new Map<string, { a: number; b?: number; o?: number; p?: Record<number, [number, number]> }>();
   private lastLang = new Map<string, Lang>();
+  /** a language somebody never named, heard in the last pieces in a row: one short piece of it does not change what is shown (research 36) */
+  private langRun = new Map<string, { lang: Lang; n: number }>();
   private listening = new Set<string>();
   private callVoiceOk = new Set<string>();
   private callVoiceBusy = new Set<string>();
@@ -4594,6 +4596,7 @@ export class App {
     this.loreSoon();
     jt.inCall(true);
     this.lastLang.clear();
+    this.langRun.clear();
     this.marks.clear();
     this.listening.clear();
     this.callVoiceOk.clear();
@@ -5476,6 +5479,7 @@ export class App {
     void this.syncListening(); // whoever listened for somebody may just have left, or the rule changed with them (0.3.x leaving turns on `spread`)
     this.lostSoon();
     this.lastLang.delete(id);
+    this.langRun.delete(id);
     for (const k of this.marks.keys()) if (k.startsWith(id + ':')) this.marks.delete(k);
     if (c && p) {
       this.patchCall({ people: c.people.filter(x => x.id !== id) });
@@ -5554,6 +5558,13 @@ export class App {
         });
         if (m.own) this.own.add(id);
         else this.own.delete(id);
+        if (prev && prev.hears.join() !== hears.join()) {
+          // they changed their languages: shown as they now say, and heard here with them (research 33, 36); the stream opens again below
+          this.lastLang.delete(id);
+          this.langRun.delete(id);
+          this.patchPerson(id, { speakingLang: undefined });
+          if (this.listening.delete(id)) this.ai.closeStream(id);
+        }
         this.lostSoon();
         if (!m.helper) this.roster(c.group ?? c.secret, id, { name, ...look, lang: hears[0], aka: akas(m.aka) });
         this.pictures.want(id, card.av);
@@ -5627,7 +5638,7 @@ export class App {
         this.patchPerson(id, { talking: !!m.on });
         break;
       case 'part':
-        if (isLang(m.lang)) this.noteLang(id, m.lang);
+        if (isLang(m.lang)) this.noteLang(id, { lang: m.lang, text: '', live: true });
         t.partial(id, { uid: u, seq: q, text: str(m.text, 600), lang: isLang(m.lang) ? m.lang : undefined });
         break;
       case 'void':
@@ -5686,7 +5697,7 @@ export class App {
         {
           const p = readPiece(m);
           if (!p) break;
-          this.noteLang(id, p.lang);
+          this.noteLang(id, p);
           t.piece(id, p);
         }
         break;
@@ -5837,7 +5848,19 @@ export class App {
     if (r && this.state.set.aloud && this.mixer.masked(who, sec + 0.75))
       this.mixer.playRaw(who, r.get(r.total - 24000 * (sec + 0.75), r.total - 24000 * 0.3));
   }
-  private noteLang(id: string, l: Lang) {
+  /** The language shown beside somebody, which also decides whether their original steps back: the one they named until they clearly speak
+   *  another (`shows`, research 36). */
+  private noteLang(id: string, p: { lang: Lang; text: string; live?: boolean; nonverbal?: boolean }) {
+    const l = p.lang,
+      named = this.talk?.members.get(id)?.hears ?? [];
+    let run = 0;
+    if (named.includes(l)) this.langRun.delete(id);
+    else if (!p.live && !p.nonverbal) {
+      const r = this.langRun.get(id);
+      run = r?.lang === l ? r.n + 1 : 1;
+      this.langRun.set(id, { lang: l, n: run });
+    }
+    if (!shows(named, p, run)) return;
     if (this.lastLang.get(id) !== l) {
       this.lastLang.set(id, l);
       this.patchPerson(id, { speakingLang: l });
@@ -6152,7 +6175,7 @@ export class App {
       if (d.stream.startsWith(LENT)) return this.lend?.partial(d);
       this.talk?.partial(who(d.stream), d);
       if (d.stream === 'self') this.mesh?.sendAll({ t: 'part', u: d.uid, q: d.seq, text: d.text, lang: d.lang });
-      else if (d.lang) this.noteLang(d.stream, d.lang);
+      else if (d.lang) this.noteLang(d.stream, { lang: d.lang, text: '', live: true });
     });
     e.on('dropped', d => {
       if (d.stream.startsWith(LENT)) return this.lend?.dropped(d);
@@ -6198,7 +6221,7 @@ export class App {
           f0: this.state.set.voiceShare === 'all' && this.state.set.genVoice === 'auto' ? w.f0 : undefined,
         });
       } else {
-        this.noteLang(p.stream, p.lang);
+        this.noteLang(p.stream, p);
         if (this.own.has(p.stream))
           this.mesh?.send(p.stream, { t: 'heard', ...writePiece(w), conf: p.conf, spk: w.spk });
         void this.learnCallVoice(p.stream);

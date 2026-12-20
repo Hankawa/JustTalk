@@ -91,6 +91,9 @@ export class Tongues {
   of(text: string, heard?: Lang): Lang | undefined {
     const s = this.script(text);
     if (s) return heard === 'ja' && s === 'zh' ? 'ja' : s;
-    return this.near(latinLang(text, heard, this.list()) ?? heard);
+    const l = this.near(latinLang(text, heard, this.list()) ?? heard);
+    // A letter or two words are no evidence of a language this person never named or spoke: "O K" is not Portuguese because "o" is a
+    // Portuguese word, nor "yes" from a Chinese speaker a switch to English (docs/research/36-shown-language.md).
+    return l && !this.has(l) && (text.match(/\p{L}{2,}/gu)?.length ?? 0) < 3 ? (this.main() ?? l) : l;
   }
 }

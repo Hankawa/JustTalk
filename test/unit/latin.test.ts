@@ -176,3 +176,37 @@ test('Cantonese and Mandarin: what the person speaks decides', () => {
   assert.equal(new Tongues(['yue']).of('你琴晚點解冇嚟呀？'), 'yue');
   assert.equal(new Tongues(['zh', 'en']).of('你琴晚點解冇嚟呀？'), 'zh');
 });
+test('a letter or two words do not make a language the person never named (research 36)', () => {
+  const zh = new Tongues(['zh']);
+  assert.equal(zh.of('O K O K。', 'zh'), 'zh', '"o" is a Portuguese word, "O K" is not Portuguese');
+  assert.equal(zh.of('O.K.', 'pt'), 'zh', 'not even when the recogniser said so');
+  assert.equal(zh.of('yes', 'en'), 'zh');
+  assert.equal(zh.of('bueno', 'es'), 'zh');
+  assert.equal(zh.of('I think it is fine', 'en'), 'en', 'a sentence still is another language');
+  assert.equal(new Tongues(['zh', 'en']).of('yes', 'en'), 'en', 'a named language needs no sentence');
+  assert.equal(new Tongues(['es']).of('a casa', 'es'), 'es');
+  assert.equal(new Tongues(['pt']).of('O K', 'pt'), 'pt');
+  const mx = new Tongues(['es']);
+  for (let i = 0; i < 8; i++) mx.confirm('ja', 20);
+  assert.equal(mx.of('e', 'it'), 'ja', 'what they have mostly been speaking');
+});
+test('the language shown for somebody changes only on clear evidence (research 36)', async () => {
+  const { shows } = await import('../../src/shared/langs.ts');
+  const zh: Lang[] = ['zh'];
+  assert.equal(shows(zh, { lang: 'pt', text: 'O K O K。' }, 1), false, 'one short piece in a language never named');
+  assert.equal(shows(zh, { lang: 'ja', text: 'そういうことです。' }, 1), false);
+  assert.equal(shows(zh, { lang: 'ja', text: 'こんな感じ。' }, 2), true, 'a second piece in a row: they switched');
+  assert.equal(
+    shows(zh, { lang: 'ja', text: 'じゃあ今からちょっと日本語を話してみます。' }, 1),
+    true,
+    'a clear sentence',
+  );
+  assert.equal(
+    shows(zh, { lang: 'ja', text: 'じゃあ今からちょっと日本語を話してみます。', live: true }, 0),
+    false,
+    'never from a caption',
+  );
+  assert.equal(shows(['ko', 'ja'], { lang: 'ja', text: '', live: true }, 0), true, 'a named language at once');
+  assert.equal(shows(zh, { lang: 'zh', text: '嗯' }, 0), true, 'back to their own language at once');
+  assert.equal(shows(zh, { lang: 'pt', text: 'kkkkkkkkkkkkkkkk', nonverbal: true }, 5), false, 'a laugh says nothing');
+});
