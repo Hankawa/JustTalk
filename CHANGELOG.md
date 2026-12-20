@@ -2,6 +2,15 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.23 – 2026-12-20
+
+Patch. 0.6.22 was never published; this release carries it. No change to identity, stored data or the protocol.
+
+- One press from an invitation into the voice channel (`docs/research/35-first-join.md`): the start page of the browser is one Join button; the name is filled in as a friendly animal in the person's language, fixed by their public key (`shared/newcomer.ts` `defaultName`), and the language is the first one the device lists that JustChat knows (`guessLang`: `navigator.languages`, on the desktop `app.getPreferredSystemLanguages()`); both show as one line with "Change", the identity card and sign-in sit behind "Used JustChat before?". The one press stays on purpose: browsers need it before they play sound, and somebody who allowed the microphone earlier would otherwise be live the moment they open an old link
+- A desktop program opened by `justchat://join` on its first start shows the same page instead of the five-step set-up
+- In a call, a quiet strip lets somebody with a given name change it in place; after three of their own sentences in another language it offers to switch (`spokenOther`); switching replaces the first language and moves a given name into the new one (`App.hearFirst`)
+- The browser asks to keep its storage (`navigator.storage.persist()`), silently outside Firefox; in Firefox only when an identity card is saved
+
 ## 0.6.22 – 2026-12-20
 
 Patch. Compatible both ways: an earlier peer still speaks reactions, and gets this one's reactions as captions.
