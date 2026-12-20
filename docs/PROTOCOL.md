@@ -118,7 +118,7 @@ Unless noted, messages exist since 0.2.0.
 | `gp` | signed records (kind 25053): `ch:<id>`, `meta`, `crew`; `hush`: who may neither speak nor write for now (0.3.1). `meta` also names and describes the two channels every group has (`text`, `voice`, 0.3.1) | 0.3.0 |
 | `gin` | I am in this voice channel; `s`: and show a screen; `m`: with the microphone off, `a`: and said something in the last minute (0.3.1). Also for the voice room every group has since 0.3.1 | 0.3.0 |
 | `gkick` | a signed request (`kick` record) that somebody leaves a voice room; counts only from those who manage the group, for a minute | 0.3.1 |
-| `gbye` | I leave this group: take me off the list of members. Only ever about the sender. Sent when somebody leaves a group, and by a newcomer's identity whose device signs in with another account and takes its groups along (net/keep.ts). Earlier versions ignore it and keep the sender as a member who is away, as they do for anybody who left | 0.6.23 |
+| `gbye` | I leave this group: take me off the list of members. Only ever about the sender. Sent when somebody leaves a group, and by a newcomer's identity whose device signs in with another account and takes its groups along (net/keep.ts). Earlier versions ignore it and keep the sender as a member who is away, as they do for anybody who left | 0.6.24 |
 | `glore` | background notes | |
 | `gtyp` | I am writing in channel `c` (`on` as `typ` between friends) | 0.5.2 |
 
