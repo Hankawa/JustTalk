@@ -538,10 +538,6 @@ function Ask({ w, id, picture, mine }: { w: Where; id: string; picture: boolean;
         <span>{t('meaning')}</span>
       </button>
       <Pop open={open} close={() => setOpen(false)} kind="up askpop">
-        <span className="title">
-          <I n="ask" s={16} />
-          <b>{t('meaning')}</b>
-        </span>
         <p>{t(picture ? 'meaning.pic.d' : 'meaning.text.d')}</p>
         {picture && lens && (lens.left ? <LensBar lens={lens} /> : <small>{t('meaning.no.month')}</small>)}
         <button

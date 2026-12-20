@@ -923,7 +923,7 @@
   "meaning.go": "Giải thích",
   "meaning.tone": "Giọng điệu",
   "meaning.missed": "Điều bản dịch chưa truyền tải",
-  "meaning.lens": "Lượt tìm ảnh chung còn lại tháng này: {n}/{m}",
+  "meaning.lens": "Lượt tìm ảnh chung {n}/{m}",
   "meaning.redo": "Chưa đúng? Giải thích lại",
   "meaning.unknown": "Không xác định chắc chắn được ảnh này từ đâu ra.",
   "meaning.no.month": "Lượt tìm ảnh chung của tháng này đã hết, nên hiện chưa thể nhận ra chắc chắn ảnh này.",
@@ -938,8 +938,8 @@
   "news.ok": "Đã hiểu",
   "up.get": "Cập nhật",
   "up.new": "Phiên bản mới: {a}",
-  "meaning.text.d": "Giải thích ý nghĩa, văn hóa phía sau và điều người gửi có thể muốn nói. Tin này và vài tin trước được gửi tới DeepSeek; không lưu lại và không dùng lượt tìm ảnh.",
-  "meaning.pic.d": "Giải thích ảnh này là gì và vì sao buồn cười. Ảnh công khai được tìm bằng Google Lens (lượt tìm chung của cộng đồng), rồi DeepSeek giải thích.",
+  "meaning.text.d": "DeepSeek giải thích · không lưu · không dùng lượt tìm ảnh",
+  "meaning.pic.d": "Tìm bằng Google Lens · DeepSeek giải thích",
   "meaning.fold": "Thu gọn",
   "meaning.unfold": "Mở ra"
 }

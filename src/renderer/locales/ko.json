@@ -923,7 +923,7 @@
   "meaning.go": "설명하기",
   "meaning.tone": "말투",
   "meaning.missed": "번역에서 빠진 것",
-  "meaning.lens": "이번 달 공용 이미지 검색 남은 횟수: {n}/{m}",
+  "meaning.lens": "공용 이미지 검색 {n}/{m}",
   "meaning.redo": "틀렸나요? 다시 설명",
   "meaning.unknown": "이 사진이 어디서 나왔는지 확실히 알아내지 못했습니다.",
   "meaning.no.month": "이번 달 공용 이미지 검색 횟수를 다 써서 지금은 이 사진을 확실히 알아볼 수 없습니다.",
@@ -938,8 +938,8 @@
   "news.ok": "확인",
   "up.get": "업데이트",
   "up.new": "새 버전: {a}",
-  "meaning.text.d": "이 말의 뜻, 배경 문화, 보낸 사람의 의도를 설명합니다. 이 메시지와 앞의 몇 줄이 DeepSeek로 보내지며, 저장되지 않고 이미지 검색 횟수도 쓰지 않습니다.",
-  "meaning.pic.d": "이 사진이 무엇인지, 왜 웃긴지 설명합니다. 공개 이미지는 Google Lens로 찾아보고(모두가 함께 쓰는 횟수) DeepSeek가 설명합니다.",
+  "meaning.text.d": "DeepSeek가 설명 · 저장 안 함 · 이미지 검색 없음",
+  "meaning.pic.d": "Google Lens로 찾기 · DeepSeek가 설명",
   "meaning.fold": "접기",
   "meaning.unfold": "펼치기"
 }

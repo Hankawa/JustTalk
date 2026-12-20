@@ -4258,8 +4258,9 @@ dialog .dlg > input.fwdq {
 }
 .pop.askpop {
   display: grid;
-  gap: 6px;
-  width: 260px;
+  gap: 8px;
+  width: max-content;
+  max-width: 280px;
   padding: 12px;
   left: 0;
   right: auto;

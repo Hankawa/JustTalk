@@ -2,6 +2,12 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.21 – 2026-12-20
+
+Patch.
+
+- The note before asking "什么意思？" says less: no title (the pill beside it already names it), one line on who does what ("Google Lens finds it · DeepSeek explains"; for a message, "DeepSeek explains · nothing kept · no picture search"), and the bar labelled only "Community searches n/m", also under explanations
+
 ## 0.6.20 – 2026-12-20
 
 Patch.

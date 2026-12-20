@@ -923,7 +923,7 @@
   "meaning.go": "Jelaskan",
   "meaning.tone": "Nada",
   "meaning.missed": "Yang hilang dalam terjemahan",
-  "meaning.lens": "Sisa pencarian gambar bersama bulan ini: {n}/{m}",
+  "meaning.lens": "Pencarian bersama {n}/{m}",
   "meaning.redo": "Salah? Jelaskan lagi",
   "meaning.unknown": "Tidak bisa dipastikan gambar ini berasal dari mana.",
   "meaning.no.month": "Kuota pencarian gambar bersama bulan ini sudah habis, jadi gambar ini belum bisa dikenali dengan pasti.",
@@ -938,8 +938,8 @@
   "news.ok": "Oke",
   "up.get": "Perbarui",
   "up.new": "Versi baru: {a}",
-  "meaning.text.d": "Menjelaskan arti, budaya di baliknya, dan maksud pengirim. Pesan ini dan beberapa sebelumnya dikirim ke DeepSeek; tidak disimpan dan tidak memakai kuota pencarian gambar.",
-  "meaning.pic.d": "Menjelaskan gambar ini apa dan kenapa lucu. Gambar publik dicari dengan Google Lens (kuota bersama komunitas), lalu dijelaskan oleh DeepSeek.",
+  "meaning.text.d": "Dijelaskan DeepSeek · tidak disimpan · tanpa pencarian gambar",
+  "meaning.pic.d": "Dicari Google Lens · dijelaskan DeepSeek",
   "meaning.fold": "Ciutkan",
   "meaning.unfold": "Buka"
 }

@@ -923,7 +923,7 @@
   "meaning.go": "説明する",
   "meaning.tone": "ニュアンス",
   "meaning.missed": "訳で抜けたこと",
-  "meaning.lens": "今月のみんなの画像検索の残り：{n}/{m} 回",
+  "meaning.lens": "みんなの画像検索 {n}/{m}",
   "meaning.redo": "違う？もう一度説明",
   "meaning.unknown": "この画像の出どころは確実には分かりませんでした。",
   "meaning.no.month": "今月のみんなの画像検索回数を使い切ったため、この画像は今は確実に見分けられません。",
@@ -938,8 +938,8 @@
   "news.ok": "OK",
   "up.get": "更新",
   "up.new": "新しいバージョン：{a}",
-  "meaning.text.d": "この言葉の意味、背景にある文化、相手の意図を説明します。このメッセージと直前の数件が DeepSeek に送られます。保存されず、画像検索の回数も使いません。",
-  "meaning.pic.d": "この画像が何か、なぜ面白いのかを説明します。公開画像は Google Lens で検索し（みんなで共有する回数）、DeepSeek が説明します。",
+  "meaning.text.d": "DeepSeek が説明 · 保存なし · 画像検索なし",
+  "meaning.pic.d": "Google Lens で検索 · DeepSeek が説明",
   "meaning.fold": "たたむ",
   "meaning.unfold": "開く"
 }

@@ -923,7 +923,7 @@
   "meaning.go": "Explain",
   "meaning.tone": "Tone",
   "meaning.missed": "Lost in translation",
-  "meaning.lens": "Community picture searches left this month: {n}/{m}",
+  "meaning.lens": "Community searches {n}/{m}",
   "meaning.redo": "Wrong? Explain again",
   "meaning.unknown": "Couldn’t reliably tell where this picture comes from.",
   "meaning.no.month": "This month’s community picture searches are used up, so this picture can’t be reliably recognised for now.",
@@ -938,8 +938,8 @@
   "news.ok": "Got it",
   "up.get": "Update",
   "up.new": "New version: {a}",
-  "meaning.text.d": "Explains what this means, the culture behind it and what the sender may mean. The message and a few before it go to DeepSeek; nothing is kept and no picture search is used.",
-  "meaning.pic.d": "Explains what this picture is and why it’s funny. Public pictures are looked up with Google Lens (shared community searches), then explained by DeepSeek.",
+  "meaning.text.d": "DeepSeek explains · nothing kept · no picture search",
+  "meaning.pic.d": "Google Lens finds it · DeepSeek explains",
   "meaning.fold": "Fold",
   "meaning.unfold": "Show"
 }

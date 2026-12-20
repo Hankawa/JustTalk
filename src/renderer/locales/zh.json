@@ -923,7 +923,7 @@
   "meaning.go": "解释",
   "meaning.tone": "语气",
   "meaning.missed": "译文没传达的",
-  "meaning.lens": "社区识图本月还剩 {n}/{m} 次",
+  "meaning.lens": "社区识图 {n}/{m}",
   "meaning.redo": "不对？重新解释",
   "meaning.unknown": "没能可靠认出这张图出自哪里。",
   "meaning.no.month": "本月社区识图次数已用完，暂时无法可靠认出这张图。",
@@ -938,8 +938,8 @@
   "news.ok": "知道了",
   "up.get": "更新",
   "up.new": "新版本：{a}",
-  "meaning.text.d": "解释这句话的意思、背后的文化和对方可能的用意。这条消息和前几句会发给 DeepSeek，不保存，不用识图次数。",
-  "meaning.pic.d": "解释这张图是什么、为什么好笑。公开图片会用 Google Lens 识图（社区共用次数），再由 DeepSeek 解释。",
+  "meaning.text.d": "DeepSeek 解释 · 不保存 · 不用识图次数",
+  "meaning.pic.d": "Google Lens 识图 · DeepSeek 解释",
   "meaning.fold": "收起",
   "meaning.unfold": "展开"
 }
