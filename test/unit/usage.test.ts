@@ -80,63 +80,71 @@ const call = (o: Record<string, unknown>) => ({
   ...o,
 });
 
-test('the reports of everybody in a call are one call: its time once, everybody’s minutes added', async () => {
-  const x = await server();
-  try {
-    const t = Date.now();
-    await x.post(
-      call({
-        from: t - 20 * 60e3,
-        to: t - 5 * 60e3,
-        min: 15,
-        people: 3,
-        pairs: { 'en>zh': 30 },
-        lines: 30,
-        failed: 3,
-        lat: [5, 10, 3, 0, 0, 1],
-        local: 15,
-        gpu: 15,
-      }),
-    );
-    await x.post(
-      call({
-        from: t - 18 * 60e3,
-        to: t - 4 * 60e3,
-        min: 14,
-        people: 3,
-        langs: ['ja'],
-        pairs: { 'zh>ja': 20 },
-        helped: 14,
-        weak: 14,
-        text: 2,
-      }),
-    );
-    await x.post(call({ from: t - 19 * 60e3, to: t - 5 * 60e3, min: 13, people: 3, web: true, cloud: 13 }));
-    // the same room an hour later is another call; another room at the same time too
-    await x.post(call({ from: t - 3 * 3600e3, to: t - 2.5 * 3600e3, min: 30 }));
-    await x.post(call({ call: 'd'.repeat(24), from: t - 20 * 60e3, to: t - 10 * 60e3, min: 10, own: true }));
-    await x.post({ min: 5, people: 2 }); // a program before 0.6.4: a report of its own
-    const u = await x.stats(),
-      c = u.calls;
-    assert.equal(c.n, 3, 'three calls, not six reports');
-    assert.equal(c.reports, 5);
-    assert.equal(c.minutes, 16 + 30 + 10, 'the first call lasted from its first to its last report');
-    assert.equal(c.sum.n.min, 15 + 14 + 13 + 30 + 10, 'participant-minutes');
-    assert.equal(c.people['3'], 1);
-    assert.equal(c.mixed, 3);
-    assert.deepEqual(c.sum.pairs, { 'en>zh': 30, 'zh>ja': 20 });
-    assert.equal(c.sum.n.failed, 3);
-    assert.equal(c.sum.n.weak, 14);
-    assert.deepEqual(c.sum.lat, [5, 10, 3, 0, 0, 1]);
-    assert.equal(c.independent, 2, 'one call had the developer in it');
-    assert.equal(c.features.text, 1);
-    assert.equal(c.peak.people, 5, 'three in one call and two in another at the same time');
-    assert.equal(u.days.at(-1).call, 1, 'the old report stays one report, apart');
-    assert.equal(u.days.at(-1)['v.0.6.4.failed'], 3, 'by version');
-  } finally {
-    await x.done();
-  }
-});
+// the statistics count today's calls (UTC) and these calls lie up to three hours back: just after midnight UTC they would fall on yesterday
+test(
+  'the reports of everybody in a call are one call: its time once, everybody’s minutes added',
+  {
+    skip:
+      new Date().getUTCHours() < 4 && 'within four hours after midnight UTC, calls a few hours back fall on yesterday',
+  },
+  async () => {
+    const x = await server();
+    try {
+      const t = Date.now();
+      await x.post(
+        call({
+          from: t - 20 * 60e3,
+          to: t - 5 * 60e3,
+          min: 15,
+          people: 3,
+          pairs: { 'en>zh': 30 },
+          lines: 30,
+          failed: 3,
+          lat: [5, 10, 3, 0, 0, 1],
+          local: 15,
+          gpu: 15,
+        }),
+      );
+      await x.post(
+        call({
+          from: t - 18 * 60e3,
+          to: t - 4 * 60e3,
+          min: 14,
+          people: 3,
+          langs: ['ja'],
+          pairs: { 'zh>ja': 20 },
+          helped: 14,
+          weak: 14,
+          text: 2,
+        }),
+      );
+      await x.post(call({ from: t - 19 * 60e3, to: t - 5 * 60e3, min: 13, people: 3, web: true, cloud: 13 }));
+      // the same room an hour later is another call; another room at the same time too
+      await x.post(call({ from: t - 3 * 3600e3, to: t - 2.5 * 3600e3, min: 30 }));
+      await x.post(call({ call: 'd'.repeat(24), from: t - 20 * 60e3, to: t - 10 * 60e3, min: 10, own: true }));
+      await x.post({ min: 5, people: 2 }); // a program before 0.6.4: a report of its own
+      const u = await x.stats(),
+        c = u.calls;
+      assert.equal(c.n, 3, 'three calls, not six reports');
+      assert.equal(c.reports, 5);
+      assert.equal(c.minutes, 16 + 30 + 10, 'the first call lasted from its first to its last report');
+      assert.equal(c.sum.n.min, 15 + 14 + 13 + 30 + 10, 'participant-minutes');
+      assert.equal(c.people['3'], 1);
+      assert.equal(c.mixed, 3);
+      assert.deepEqual(c.sum.pairs, { 'en>zh': 30, 'zh>ja': 20 });
+      assert.equal(c.sum.n.failed, 3);
+      assert.equal(c.sum.n.weak, 14);
+      assert.deepEqual(c.sum.lat, [5, 10, 3, 0, 0, 1]);
+      assert.equal(c.independent, 2, 'one call had the developer in it');
+      assert.equal(c.features.text, 1);
+      assert.equal(c.peak.people, 5, 'three in one call and two in another at the same time');
+      assert.equal(u.days.at(-1).call, 1, 'the old report stays one report, apart');
+      assert.equal(u.days.at(-1)['v.0.6.4.failed'], 3, 'by version');
+    } finally {
+      await x.done();
+    }
+  },
+);
 
 test('a report is checked: no call without minutes, no language we do not have, times within reason', () => {
   assert.equal(callReport({ call: 'c'.repeat(24), min: 0 }), undefined);

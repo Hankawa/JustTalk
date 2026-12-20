@@ -72,7 +72,7 @@ const provider = http.createServer(async (q, r) => {
     k === 'look'
       ? { public: true, text: ['THIS IS FINE'], scene: 'A dog drinks coffee in a burning room.' }
       : k === 'same'
-        ? { same: [1, 2], identity: 'This is fine', work: 'web comic' }
+        ? { same: [1, 2], work: 'web comic', subject: 'This is fine dog', series: 'This is fine' }
         : k === 'research'
           ? {
               found: true,
@@ -146,6 +146,8 @@ const relay = await startRelay({ port: 0, host: '127.0.0.1' }),
     file: path.join(dir, 'pictures.db'),
     limits: { day: 1, month: 5, personDay: 0.05 },
     lens: { key: 'serp-key-0123456789', base, month: 250, personDay: 5 },
+    // the matching pages are not read here: no name resolves
+    resolve: async () => [],
   }),
   srv = await serve({ relays: [url], pictures });
 let a, b, c;

@@ -582,7 +582,7 @@ function Explain({ ex, w, id }: { ex?: Explained; w?: Where; id: string }) {
         : '';
   // three layers: what or who it is; why it is known and spread (the language and culture behind it); what the sender may mean
   const text = ex.kind === 'text',
-    culture = text ? !!(ex.points?.length || ex.missed) : !!(ex.origin || ex.joke || ex.use),
+    culture = text ? !!(ex.points?.length || ex.missed) : !!(ex.notes?.length || ex.origin || ex.joke || ex.use),
     intent = !!(ex.tone || ex.here),
     heads = [!!(ex.title || ex.what), culture, intent].filter(Boolean).length > 1;
   return (
@@ -598,7 +598,13 @@ function Explain({ ex, w, id }: { ex?: Explained; w?: Where; id: string }) {
       {ex.what && <p>{ex.what}</p>}
       {culture && (
         <div className="layer">
-          {heads && <h5>{t(text ? 'meaning.know' : 'meaning.spread')}</h5>}
+          {/* notes carry headings of their own */}
+          {heads && !ex.notes?.length && <h5>{t(text ? 'meaning.know' : 'meaning.spread')}</h5>}
+          {ex.notes?.map((x, i) => (
+            <p key={i}>
+              {x.h && <b>{x.h}</b>} {x.t}
+            </p>
+          ))}
           {ex.origin && <p>{ex.origin}</p>}
           {ex.joke && (
             <p>

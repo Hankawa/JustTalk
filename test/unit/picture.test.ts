@@ -48,6 +48,7 @@ const FOUND = {
   aliases: ['桃乐丝'],
   kind: 'character',
   what: 'A fan-made character from NIKKE.',
+  subject_line: 'Doro is a round fan-made creature based on a NIKKE character.',
   origin: 'NIKKE fans, 2024.',
   why_funny: 'Blank stare.',
   use: 'Pretending not to watch.',
@@ -76,9 +77,18 @@ function service(
     file: path.join(dir, 'p.db'),
     limits,
     lens: { key: 'serp-key-0123456789', base: 'https://serp.test', ...lens },
+    // every name is a public address here: no real lookups in tests
+    resolve: async () => ['93.184.216.34'],
     ...(clock ? { now: () => clock.t } : {}),
     fetch: (async (u: any, init: any) => {
       const url = String(u);
+      // the matching pages say what they are (pages.ts reads them)
+      if (url === 'https://www.taptap.cn/a')
+        return new Response(
+          '<html><head><meta property="og:title" content="Doro表情包分享"><meta name="keywords" content="Doro,看报纸,妮姬"></head></html>',
+          { headers: { 'content-type': 'text/html' } },
+        );
+      if (/^https:\/\/(op\.gg|linkedin\.com)\//.test(url)) return new Response('no', { status: 404 });
       if (url.startsWith('https://thumb.test/'))
         return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
       if (url.startsWith('https://serp.test')) {
@@ -96,7 +106,14 @@ function service(
         k === 'look'
           ? { ...LOOK, ...o.look }
           : k === 'same'
-            ? (o.same ?? { same: [1, 2], identity: 'Doro', work: '胜利女神：妮姬' })
+            ? (o.same ?? {
+                same: [1, 2],
+                work: '胜利女神：妮姬',
+                subject: 'Doro',
+                form: 'fan creation',
+                series: '',
+                moment: '',
+              })
             : k === 'research' || k === 'reference'
               ? { __pages: o.sites ?? ['https://baike.test/a', 'https://wiki.test/b'], body: o.research ?? FOUND }
               : k === 'words'
@@ -113,12 +130,14 @@ function service(
                     ? { here: '可能是在说：又要加班了' }
                     : // the explainer repeats the identity it was given, as a well-behaved one does
                       {
-                        title: JSON.parse(/"identity":("[^"]*")/.exec(JSON.stringify(b))?.[1] ?? '""'),
+                        title: ((t: string) =>
+                          JSON.parse(/\\"series\\":(\\"[^\\]*\\")/.exec(t)?.[1].replace(/\\"/g, '"') ?? '""') ||
+                          JSON.parse(/\\"subject\\":(\\"[^\\]*\\")/.exec(t)?.[1].replace(/\\"/g, '"') ?? '""'))(
+                          JSON.stringify(b),
+                        ),
+                        lead: '一个同人角色',
+                        notes: [{ h: '笑点', t: '假装在看报纸' }],
                         text: [],
-                        what: '一个同人角色',
-                        joke: '',
-                        origin: '',
-                        use: '',
                         here: '可能是在偷看',
                       };
       const message = a?.__pages
@@ -167,7 +186,7 @@ function ask(
     sk,
   );
   const { at: _, ...rest } = o;
-  return { v: 3, ...rest, ev };
+  return { v: 4, ...rest, ev };
 }
 function askText(
   sk: Uint8Array,
@@ -188,7 +207,7 @@ function askText(
     },
     sk,
   );
-  return { v: 3, text, ...o, ev };
+  return { v: 4, text, ...o, ev };
 }
 const H = 'a'.repeat(64);
 
@@ -228,9 +247,9 @@ test('a sticker is named only by pictures that match it, researched under that n
 });
 test('a name the matches do not support, or a generic one, names nothing: the answer says it cannot tell', async () => {
   for (const same of [
-    { same: [1], identity: 'Doro', work: '' },
-    { same: [1, 2], identity: '表情包', work: '' },
-    { same: [1, 2], identity: '', work: '' },
+    { same: [1], subject: 'Doro' },
+    { same: [1, 2], subject: '表情包' },
+    { same: [1, 2], subject: '', series: 'meme' },
   ]) {
     const t = service({ same, look: { text: ['NEW'] } });
     const r = whole(await t.s.ask(ask(generateSecretKey(), H, { img: 'AAAA' })));
@@ -283,18 +302,18 @@ test('a wrong explanation can be made again: the identity it stood on goes, the 
   const t = service(o);
   const a = generateSecretKey();
   await t.s.ask(ask(a, H, { img: 'AAAA' }));
-  o.same = { same: [1, 2], identity: 'Doro看报纸', work: 'NIKKE' };
+  o.same = { same: [1, 2], work: 'NIKKE', subject: 'Doro', series: 'Doro看报纸' };
   t.calls.length = 0;
   const r = whole(await t.s.ask(ask(a, H, { img: 'AAAA', redo: true })));
   assert.equal(r.seen.title, 'Doro看报纸');
   assert.deepEqual(t.steps(), ['same', 'research', 'explain'], 'the look stays; the search runs again');
   assert.equal(r.lens?.left, 248);
-  assert.equal((t.s as any).db.prepare('SELECT COUNT(*) AS n FROM lore').get().n, 2);
+  assert.equal((t.s as any).db.prepare("SELECT COUNT(*) AS n FROM lore WHERE keys NOT LIKE '%subject:%'").get().n, 2);
   t.s.close();
 });
 test('a picture the search could not name is looked for again after a week', async () => {
   const clock = { t: Date.now() };
-  const o: Stand = { same: { same: [], identity: '' } };
+  const o: Stand = { same: { same: [], subject: '' } };
   const t = service(o, undefined, undefined, clock);
   const a = generateSecretKey();
   assert.ok(whole(await t.s.ask(ask(a, H, { img: 'AAAA' }))).seen.unknown);
@@ -370,5 +389,29 @@ test('a picture too big for one request arrives in pieces under one signature', 
   const other = ask(a, '9'.repeat(64), { img });
   await t.s.ask({ ...other, img: 'XXXX', i: 0, n: 2 });
   assert.deepEqual(await t.s.ask({ ...other, img: img.slice(4), i: 1, n: 2 }), { ok: false, e: 'bad' });
+  t.s.close();
+});
+test('what the matching pages say goes into the check; variants of one character get their own knowledge; old programs get the notes as background', async () => {
+  const o: Stand = { same: { same: [1, 2], work: 'NIKKE', subject: 'Doro', series: 'Doro看报纸' } };
+  const t = service(o);
+  const a = generateSecretKey();
+  const r = whole(await t.s.ask(ask(a, H, { img: 'AAAA' })));
+  assert.match(JSON.stringify(t.calls[1]), /the page says.*看报纸/, 'the page described itself to the check');
+  assert.deepEqual(r.seen.notes, [{ h: '笑点', t: '假装在看报纸' }]);
+  assert.equal(r.seen.what, '一个同人角色');
+  // another sticker of the same character, another variant: researched apart, not given the newspaper's joke
+  o.same = { same: [1, 2], work: 'NIKKE', subject: 'Doro', series: 'Doro瑟瑟发抖' };
+  t.calls.length = 0;
+  await t.s.ask(ask(a, 'b'.repeat(64), { img: 'BBBB' }));
+  assert.deepEqual(t.steps(), ['look', 'same', 'research', 'explain']);
+  assert.match(JSON.stringify(t.calls[2]), /Already known about Doro/, 'the character’s one line is known by now');
+  // a third picture of the newspaper variant: no research
+  o.same = { same: [1, 2], work: 'NIKKE', subject: 'Doro', series: 'Doro看报纸' };
+  t.calls.length = 0;
+  await t.s.ask(ask(a, 'c'.repeat(64), { img: 'CCCC' }));
+  assert.deepEqual(t.steps(), ['look', 'same', 'explain']);
+  // a program before 0.6.18 shows the notes as the background it knows
+  const old = whole(await t.s.ask({ ...ask(generateSecretKey(), H), v: 3 }));
+  assert.ok(!old.seen.notes && /笑点: 假装在看报纸/.test(old.seen.origin));
   t.s.close();
 });

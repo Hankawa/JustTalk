@@ -9,3 +9,5 @@ demo/friends.json
 src/shared/pinyin.ts
 docs
 *.md
+# vendored data, kept compact (the oEmbed provider registry, MIT)
+server/cloud/oembed.json

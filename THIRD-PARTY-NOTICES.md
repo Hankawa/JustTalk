@@ -22,6 +22,8 @@
 
 React, nostr-tools, @noble/* and the Silero VAD model, under the licences above. The server uses `ws` (MIT) and nostr-tools. The temporary public address uses Cloudflare's `cloudflared` (Apache-2.0), downloaded onto the server and not distributed.
 
+The server's "什么意思？" reader of public pages (`server/cloud/pages.ts`) carries a compact copy of the [oEmbed provider registry](https://github.com/iamcal/oembed) (`server/cloud/oembed.json`, MIT, © Cal Henderson and contributors): which address of a site gives the title and author of its pages.
+
 ## Public language knowledge, collected by our server
 
 The server (`server/lexicon`) collects names and word explanations once a day and hands them to the programs as files under `https://justchat.party/k/`. Nothing about users goes into them.

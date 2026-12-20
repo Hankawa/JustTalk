@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.18 – 2026-12-20
+
+Patch: programs before 0.6.18 get the notes folded into the background they show.
+
+- Pictures are understood at their most specific level (research `.lab/internal/notes/2026-12-20-specific-level.md`, public summary research 32 §10): the pages behind Lens's matches are read through shared metadata standards (`server/cloud/pages.ts`: OpenGraph, meta, JSON-LD, oEmbed and the public provider registry `server/cloud/oembed.json`; public https only, private addresses refused also after redirects, 300 KB, 7 s, no cookies of anybody); the picture check places the picture at every level the pages name (work, subject, form, series, creator, moment); research aims at the most specific level and never renames it; knowledge is kept per specific level (found again only by its own names) with the subject's one line apart; identities found before are looked for again (`SEENBY_V` 2), kept explanations made again (`KEPT_V` 4)
+- The explanation of a named picture starts with what it specifically is, then headed notes as the picture needs them (`seen.notes`), then what the sender may mean; every note must help get this picture, other facts about its topic stay out; no detail the research does not state
+- `test/unit/usage.test.ts`: the call-merging test is skipped within four hours after midnight UTC, when its calls would fall on yesterday
+
 ## 0.6.17 – 2026-12-20
 
 Patch, server only in effect.

@@ -3314,6 +3314,9 @@ export class App {
       origin: await tr(e.origin),
       use: await tr(e.use),
       ...(e.points ? { points: await Promise.all(e.points.map(async x => ({ t: x.t, n: await tr(x.n) }))) } : {}),
+      ...(e.notes
+        ? { notes: await Promise.all(e.notes.map(async x => ({ h: await tr(x.h), t: await tr(x.t) }))) }
+        : {}),
       ...(e.tone ? { tone: await tr(e.tone) } : {}),
       ...(e.missed ? { missed: await tr(e.missed) } : {}),
     };
@@ -3351,7 +3354,7 @@ export class App {
       r = await fetch(base + 'api/picture' + (this.uncounted ? '?uncounted' : ''), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ev, ctx, p, v: 3, ...(redo ? { redo: true } : {}), ...piece }),
+        body: JSON.stringify({ ev, ctx, p, v: 4, ...(redo ? { redo: true } : {}), ...piece }),
         signal: AbortSignal.timeout(90_000),
       }).then(x => x.json());
       if (!r.ok || !r.more) return r;
@@ -3387,7 +3390,7 @@ export class App {
     return fetch(base + 'api/picture' + (this.uncounted ? '?uncounted' : ''), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ev, text, tr, sl, ctx, p, known, v: 3, ...(redo ? { redo: true } : {}) }),
+      body: JSON.stringify({ ev, text, tr, sl, ctx, p, known, v: 4, ...(redo ? { redo: true } : {}) }),
       signal: AbortSignal.timeout(90_000),
     }).then(x => x.json());
   }
