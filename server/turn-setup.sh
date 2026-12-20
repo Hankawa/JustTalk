@@ -62,11 +62,12 @@ denied-peer-ip=192.168.0.0-192.168.255.255
 denied-peer-ip=::1
 denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
-# what one person and everybody together may use: voice needs about 0.05 Mbit/s, a shared screen up to 7
+# what one session may use: voice needs about 0.05 Mbit/s, a shared screen up to 7. No server-wide bps-capacity: coturn reserves max-bps for
+# every session against it, so 6.25 MB/s allowed only six sessions and the seventh got no answer at all (2026-12-21). The relay ports below are the
+# real limit on allocations; the quotas only keep one client from taking them all.
 max-bps=1000000
-bps-capacity=6250000
-user-quota=12
-total-quota=120
+user-quota=30
+total-quota=100
 stale-nonce=600
 syslog
 simple-log
