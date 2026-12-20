@@ -333,6 +333,7 @@ export function usageView(u: any, h: H): HTMLElement[] {
         big(v.backup ?? 'none', 'last backup'),
         big(num(v.mail), 'letters waiting'),
         big(num(v.push), 'browsers with push'),
+        big(num(v.keep ?? 0), 'accounts kept'),
       ),
     ),
     sec(

@@ -31,6 +31,13 @@ export interface WebInfo {
     drop?: boolean;
     feedback?: string;
     pic?: boolean;
+    /** accounts can be kept there, sealed (0.6.23, net/keep.ts) */ keep?: boolean;
+  };
+  /** a passkey can hold the key to a kept account here (web/passkey.ts); the desktop window cannot */ passkey: {
+    can(): Promise<boolean>;
+    make(id: string, name: string): Promise<{ prf: Uint8Array; c: string } | undefined>;
+    use(): Promise<{ id: string; prf: Uint8Array } | undefined>;
+    forget(c: string): Promise<void>;
   };
   /** messages can be translated by the paid service */ canText(): boolean;
   /** a Windows computer without a touch screen: the desktop program would run here */ desktop: boolean;

@@ -115,6 +115,7 @@ Sound is taken from one program (`applicationLoopback`) or from the whole comput
 | background of groups and rooms | synchronised between members, encrypted in transit |
 | notes about a friend | on this computer unless shared |
 | browser version | the same, in the browser's storage |
+| a kept account, only after turning it on (0.6.24) | an identity card without chats, sealed with a key the person holds (a passkey, or a link in their own mailbox); our server has the ciphertext, a random id, its size and when it was written |
 | hosted service, only after agreeing | one's own speech and the text of the call go to the named provider; the server keeps sums of money, public keys and invitation codes, no contents |
 | a voice stored with a provider | a recording, after separate consent; deleted on request or after 60 days without use |
 

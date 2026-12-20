@@ -222,7 +222,7 @@ CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);`);
     return out;
   }
   /** what the operator's page shows */
-  report(live: { connections: number; mail: number; push: number; dataDir: string }) {
+  report(live: { connections: number; mail: number; push: number; keep?: number; dataDir: string }) {
     this.flush();
     const X = this.not(),
       n = (sql: string, ...a: string[]) => (this.db.prepare(sql).get(...a) as { n: number }).n,
@@ -309,6 +309,7 @@ CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);`);
         connections: live.connections,
         mail: live.mail,
         push: live.push,
+        keep: live.keep ?? 0,
         rss: process.memoryUsage().rss,
         load: os.loadavg(),
         mem: { free: os.freemem(), total: os.totalmem() },

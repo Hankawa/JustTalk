@@ -76,6 +76,24 @@ import {
 } from '../net/acts.ts';
 import { isLang, LANG, scriptLang, speechUnits, type Lang } from '../shared/langs.ts';
 import { defaultName, guessLang, isDefaultName } from '../shared/newcomer.ts';
+import {
+  boxOf,
+  download,
+  keepLink,
+  newKey,
+  openBox,
+  parseKeep,
+  readKept,
+  remove,
+  TINY_PNG,
+  unwrapKey,
+  upload,
+  wrapKey,
+  type Kept,
+} from '../net/keep.ts';
+/** a kept account is looked at this often, and written at most this often (net/keep.ts) */
+const KEEP_TICK = 2 * 60e3,
+  KEEP_GAP = 5 * 60e3;
 import { latinLang } from '../shared/latin.ts';
 import { animated, pictureType } from '../shared/anim.ts';
 import { CATALOG, filesFor, type Stage } from '../shared/catalog.ts';
@@ -447,6 +465,8 @@ export interface State {
   invite?: { secret: string; name: string; ch?: InviteChannel };
   /** a friend code that came with a link */ adding?: string;
   /** when the identity card was last saved; only kept in browsers, which may forget everything */ cardAt?: number;
+  /** the account is kept on our server, sealed (net/keep.ts, 0.6.23): when it was last written, and whether a passkey holds its key */
+  keeping?: { at?: number; passkey: boolean };
   info?: Awaited<ReturnType<typeof jt.info>>;
   busy?: string;
 }
@@ -823,9 +843,11 @@ export class App {
       stickers: Array.isArray(db.stickers) ? db.stickers : [],
       voice: this.voiceInfo(),
       cardAt: db.cardAt,
+      ...(readKept(db.keep) ? { keeping: { at: readKept(db.keep)!.at, passkey: !!readKept(db.keep)!.p } } : {}),
       ...this.follow(info.link),
     });
     if (info.link) jt.linkTaken();
+    this.kept = readKept(db.keep);
     this.pictures = new Pictures({
       send: (to, m) => {
         if (!this.mesh?.send(to, m)) this.signal.send(to, m, 20e3);
@@ -878,6 +900,9 @@ export class App {
     this.signal.onState = relays => this.up({ relays });
     this.up({ relays: this.signal.states() });
     for (const g of [...this.state.groups, ...this.state.moved]) this.signal.enter(g.secret);
+    this.carryOver();
+    // a kept account is written again a while after it changed, never more often than every few minutes (net/keep.ts)
+    setInterval(() => void this.keepWrite(), KEEP_TICK + Math.random() * 30e3);
     void jt.keepPictures(this.picturesInUse());
     void this.box.load().then(() => this.sweepFiles());
     this.diag.on = set.diag;
@@ -940,11 +965,16 @@ export class App {
       if (this.state.call?.micError) void this.mic();
     });
   }
-  /** What a link asks for: a room, or a friend. */
+  /** What a link asks for: a room, or a friend; or this account, from another device or from its kept copy. */
   private follow(l: string | undefined): Pick<State, 'invite' | 'adding'> {
     const h = l ? parseLogin(l) : undefined;
     if (h) {
       setTimeout(() => this.takeHandoff(h));
+      return { invite: undefined, adding: undefined };
+    }
+    const k = l ? parseKeep(l) : undefined;
+    if (k) {
+      setTimeout(() => void this.restoreKept(k.id, k.k));
       return { invite: undefined, adding: undefined };
     }
     const invite = l ? parseInvite(l) : undefined;
@@ -2845,7 +2875,7 @@ export class App {
   // ---- the group's own channel ----------------------------------------------------------------------------------------------
   // Everybody in a group listens to one encrypted channel: who is around, who is in the voice room, messages, name and picture.
   private beat(ask: boolean, only?: string) {
-    if (!this.state.onboarded) return;
+    if (!this.state.onboarded || this.leaving) return;
     for (const g of this.state.groups)
       if (!only || g.secret === only)
         this.signal.broadcast(g.secret, {
@@ -2886,7 +2916,15 @@ export class App {
         ver: was?.ver,
       });
     else if (d.t === 'gkick') this.kicked(g, d.r);
-    else if (d.t === 'gp') this.takeRecs(secret, d.r, d.f, from);
+    else if (d.t === 'gbye') {
+      // somebody left this group (0.6.23): not a member any more. Only ever about the sender itself.
+      if (g.members.some(m => m.pk === from))
+        this.saveGroups(
+          this.state.groups.map(x => (x === g ? { ...g, members: g.members.filter(m => m.pk !== from) } : x)),
+        );
+      const { [from]: _left, ...stay } = this.state.live[secret] ?? {};
+      this.up({ live: { ...this.state.live, [secret]: stay } });
+    } else if (d.t === 'gp') this.takeRecs(secret, d.r, d.f, from);
     else if (d.t === 'ghi') {
       const c = readCard(from, d);
       this.setLive(secret, from, { ...was, seen: now, voice: was?.voice ?? 0, ver: c.ver ?? '0.2.0' });
@@ -4190,6 +4228,8 @@ export class App {
   }
   leaveGroup(secret: string) {
     if (this.state.call?.group === secret) this.hangup();
+    // the others take me off their list of members (0.6.23); earlier versions keep me there as somebody who is away
+    this.signal.broadcast(secret, { t: 'gbye' });
     this.signal.exit(secret);
     this.forget('g', secret);
     this.saveGroups(this.state.groups.filter(g => g.secret !== secret));
@@ -4301,6 +4341,168 @@ export class App {
   }
   dismissInvite() {
     this.up({ invite: undefined });
+  }
+
+  // ---- keeping the account, sealed, on our server (net/keep.ts, server/keep.ts; docs/research/35-first-join.md) --------------------------------
+  private kept?: Kept;
+  private keepBusy = false;
+  /** Only in a browser whose server offers it: the desktop program keeps its data on its own disk, and has identity cards. */
+  keepOffered() {
+    return !!jt.web?.home().keep;
+  }
+  private showKept() {
+    const k = this.kept;
+    this.up({ keeping: k ? { at: k.at, passkey: !!k.p } : undefined });
+  }
+  /** what a kept copy holds, in short: a new copy only when this changed */
+  private keepDigest() {
+    const s = this.state,
+      m = s.me;
+    return bytesToHex(
+      sha(
+        utf8(
+          JSON.stringify([
+            [m.name, m.hue, m.av, m.face, m.bio, m.hears, m.learning, m.aka, m.words, m.rk, m.dnd],
+            this.voice?.id,
+            this.learned?.n,
+            s.friends.map(f => [f.pk, f.state, f.note, f.name]),
+            s.groups.map(g => [g.secret, g.name, g.founder?.pk, g.metaAt, (g.recs ?? []).length]),
+            [...this.revoked],
+            this.former?.was,
+          ]),
+        ),
+      ),
+    ).slice(0, 24);
+  }
+  /** Turned on by the person: a place on the server, and the first copy at once. */
+  async keepOn(): Promise<boolean> {
+    if (this.kept) return true;
+    const base = jt.web?.base;
+    if (!base || !this.keepOffered()) return false;
+    const r = await upload(base, undefined, new Uint8Array(0), this.uncounted).catch(() => 'failed' as const);
+    if (typeof r !== 'object') return false;
+    this.kept = { id: r.id, w: r.w, k: newKey() };
+    await jt.save('keep', this.kept);
+    const ok = await this.keepWrite(true);
+    if (!ok) {
+      await remove(base, this.kept, this.uncounted);
+      this.kept = undefined;
+      await jt.save('keep', null);
+    }
+    this.showKept();
+    return ok;
+  }
+  /** A new copy, when something it holds changed and the last one is a few minutes old; once a month anyway, so that it does not expire. */
+  private async keepWrite(now = false): Promise<boolean> {
+    const k = this.kept,
+      base = jt.web?.base;
+    if (!k || !base || this.keepBusy || !this.state.onboarded) return false;
+    const d = this.keepDigest(),
+      age = Date.now() - (k.at ?? 0);
+    if (!now && (age < KEEP_GAP || (d === k.d && age < 30 * 864e5))) return false;
+    this.keepBusy = true;
+    try {
+      const next: Kept = { ...k, at: Date.now(), d };
+      // the copy carries `keep` itself, so that a device restored from it goes on writing here
+      await jt.save('keep', next);
+      const card = await jt.cardMake({ png: TINY_PNG, password: k.k, talks: false });
+      if (!(card instanceof Uint8Array)) return false;
+      const r = await upload(base, k, boxOf(card, { p: k.p }), this.uncounted);
+      if (r === 'gone') {
+        this.keepLost();
+        return false;
+      }
+      if (r === 'failed' || this.kept?.id !== k.id) {
+        if (this.kept?.id === k.id) await jt.save('keep', this.kept);
+        return false;
+      }
+      this.kept = { ...this.kept, at: next.at, d };
+      await jt.save('keep', this.kept);
+      this.showKept();
+      return true;
+    } finally {
+      this.keepBusy = false;
+    }
+  }
+  /** the box is not there any more: turned off on another device of mine, or expired */
+  private keepLost() {
+    const c = this.kept?.c;
+    this.kept = undefined;
+    void jt.save('keep', null);
+    if (c) void jt.web?.passkey.forget(c);
+    this.showKept();
+  }
+  /** Turned off by the person: the copy on the server goes at once. */
+  async keepOff(): Promise<boolean> {
+    const k = this.kept,
+      base = jt.web?.base;
+    if (!k || !base) return true;
+    if (!(await remove(base, k, this.uncounted))) return false;
+    this.keepLost();
+    return true;
+  }
+  /** A passkey holds the key from now on; turns keeping on first. 'no': this browser or passkey cannot (no PRF), or the person cancelled. */
+  async keepPasskey(): Promise<'ok' | 'no' | 'failed'> {
+    if (!jt.web || !(await jt.web.passkey.can())) return 'no';
+    if (!(await this.keepOn())) return 'failed';
+    const k = this.kept!;
+    const r = await jt.web.passkey.make(k.id, this.state.me.name.trim() || 'JustChat').catch(() => undefined);
+    if (!r) return 'no';
+    if (k.c && k.c !== r.c) void jt.web.passkey.forget(k.c);
+    this.kept = { ...k, p: await wrapKey(r.prf, k.k), c: r.c };
+    await jt.save('keep', this.kept);
+    this.showKept();
+    return (await this.keepWrite(true)) ? 'ok' : 'failed';
+  }
+  /** The link for one's own mailbox: whoever has it can sign in as me. */
+  keepLink() {
+    return this.kept && jt.web ? keepLink(jt.web.base, this.kept) : undefined;
+  }
+  /** A new device, or a browser that forgot: the kept copy, opened, and asked about exactly as a card file would be. */
+  async restoreKept(id: string, key?: string, prf?: Uint8Array) {
+    const b = await download(jt.web?.base ?? WEB_HOME, id, this.uncounted),
+      box = b instanceof Uint8Array ? openBox(b) : undefined;
+    if (!box) return this.toast(b === 'gone' ? 'keep.gone' : 'keep.failed', 'bad');
+    const k = key ?? (prf && box.p ? await unwrapKey(prf, box.p) : undefined);
+    if (!k) return this.toast('keep.failed', 'bad');
+    const info = await jt.cardLoad(box.card);
+    if ('error' in info || info.kind !== 'identity') return this.toast('keep.failed', 'bad');
+    this.up({ cardIn: { ...info, pw: k } });
+  }
+  async restorePasskey() {
+    const r = await jt.web?.passkey.use().catch(() => undefined);
+    if (!r) return;
+    if (!/^[0-9A-Za-z_-]{24}$/.test(r.id)) return this.toast('keep.failed', 'bad');
+    await this.restoreKept(r.id, undefined, r.prf);
+  }
+  /** Before another identity takes over this device. Somebody who came by an invitation and then signs in with their own account brings the groups
+   *  they joined meanwhile: the identity made for them leaves those groups as itself (`gbye`), and the restored one joins them after the reload. */
+  /** this identity is leaving its groups before another one takes over: it says nothing more there */
+  private leaving = false;
+  async beforeRestore(who: { same: boolean }) {
+    const s = this.state;
+    if (who.same || !s.groups.length || s.friends.some(f => f.state === 'friend')) return;
+    if (s.call) this.hangup();
+    this.leaving = true;
+    localStorage.carry = JSON.stringify({ at: Date.now(), from: s.me.pk, groups: s.groups });
+    for (const g of s.groups) {
+      this.signal.enter(g.secret); // still listening there after the call, whatever the call did
+      this.signal.broadcast(g.secret, { t: 'gbye' });
+    }
+    await new Promise(r => setTimeout(r, 1500)); // the relays have it before the page reloads
+  }
+  private carryOver() {
+    let c: any;
+    try {
+      c = JSON.parse(localStorage.carry ?? 'null');
+    } catch {
+      c = undefined;
+    }
+    delete localStorage.carry;
+    if (!c || Date.now() - c.at > 3600e3 || c.from === this.state.me.pk || !Array.isArray(c.groups)) return;
+    for (const g of c.groups as Group[])
+      if (typeof g?.secret === 'string' && !this.group(g.secret))
+        this.addToGroups({ ...g, members: (g.members ?? []).filter(m => m.pk !== c.from) });
   }
 
   // ---- calls --------------------------------------------------------------------------------------------------------------
