@@ -941,5 +941,12 @@
   "meaning.text.d": "DeepSeek อธิบาย · ไม่เก็บ · ไม่ใช้การค้นหารูป",
   "meaning.pic.d": "ค้นด้วย Google Lens · DeepSeek อธิบาย",
   "meaning.fold": "ย่อ",
-  "meaning.unfold": "ขยาย"
+  "meaning.unfold": "ขยาย",
+  "start.hears": "คุณจะได้ยินทุกคนเป็น{a}",
+  "start.before": "เคยใช้ JustChat แล้ว?",
+  "call.you": "คนอื่นเห็นคุณเป็น {a}",
+  "call.rename": "เปลี่ยนชื่อ",
+  "lang.spoken": "คุณพูด{a} ต้องการฟังทุกคนเป็น{a}ไหม",
+  "lang.spoken.yes": "เปลี่ยน",
+  "start.d": "ไม่ต้องสมัคร ชื่อ เพื่อน และแชตจะเก็บไว้ในคอมพิวเตอร์เครื่องนี้"
 }

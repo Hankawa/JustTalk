@@ -941,5 +941,12 @@
   "meaning.text.d": "DeepSeek giải thích · không lưu · không dùng lượt tìm ảnh",
   "meaning.pic.d": "Tìm bằng Google Lens · DeepSeek giải thích",
   "meaning.fold": "Thu gọn",
-  "meaning.unfold": "Mở ra"
+  "meaning.unfold": "Mở ra",
+  "start.hears": "Bạn nghe mọi người bằng {a}",
+  "start.before": "Đã dùng JustChat rồi?",
+  "call.you": "Mọi người thấy bạn là {a}",
+  "call.rename": "Đổi tên",
+  "lang.spoken": "Bạn đang nói {a}. Nghe mọi người bằng {a}?",
+  "lang.spoken.yes": "Chuyển",
+  "start.d": "Không cần đăng ký. Tên, bạn bè và tin nhắn được lưu trên máy tính này."
 }

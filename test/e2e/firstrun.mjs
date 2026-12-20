@@ -40,7 +40,8 @@ try {
   const p = () => c.page,
     next = () => p().locator('.ob section footer .main').click();
   ok('starts with a welcome, not an error', await p().locator('.ob h1').isVisible());
-  ok('cannot continue without a name', await p().locator('.ob section footer .main').isDisabled());
+  // since 0.6.23 a name in the person's language is already there (shared/newcomer.ts); they may keep it or type their own
+  ok('a name is already there', await p().locator('.ob section footer .main').isEnabled());
   await p().locator('.ob .field input').fill('小林');
   await next();
   await p().locator('.chips.big [role=radio]', { hasText: '中文' }).click();

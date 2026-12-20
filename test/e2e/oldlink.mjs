@@ -43,15 +43,14 @@ try {
   // the newcomer: a fresh browser, the link, a name
   b = await browse('oldlink-b', srv.url, { link: link.slice(link.indexOf('#')), locale: 'en-US' });
   await b.page.waitForSelector('main.start', { timeout: 15000 });
-  await b.page.locator('main.start input').first().fill('Mia');
+  await b.page.evaluate(`window.__jt.setProfile({ name: 'Mia' })`); // the name is given; this test wants its own
   await b.page.locator('main.start form .btn.main').click();
   await b.wait(`s => !!s.call`, 30000);
-  await b.page.locator('.strip .btn.soft').first().waitFor({ timeout: 30000 });
-  ok(
-    'an old link into the voice channel offers the group',
-    /周末小队/.test(await b.page.locator('.strip').first().innerText()),
-  );
-  await b.page.locator('.strip .btn.soft').first().click();
+  // the strip that names the group; the note about diagnostics may come first
+  const offer = b.page.locator('.strip', { hasText: '周末小队' });
+  await offer.locator('.btn.soft').first().waitFor({ timeout: 30000 });
+  ok('an old link into the voice channel offers the group', true);
+  await offer.locator('.btn.soft').first().click();
   await b.wait(`s => s.groups.some(x => x.secret === '${g}') && s.call?.group === '${g}'`, 10000);
   ok('one click later they are a member and in that voice channel', true);
   await a.wait(`s => s.call?.people.some(p => p.name === 'Mia')`, 60000);

@@ -20,6 +20,7 @@ import { KeptStrip, RecordsDialog, ResearchAsk } from './ui/records.tsx';
 import { FeedbackDialog } from './ui/feedback.tsx';
 import { CallFeedback, RateStrip } from './ui/rate.tsx';
 import { featureOf, FeatureIntro, NewsStrip } from './ui/news.tsx';
+import { NewcomerStrips } from './ui/newcomer.tsx';
 
 /** Tells about a new version once; never in the middle of a call. */
 function UpdateStrip({ ask }: { ask: (d: string) => void }) {
@@ -150,7 +151,8 @@ function Root() {
     <>
       <Bar />
       {!s.onboarded ? (
-        jt.web ? (
+        // the desktop program opened by an invitation: straight to it; models are offered on the strip above the call
+        jt.web || s.invite ? (
           <Start />
         ) : (
           <Onboarding />
@@ -163,6 +165,7 @@ function Root() {
             <NewsStrip />
             <KeptStrip ask={ask} />
             <RateStrip ask={ask} />
+            <NewcomerStrips />
             <GiveModels />
             <Helping />
             <VoiceNotes />

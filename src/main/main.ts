@@ -288,6 +288,8 @@ ipcMain.handle('app:info', () => ({
   cores: os.cpus().length,
   ramGB: Math.round(os.totalmem() / 2 ** 30),
   locale: app.getLocale(),
+  // Windows lists the languages its owner added, in order; the locale is only the display language
+  langs: [...app.getPreferredSystemLanguages(), app.getLocale()],
   link: pendingLink,
   e2e: E2E,
   data: app.getPath('userData'),

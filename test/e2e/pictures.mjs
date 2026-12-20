@@ -48,7 +48,7 @@ try {
     'the start page says where the link leads',
     (await b.page.locator('main.start h1').innerText()).includes('voice chat'),
   );
-  await b.page.locator('main.start input').first().fill('Mia');
+  await b.page.evaluate(`window.__jt.setProfile({ name: 'Mia' })`); // the name is given; this test wants its own
   await b.page.locator('main.start form .btn.main').click();
   await b.wait(
     `s => s.groups.some(x => x.secret === '${g}') && s.call?.group === '${g}' && s.call.ch === '${ch}'`,

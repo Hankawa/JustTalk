@@ -941,5 +941,12 @@
   "meaning.text.d": "DeepSeek 解释 · 不保存 · 不用识图次数",
   "meaning.pic.d": "Google Lens 识图 · DeepSeek 解释",
   "meaning.fold": "收起",
-  "meaning.unfold": "展开"
+  "meaning.unfold": "展开",
+  "start.hears": "你会听到{a}",
+  "start.before": "用过 JustChat？",
+  "call.you": "别人看到的你：{a}",
+  "call.rename": "改名字",
+  "lang.spoken": "你说的是{a}，要改成听{a}吗？",
+  "lang.spoken.yes": "切换",
+  "start.d": "无需注册。昵称、好友和聊天记录保存在这台电脑上。"
 }

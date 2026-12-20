@@ -1446,6 +1446,17 @@ button.item.on:hover {
 .strip.bad {
   background: var(--bad-soft);
 }
+/* for somebody new in a call: their given name and the guessed language, quietly (ui/newcomer.tsx) */
+.strip.newcomer {
+  background: var(--sunk);
+  --ring: var(--sunk);
+}
+.strip.newcomer > .i {
+  color: var(--dim);
+}
+.strip.newcomer form.txt input {
+  width: min(260px, 100%);
+}
 .strip.bad > .i {
   color: var(--bad);
 }

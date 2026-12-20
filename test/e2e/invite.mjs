@@ -1,4 +1,5 @@
-// Somebody who never used JustChat opens a link to a voice channel: a name, one click, and they are in it (0.4.2).
+// Somebody who never used JustChat opens a link to a voice channel: one click, and they are in it (0.4.2; since 0.6.23 without typing a name,
+// in the browser and in a desktop program that the link opened for the first time).
 import path from 'node:path';
 import { launch, LAB, sleep } from './lib.mjs';
 import { browse, serve } from './browser.mjs';
@@ -13,7 +14,7 @@ const ok = (n, c, i = '') => {
 const relay = await startRelay({ port: 0, host: '127.0.0.1' }),
   url = `ws://127.0.0.1:${relay.port}`,
   srv = await serve({ relays: [url] });
-let a, b;
+let a, b, c;
 try {
   a = await launch('inv-a', {
     exe,
@@ -48,28 +49,57 @@ try {
     'the start page says where the link leads',
     (await b.page.locator('main.start h1').innerText()).includes('voice chat'),
   );
-  await b.page.locator('main.start input').first().fill('Mia');
+  const given = await b.state(s => s.me.name);
+  ok(
+    'a name in their language is already there, and Join can be pressed',
+    !!given && (await b.page.locator('main.start form .btn.main').isEnabled()),
+    given,
+  );
+  ok('so is the language of the browser', await b.state(s => s.me.hears[0] === 'en'));
   await b.page.locator('main.start form .btn.main').click();
   await b.wait(
     `s => s.groups.some(x => x.secret === '${g}') && s.call?.group === '${g}' && s.call.ch === '${ch}'`,
     30000,
   );
   ok('one click later they are a member and in that voice channel', true);
-  await a.wait(`s => s.call?.people.some(p => p.name === 'Mia')`, 60000);
-  ok('the others hear them there', true);
+  await a.wait(`s => s.call?.people.some(p => p.name === '${given}')`, 60000);
+  ok('the others hear them there, under the given name', true);
+  // in the call: the given name can be changed in place, and the others see the new one
+  await b.page.locator('.strip.newcomer .btn').click();
+  await b.page.locator('.strip.newcomer input').fill('Mia');
+  await b.page.locator('.strip.newcomer input').press('Enter');
+  await a.wait(`s => s.call?.people.some(p => p.name === 'Mia')`, 30000);
+  ok('renamed in the call, the others see it', !(await b.page.locator('.strip.newcomer').count()));
   await b.wait(`(s, j) => j.channels(s.groups.find(x => x.secret === '${g}')).some(c => c.name === '游戏')`, 60000);
   ok(
     'the group arrives around them: its name and channels',
     await b.state(`s => s.groups.find(x => x.secret === '${g}').name === '周末小队'`),
   );
-  const errs = [a, b].flatMap(x => x.errors);
+  // a desktop program that the link opened for the first time: no set-up, the same one press
+  c = await launch('inv-c', {
+    exe,
+    models: path.join(LAB, 'nothing'),
+    args: ['--mute-audio', `justchat://join/${g}/v.${ch}#${encodeURIComponent('周末小队')}`],
+    db: { settings: { publicRelays: false, relays: [url], ui: 'ja', sounds: false }, hears: ['ja'] },
+  });
+  await c.page.waitForSelector('main.start', { timeout: 15000 });
+  ok(
+    'the desktop program opens at the invitation, not at a set-up',
+    !(await c.page.locator('main.ob:not(.start)').count()),
+  );
+  const cname = await c.state(s => s.me.name);
+  await c.page.locator('main.start form .btn.main').click();
+  await c.wait(`s => s.onboarded && s.call?.group === '${g}' && s.call.ch === '${ch}'`, 30000);
+  await a.wait(`s => s.call?.people.some(p => p.name === '${cname}')`, 60000);
+  ok('and is in the voice channel too', true, cname);
+  const errs = [a, b, c].flatMap(x => x.errors);
   ok('no page errors', !errs.length, errs.slice(0, 2).join(' ').slice(0, 300));
 } catch (e) {
   fail++;
   console.log('ABORT', e.message.slice(0, 500));
   await b?.shot('fail-invite').catch(() => {});
 }
-await Promise.all([a, b].map(x => x?.close()));
+await Promise.all([a, b, c].map(x => x?.close()));
 await srv.close();
 await relay.close();
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -941,5 +941,12 @@
   "meaning.text.d": "DeepSeek가 설명 · 저장 안 함 · 이미지 검색 없음",
   "meaning.pic.d": "Google Lens로 찾기 · DeepSeek가 설명",
   "meaning.fold": "접기",
-  "meaning.unfold": "펼치기"
+  "meaning.unfold": "펼치기",
+  "start.hears": "모두의 말을 {a}(으)로 들어요",
+  "start.before": "JustChat을 써 본 적이 있나요?",
+  "call.you": "다른 사람에게 보이는 이름: {a}",
+  "call.rename": "이름 바꾸기",
+  "lang.spoken": "{a}(으)로 말하고 있어요. {a}(으)로 들을까요?",
+  "lang.spoken.yes": "바꾸기",
+  "start.d": "가입할 필요 없어요. 이름, 친구, 채팅은 이 컴퓨터에 저장돼요."
 }

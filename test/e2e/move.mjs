@@ -66,6 +66,8 @@ try {
   ok('the desktop writes an identity card', fs.existsSync(saved.path));
   // ---- opened in a browser, through the interface
   const restore = async (c, file, pw) => {
+    // on the start page it is behind "Used JustChat before?" (0.6.23)
+    if (await c.page.locator('.start .before').count()) await c.page.locator('.start .before').click();
     const pick = c.page.waitForEvent('filechooser');
     await c.page
       .getByRole('button', { name: /identity card/i })

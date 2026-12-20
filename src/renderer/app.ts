@@ -75,6 +75,7 @@ import {
   type Outcome,
 } from '../net/acts.ts';
 import { isLang, LANG, scriptLang, speechUnits, type Lang } from '../shared/langs.ts';
+import { defaultName, guessLang, isDefaultName } from '../shared/newcomer.ts';
 import { latinLang } from '../shared/latin.ts';
 import { animated, pictureType } from '../shared/anim.ts';
 import { CATALOG, filesFor, type Stage } from '../shared/catalog.ts';
@@ -787,6 +788,10 @@ export class App {
     this.mixer.setDub(set.dub);
     void this.mixer.setOutput(set.spk);
     void this.loadRecords();
+    // somebody new: the first language this device lists that we know (Dutch, Turkish...), else the interface's; and a name to go with it
+    const hears = langs(db.hears).length
+      ? langs(db.hears)
+      : [guessLang([...(info.langs ?? []), String(info.locale)], set.ui in LANG ? (set.ui as Lang) : 'en')];
     this.up({
       booted: true,
       onboarded: !!db.onboarded,
@@ -795,12 +800,9 @@ export class App {
       me: {
         pk,
         code: friendCode(pk),
-        name: db.name ?? '',
+        name: typeof db.name === 'string' ? db.name : defaultName(hears[0], pk),
         hue: db.hue ?? hueOf(pk),
-        // somebody new: the language this device is set to, when we have it (Dutch, Turkish...), else the interface's
-        hears: langs(db.hears).length
-          ? langs(db.hears)
-          : langs([String(info.locale).toLowerCase().split('-')[0], set.ui]).slice(0, 1),
+        hears,
         aka: akas(db.aka),
         words: ownWords(db.words),
         ...(region(db.from) ? { from: db.from } : {}),
@@ -1063,11 +1065,21 @@ export class App {
     }
     for (const x of this.state.call?.people ?? []) this.refreshForeign(x.id);
   }
+  /** Hearing another language instead of the first one, which was perhaps only guessed: it is not kept as understood. A name that was only given in
+   *  the old language comes along in the new one (shared/newcomer.ts). */
+  hearFirst(l: Lang) {
+    const me = this.state.me;
+    this.setProfile({
+      hears: [l, ...me.hears.slice(1).filter(x => x !== l)],
+      ...(isDefaultName(me.name) ? { name: defaultName(l, me.pk) } : {}),
+    });
+  }
   finishOnboarding() {
     this.up({ onboarded: true });
     void jt.save('onboarded', true);
-    // a guess from this device's language is stored now, so that an identity card or another device carries it
+    // a guess from this device's language is stored now, so that an identity card or another device carries it; the given name too
     void jt.save('hears', this.state.me.hears);
+    void jt.save('name', this.state.me.name.trim() || defaultName(this.state.me.hears[0], this.state.me.pk));
     this.setSetting({ learnTold: true }); // setting up has just explained it
     this.presence(true);
     this.beat(true);

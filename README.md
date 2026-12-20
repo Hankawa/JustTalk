@@ -11,7 +11,7 @@ Everyone speaks their own and hears the others in theirs, in the speaker's own v
 
 **[Try it in your browser](https://justchat.party)** · **[Download for Windows](https://justchat.party/download/)**
 
-No account, nothing to install to join: open an invitation link, type a name, and you're in the conversation.
+No account, nothing to install to join: open an invitation link, press Join, and you're in the conversation.
 
 </div>
 
@@ -38,7 +38,7 @@ Each person speaks their own language. A computer with JustChat installed listen
 - **Several devices**: use the same identity on a computer and a phone at once; a call moves to whichever device joins
 - **Notifications in the browser** while the page is closed, opened on your device
 - **Recovery code**: if your identity card leaks, move to a new identity and friends follow on their own
-- **Invite links into a channel**: a newcomer opens the link in a browser and is in the voice channel after typing a name
+- **Invite links into a channel**: a newcomer opens the link and is in the voice channel with one press; a name and the language of their device are already filled in, and can be changed at any time
 - **Browser version**: friends who don't want to install anything join from a browser on a computer, phone or tablet, and a computer in the call translates. It runs at [justchat.party](https://justchat.party); you can also host it yourself, see [WEB.md](docs/WEB.md) (in Chinese)
 
 | | |

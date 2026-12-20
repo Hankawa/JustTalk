@@ -39,6 +39,20 @@
   min-width: 160px;
   min-height: 44px;
 }
+/* who I will be, already chosen for me: one quiet line, changed in place */
+.start .me-line {
+  padding: 10px 12px;
+  background: var(--sunk);
+  border-radius: var(--r);
+}
+.start .me-line .txt {
+  flex: 1;
+  min-width: 0;
+}
+.start .btn.text.before {
+  justify-self: start;
+  color: var(--dim);
+}
 .web .backbtn,
 .web .side .tiles {
   display: none;

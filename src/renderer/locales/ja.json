@@ -941,5 +941,12 @@
   "meaning.text.d": "DeepSeek が説明 · 保存なし · 画像検索なし",
   "meaning.pic.d": "Google Lens で検索 · DeepSeek が説明",
   "meaning.fold": "たたむ",
-  "meaning.unfold": "開く"
+  "meaning.unfold": "開く",
+  "start.hears": "みんなの声が{a}で聞こえます",
+  "start.before": "JustChat を使ったことがありますか？",
+  "call.you": "みんなに見える名前：{a}",
+  "call.rename": "名前を変える",
+  "lang.spoken": "{a}で話していますね。{a}で聞きますか？",
+  "lang.spoken.yes": "切り替える",
+  "start.d": "登録は不要です。名前、友だち、チャットはこのパソコンに保存されます。"
 }

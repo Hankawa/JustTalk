@@ -91,7 +91,9 @@ export async function browse(
 // ---- what every test with a browser does ----------------------------------------------------------------------------------------
 /** Fills in the start page like a person would. */
 export async function start(c, name) {
-  await c.page.locator('input').first().fill(name);
+  // since 0.6.23 a name is given and its field folded away; the press is still the person's own
+  await c.page.locator('main.start').waitFor({ timeout: 15000 });
+  await c.page.evaluate(n => window.__jt.setProfile({ name: n }), name);
   await c.page.locator('form .btn.main').click();
   await c.wait(s => s.onboarded);
   await c.page.evaluate(() => window.__jt.setSetting({ sounds: false, learnTold: true }));

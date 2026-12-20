@@ -70,6 +70,8 @@ export interface Bridge {
     cores: number;
     ramGB: number;
     locale: string;
+    /** the languages this device or browser lists, most wanted first (0.6.23) */
+    langs?: string[];
     link?: string;
     e2e: boolean;
     data: string;

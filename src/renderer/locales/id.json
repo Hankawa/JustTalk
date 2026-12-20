@@ -941,5 +941,12 @@
   "meaning.text.d": "Dijelaskan DeepSeek · tidak disimpan · tanpa pencarian gambar",
   "meaning.pic.d": "Dicari Google Lens · dijelaskan DeepSeek",
   "meaning.fold": "Ciutkan",
-  "meaning.unfold": "Buka"
+  "meaning.unfold": "Buka",
+  "start.hears": "Kamu mendengar semua orang dalam {a}",
+  "start.before": "Pernah pakai JustChat?",
+  "call.you": "Orang lain melihatmu sebagai {a}",
+  "call.rename": "Ganti nama",
+  "lang.spoken": "Kamu berbicara {a}. Dengar semua orang dalam {a}?",
+  "lang.spoken.yes": "Ganti",
+  "start.d": "Tanpa daftar. Nama, teman, dan obrolanmu disimpan di komputer ini."
 }

@@ -941,5 +941,12 @@
   "meaning.text.d": "DeepSeek explains · nothing kept · no picture search",
   "meaning.pic.d": "Google Lens finds it · DeepSeek explains",
   "meaning.fold": "Fold",
-  "meaning.unfold": "Show"
+  "meaning.unfold": "Show",
+  "start.hears": "You hear everyone in {a}",
+  "start.before": "Used JustChat before?",
+  "call.you": "Others see you as {a}",
+  "call.rename": "Change name",
+  "lang.spoken": "You're speaking {a}. Hear everyone in {a}?",
+  "lang.spoken.yes": "Switch",
+  "start.d": "No registration. Your name, friends and chats stay on this computer."
 }

@@ -941,5 +941,12 @@
   "meaning.text.d": "Объясняет DeepSeek · не сохраняется · без поиска по картинкам",
   "meaning.pic.d": "Поиск Google Lens · объясняет DeepSeek",
   "meaning.fold": "Свернуть",
-  "meaning.unfold": "Развернуть"
+  "meaning.unfold": "Развернуть",
+  "start.hears": "Вы слышите всех на языке: {a}",
+  "start.before": "Уже пользовались JustChat?",
+  "call.you": "Другие видят вас как {a}",
+  "call.rename": "Изменить имя",
+  "lang.spoken": "Вы говорите на языке {a}. Слушать всех на языке {a}?",
+  "lang.spoken.yes": "Переключить",
+  "start.d": "Без регистрации. Имя, друзья и чаты хранятся на этом компьютере."
 }

@@ -130,6 +130,17 @@ async function flushLog() {
 }
 addEventListener('pagehide', () => void flushLog());
 
+// ---- the identity lives only here: ask the browser not to clear it when the disk gets full (docs/research/33-first-join.md) --------------
+// Chrome, Edge and Safari decide silently; Firefox would ask with a window of its own, so there it waits until the person saves their identity.
+function keep() {
+  if (/Firefox\//.test(navigator.userAgent)) return;
+  void navigator.storage
+    ?.persisted?.()
+    .then(on => on || navigator.storage.persist())
+    .catch(() => {});
+}
+void data.all().then(d => d.onboarded && keep());
+
 const engine = new WebEngine(base);
 const nothing = async () => {};
 const never = () => () => {};
@@ -192,13 +203,17 @@ const bridge: Bridge = {
     ]);
     return db;
   },
-  save: async (k, v) => void (await data.set(k, v)),
+  save: async (k, v) => {
+    await data.set(k, v);
+    if (k === 'onboarded' && v) keep();
+  },
   info: async () => ({
     version: __VERSION__,
     cpu: '',
     cores: navigator.hardwareConcurrency || 4,
     ramGB: 0,
     locale: navigator.language,
+    langs: [...(navigator.languages ?? [navigator.language])],
     link: linkHere(),
     e2e: false,
     data: '',
@@ -264,6 +279,8 @@ const bridge: Bridge = {
         );
         if ((await openIdentityCard(out, pw)).db.sk !== db.sk) throw new CardError('damaged');
         await data.set('cardAt', Date.now());
+        // somebody who keeps their identity wants this browser to keep it too; in Firefox this is the moment to ask
+        void navigator.storage?.persist?.().catch(() => {});
       }
       const name = `JustChat ${o.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'card'}${o.kind === 'identity' ? ' ID' : ''}.png`;
       give(name, out);

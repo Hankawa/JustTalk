@@ -7,15 +7,19 @@ import { Record } from './audio.tsx';
 import { Face } from './face.tsx';
 import { PictureEditor } from './profile.tsx';
 import { UiLangSelect } from './settings.tsx';
-import { LangOne } from './langs.tsx';
+import { LangOne, langName } from './langs.tsx';
 import { Greeting } from './onboarding.tsx';
 
-/** Somebody followed a link and wants to talk. A name and a language are enough; everything else can be changed later. */
+/** Somebody followed a link and wants to talk. One press: the name and the language are already there, and can be changed here or any time later.
+ *  The press is needed anyway: browsers play nothing and ask for the microphone of nobody who has not touched the page, and it keeps
+ *  anybody who allowed the microphone before from being heard the moment they open an old link (docs/research/33-first-join.md). */
 export function Start() {
   const s = useApp(),
     t = useT(),
     name = s.me.name.trim(),
-    first = s.me.hears[0];
+    first = s.me.hears[0],
+    [open, setOpen] = useState(false),
+    [before, setBefore] = useState(false);
   const go = () => {
     if (!name) return;
     const i = s.invite;
@@ -43,30 +47,58 @@ export function Start() {
                 })
               : t('web.start')}
           </h1>
-          <p className="lead">{t('web.start.d')}</p>
-          <label className="field">
-            <span>{t('p.name')}</span>
-            <input maxLength={24} value={s.me.name} onChange={e => app.setProfile({ name: e.target.value })} />
-          </label>
-          <PictureEditor size={72} />
-          <div className="field">
-            <span>{t('lang.hear')}</span>
-            <LangOne
-              value={first}
-              label={t('lang.hear')}
-              set={l => app.setProfile({ hears: [l, ...s.me.hears.slice(1).filter(x => x !== l)] })}
-            />
-            <small>{t('lang.hear.d')}</small>
-          </div>
-          <button type="button" className="btn text" onClick={() => void jt.cardPick().then(r => r && app.gotCard(r))}>
-            <I n="idcard" s={18} />
-            {t('ob.card')}
-          </button>
-          <small className="sub">{t('ho.hint')}</small>
+          <p className="lead">{t(jt.web ? 'web.start.d' : 'start.d')}</p>
+          {open ? (
+            <>
+              <label className="field">
+                <span>{t('p.name')}</span>
+                <input
+                  autoFocus
+                  maxLength={24}
+                  value={s.me.name}
+                  onChange={e => app.setProfile({ name: e.target.value })}
+                />
+              </label>
+              <PictureEditor size={72} />
+              <div className="field">
+                <span>{t('lang.hear')}</span>
+                <LangOne value={first} label={t('lang.hear')} set={l => app.hearFirst(l)} />
+                <small>{t('lang.hear.d')}</small>
+              </div>
+            </>
+          ) : (
+            <div className="item me-line">
+              <Face p={s.me} size={44} mine />
+              <span className="txt">
+                <b>{s.me.name}</b>
+                <small>{t('start.hears', { a: langName(first, s.set.ui) })}</small>
+              </span>
+              <button type="button" className="btn text" onClick={() => setOpen(true)}>
+                {t('change')}
+              </button>
+            </div>
+          )}
+          {before ? (
+            <>
+              <button
+                type="button"
+                className="btn text"
+                onClick={() => void jt.cardPick().then(r => r && app.gotCard(r))}
+              >
+                <I n="idcard" s={18} />
+                {t('ob.card')}
+              </button>
+              <small className="sub">{t('ho.hint')}</small>
+            </>
+          ) : (
+            <button type="button" className="btn text before" onClick={() => setBefore(true)}>
+              {t('start.before')}
+            </button>
+          )}
         </div>
         <footer>
           <UiLangSelect />
-          <button className="btn main wide" disabled={!name}>
+          <button className="btn main wide" disabled={!name} autoFocus={!open}>
             {t(s.invite ? 'join' : 'web.go')}
           </button>
         </footer>
