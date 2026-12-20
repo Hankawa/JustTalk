@@ -2,6 +2,15 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.25 – 2026-12-21
+
+Patch. Compatible both ways: `r` on offers and `again` is new and ignored by earlier versions, which keep asking for relay addresses from the start as before.
+
+- Direct first, a relay only when needed (`src/net/ice.ts`): voice, picture and file connections start with STUN only. A call connection that is not up `RELAY_AFTER_MS` (2.5 s) after both descriptions are set, or whose ICE failed, adds the TURN servers (`setConfiguration`), restarts ICE and asks the other side to add theirs (`r: 1`); a connection that was up tries once directly before adding one. A pair that needed a relay starts with one for an hour (`markRelay`). Before, every connection held relay allocations for its whole life: sixteen idle clients filled the relay on 2026-12-21 and the two people who needed it got none. Screen pictures add a relay from the second attempt (`r` on `ssdp` offers); files only for somebody the voices needed it for
+- Screen sharing on direct lines: up to 16 Mbit/s per viewer for motion (7 before, which blurred games) and 6 for detail (3.5), 40 in all (16); detail at 30 frames (15). Through a relay 2.5 / 1.5 Mbit/s and at most 30 frames, so a shared relay is not taken by pictures. Pictures keep low network priority; the connection still goes below these on narrower lines
+- Diagnostics: `link` when a call connection comes up (after how long, relayed or not) and when relay addresses are added; `share` and `watch` every 10 s per picture line (kbit/s, frames, size, codec, hardware, the browser's quality limitation, losses, relayed, time there and back, the cap)
+- The relay list is asked for again after a few minutes when it was empty, not an hour later; `turn-setup.sh` no longer glues the secret onto the line before and has no server-wide `bps-capacity` (it let only six sessions in)
+
 ## 0.6.24 – 2026-12-20
 
 Patch. A new group message (`gbye`) that earlier versions ignore: they keep somebody who left as an absent member, as before.

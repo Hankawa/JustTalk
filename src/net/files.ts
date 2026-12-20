@@ -9,6 +9,7 @@
 // key that only travels inside the end-to-end encrypted message: the server sees size and time, never the name or the contents (server/drop.ts). That is
 // an addition, not a condition: without a server of ours files still go directly (AGENTS.md, principle 1).
 import { sha256 } from '@noble/hashes/sha2.js';
+import { serversFor } from './ice.ts';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
 /** largest file that is sent at all; a browser keeps it in its own storage */
@@ -209,7 +210,8 @@ export class FileShare {
     return a.ok ? { u: a.u!, k: a.k! } : undefined;
   }
   private link(id: string, giving: boolean): Link {
-    const pc = new RTCPeerConnection({ iceServers: this.io.ice() });
+    // direct first; a relay only for somebody the voices could reach no other way (net/ice.ts). Files that cannot come directly go through the server.
+    const pc = new RTCPeerConnection({ iceServers: serversFor(id, this.io.ice()) });
     let open!: (ok: boolean) => void;
     const ready = new Promise<boolean>(ok => (open = ok));
     const l: Link = {

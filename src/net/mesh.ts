@@ -1,6 +1,7 @@
 // Full-mesh WebRTC room. Audio and data go directly between participants; signalling is end-to-end encrypted (see signal.ts).
 import type { Signal } from './signal.ts';
 import { tagHash, token } from './crypto.ts';
+import { direct, hasRelay, markRelay, relayNeeded } from './ice.ts';
 export type LinkState = 'connecting' | 'direct' | 'relayed' | 'reconnecting' | 'failed';
 export interface PeerStats {
   state: LinkState;
@@ -19,6 +20,10 @@ export interface MeshEvents {
   bulk(id: string, b: ArrayBuffer): void;
   stats(id: string, s: PeerStats): void;
   full?(): void;
+  /** for diagnostics: a connection came up after `ms`, or (`asked`) relay addresses were added to it */ link?(
+    id: string,
+    x: { ms: number; relay: boolean; asked?: boolean },
+  ): void;
 }
 export const MAX_PEERS = 7;
 const HELLO_MS = 12000;
@@ -40,7 +45,13 @@ interface Peer {
   bytes?: { up: number; down: number; t: number; lost: number; got: number };
   opened: boolean;
   gen: number;
+  /** relay addresses are asked for: only once the direct way did not come up (net/ice.ts) */ relay: boolean;
+  /** when both descriptions were in place, so that checking could begin */ iceAt?: number;
+  made: number;
 }
+/** How long the direct way may take once both sides know each other's addresses, before a relay is added. Direct connections come up in well under a
+ *  second after that, also between continents; this is after the signalling, however slow it is. */
+export const RELAY_AFTER_MS = 2500;
 const tune = (sdp: string) =>
   sdp.replace(/(a=fmtp:(\d+) [^\r\n]*)/g, (l, _a, pt) =>
     new RegExp(`a=rtpmap:${pt} opus/48000`).test(sdp)
@@ -140,12 +151,16 @@ export class Mesh {
     return p;
   }
   private create(id: string, sid: string): Peer {
+    // relay addresses from the start only when this pair needed them lately, or when the person wants nothing but their own relay
+    const relay = this.relayOnly || relayNeeded(id);
     const pc = new RTCPeerConnection({
-      iceServers: this.ice,
+      iceServers: relay ? this.ice : direct(this.ice),
       bundlePolicy: 'max-bundle',
       iceTransportPolicy: this.relayOnly ? 'relay' : 'all',
     });
     const p: Peer = {
+      relay,
+      made: Date.now(),
       id,
       sid,
       pc,
@@ -179,6 +194,7 @@ export class Mesh {
       if (s === 'connected') {
         p.downSince = undefined;
         p.restarts = 0;
+        this.ev.link?.(p.id, { ms: Date.now() - p.made, relay: p.relay });
         void this.measure(p);
       } else if (s === 'disconnected' || s === 'failed') {
         p.downSince ??= Date.now();
@@ -222,10 +238,25 @@ export class Mesh {
     const o = await p.pc.createOffer();
     const sdp = tune(o.sdp!);
     await p.pc.setLocalDescription({ type: 'offer', sdp });
-    this.tell(p, { t: 'sdp', k: 'offer', sdp, g: ++p.gen });
+    // `r`: I added a relay, add yours too, so that either side's relay address can carry it (earlier versions ignore it and keep theirs)
+    this.tell(p, { t: 'sdp', k: 'offer', sdp, g: ++p.gen, ...(p.relay && !this.relayOnly ? { r: 1 } : {}) });
+  }
+  /** The direct way did not come up: relay addresses from now on, for this pair, also next time. False when there is no relay or it is in use. */
+  private escalate(p: Peer): boolean {
+    if (p.relay || !hasRelay(this.ice)) return false;
+    p.relay = true;
+    markRelay(p.id);
+    try {
+      p.pc.setConfiguration({ ...p.pc.getConfiguration(), iceServers: this.ice });
+    } catch {
+      return false;
+    }
+    this.ev.link?.(p.id, { ms: Date.now() - p.made, relay: true, asked: true });
+    return true;
   }
   private async onSignal(p: Peer, d: any) {
     if (d.t === 'sdp' && d.k === 'offer' && !p.starter) {
+      if (d.r) this.escalate(p);
       await p.pc.setRemoteDescription({ type: 'offer', sdp: String(d.sdp) });
       const tr = p.pc.getTransceivers()[0];
       if (tr) {
@@ -236,16 +267,19 @@ export class Mesh {
       const sdp = tune(a.sdp!);
       await p.pc.setLocalDescription({ type: 'answer', sdp });
       this.tell(p, { t: 'sdp', k: 'answer', sdp, g: d.g });
+      p.iceAt = Date.now();
       await this.drain(p);
     } else if (d.t === 'sdp' && d.k === 'answer' && p.starter) {
       if (d.g !== p.gen || p.pc.signalingState !== 'have-local-offer') return;
       await p.pc.setRemoteDescription({ type: 'answer', sdp: String(d.sdp) });
+      p.iceAt = Date.now();
       await this.drain(p);
     } else if (d.t === 'ice' && Array.isArray(d.c)) {
       for (const c of d.c.slice(0, 40))
         if (p.pc.remoteDescription) await p.pc.addIceCandidate(c).catch(() => {});
         else p.early.push(c);
-    } else if (d.t === 'again' && p.starter && Date.now() - p.lastRestart > 2500) {
+    } else if (d.t === 'again' && p.starter && (Date.now() - p.lastRestart > 2500 || (d.r && !p.relay))) {
+      if (d.r) this.escalate(p);
       p.lastRestart = Date.now();
       await this.offer(p, !!p.pc.remoteDescription);
     }
@@ -256,8 +290,10 @@ export class Mesh {
   private requestRestart(p: Peer) {
     p.lastRestart = Date.now();
     p.restarts++;
+    // never connected: the direct way does not work here, so a relay now; once connected, a short loss is tried directly once more first
+    if (!p.opened || p.restarts > 1) this.escalate(p);
     if (p.starter) void this.offer(p, !!p.pc.remoteDescription).catch(() => {});
-    else this.tell(p, { t: 'again' });
+    else this.tell(p, { t: 'again', ...(p.relay && !this.relayOnly ? { r: 1 } : {}) });
   }
   private set(p: Peer, s: Partial<PeerStats>) {
     p.stats = { ...p.stats, ...s };
@@ -273,7 +309,14 @@ export class Mesh {
         continue;
       }
       const down = now - (p.downSince ?? p.lastRestart);
-      if (down > 3500 && now - p.lastRestart > 4500 + 2500 * Math.min(5, p.restarts)) this.requestRestart(p);
+      // the direct way had its time once both sides knew each other's addresses, or has failed outright: a relay without waiting for the usual restart
+      const stuck =
+        !p.relay &&
+        !p.opened &&
+        hasRelay(this.ice) &&
+        (p.pc.iceConnectionState === 'failed' || (p.iceAt !== undefined && now - p.iceAt > RELAY_AFTER_MS));
+      if (stuck && now - p.lastRestart > 1500) this.requestRestart(p);
+      else if (down > 3500 && now - p.lastRestart > 4500 + 2500 * Math.min(5, p.restarts)) this.requestRestart(p);
       if (!p.opened && p.restarts >= 4 && p.stats?.state !== 'failed') {
         this.never++;
         this.set(p, { state: 'failed' });

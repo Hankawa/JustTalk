@@ -13,6 +13,7 @@ import { token } from './crypto.ts';
 
 export type ScreenKind = 'screen' | 'window' | 'tab';
 /** `motion`: games and films, pictures may lose detail but not flow. `detail`: text, the other way round. */
+import { serversFor } from './ice.ts';
 export type ScreenMode = 'motion' | 'detail';
 export interface Shown {
   id: string;
@@ -49,6 +50,8 @@ export interface ScreensIo {
   ): void;
   /** a short name for a person, for that log */ name?(id: string): string;
   /** a picture arrived or is gone */ stream(from: string, s: MediaStream | undefined): void;
+  /** numbers for this computer's diagnostics, every few seconds while pictures go or come: rates, sizes, how the line goes; never pictures or
+   *  titles */ diag?(e: Record<string, unknown>): void;
 }
 /** Where the pictures come from when they can be made in any size; see renderer/feed.ts. */
 interface Scalable {
@@ -70,6 +73,7 @@ interface Out {
   down?: number;
   tries: number;
   timer?: ReturnType<typeof setTimeout>;
+  /** the line goes through a public relay: it is shared and limited, so the picture is kept small there */ relayed?: boolean;
 }
 interface In {
   id: string;
@@ -86,10 +90,17 @@ interface In {
   /** when "watch" was clicked, and whether the first picture was seen since */ clicked?: number;
   seen?: boolean;
 }
-/** What one viewer gets at most, and all of them together. The connection itself goes below this when the line is narrower. */
-const RATE = { motion: 7e6, detail: 3.5e6 },
-  TOTAL = 16e6;
-export const FPS = { motion: 60, detail: 15 };
+/** What one viewer gets at most, and all of them together, on a direct line. The connection itself goes below this when the line is narrower: these
+ *  only stop it from taking more than the picture is worth. 7 Mbit/s blurred games in motion (2026-12-21); about 16 is what 1080p at 60 frames
+ *  needs with H.264 from the graphics card. Voices have their own connections, and pictures go at low priority. */
+export const RATE = { motion: 16e6, detail: 6e6 },
+  TOTAL = 40e6;
+/** Through a public relay, which everybody shares: enough to follow a game, not more. */
+export const RELAYED = { motion: 2.5e6, detail: 1.5e6 },
+  RELAYED_FPS = 30;
+export const FPS = { motion: 60, detail: 30 };
+/** How often the numbers of each picture line go to the diagnostics. */
+const DIAG_MS = 10_000;
 /** How long a new connection may take before it is made again. Across the world with STUN it takes one to three seconds; the browser itself gives up only
  *  after about thirty. The viewer reminds the sharer that it still waits this often. */
 const CONNECT_MS = 6000,
@@ -110,6 +121,30 @@ const quick = (sdp: string) =>
       );
   });
 
+/** Whether a connection's chosen way goes through a relay on either end. */
+async function relayed(pc: RTCPeerConnection): Promise<boolean> {
+  try {
+    const all = new Map<string, any>();
+    (await pc.getStats()).forEach((v: any) => all.set(v.id, v));
+    const t = [...all.values()].find(v => v.type === 'transport'),
+      p = all.get(t?.selectedCandidatePairId);
+    return !!p && [p.localCandidateId, p.remoteCandidateId].some(c => all.get(c)?.candidateType === 'relay');
+  } catch {
+    return false;
+  }
+}
+/** Time there and back on the chosen way, ms. */
+async function rtt(pc: RTCPeerConnection): Promise<number | undefined> {
+  try {
+    const all = new Map<string, any>();
+    (await pc.getStats()).forEach((v: any) => all.set(v.id, v));
+    const t = [...all.values()].find(v => v.type === 'transport'),
+      r = all.get(t?.selectedCandidatePairId)?.currentRoundTripTime;
+    return r === undefined ? undefined : Math.round(r * 1000);
+  } catch {
+    return undefined;
+  }
+}
 export class Screens {
   mine?: MyShow;
   /** person -> what they show */ readonly shown = new Map<string, Shown>();
@@ -193,8 +228,10 @@ export class Screens {
     const m = this.mine;
     if (!m) return;
     this.cut(id);
-    const pc = new RTCPeerConnection({
-        iceServers: this.io.ice(),
+    // direct first, like the voices; a relay once a direct attempt failed, or when the voices to this person needed one (net/ice.ts)
+    const relay = tries > 0,
+      pc = new RTCPeerConnection({
+        iceServers: serversFor(id, this.io.ice(), relay),
         bundlePolicy: 'max-bundle',
         iceTransportPolicy: this.io.relayOnly() ? 'relay' : 'all',
       }),
@@ -202,7 +239,7 @@ export class Screens {
       video = pc.addTransceiver(track, {
         direction: 'sendonly',
         streams: [m.stream],
-        sendEncodings: [{ ...this.encoding(w, h), active: on }],
+        sendEncodings: [{ ...this.encoding(w, h, id), active: on }],
       }),
       o: Out = { pc, video: video.sender, w, h, on, pre: !on, n: ++this.n, at: Date.now(), tries };
     const caps = RTCRtpSender.getCapabilities?.('video')?.codecs;
@@ -231,6 +268,11 @@ export class Screens {
         o.down = undefined;
         o.tries = 0;
         void this.route(pc).then(r => r && this.say(`screen out ${this.who(id)} #${o.n} via ${r}`));
+        void relayed(pc).then(r => {
+          if (this.out.get(id) !== o || o.relayed === r) return;
+          o.relayed = r;
+          this.tune();
+        });
       } else if (st === 'failed') this.again(id, o, 'failed');
       else if (st === 'disconnected') {
         o.down = Date.now();
@@ -250,7 +292,9 @@ export class Screens {
     );
     await pc.setLocalDescription({ type: 'offer', sdp });
     if (this.out.get(id) !== o) return; // asked again meanwhile
-    this.io.send(id, { t: 'ssdp', id: m.id, k: 'offer', sdp, n: o.n });
+    // `r`: relay addresses are in this attempt; the viewer adds its own too (earlier versions ignore it)
+    this.io.send(id, { t: 'ssdp', id: m.id, k: 'offer', sdp, n: o.n, ...(relay ? { r: 1 } : {}) });
+    this.diagnose();
     this.io.changed();
   }
   /** The connection did not come up, or was lost: a new one, for as long as the viewer wants it. One made ahead is tried twice, then waits for a click. */
@@ -272,17 +316,19 @@ export class Screens {
       (st === 'disconnected' && now - (o.down ?? now) < LOST_MS)
     );
   }
-  private encoding(w: number, h: number): RTCRtpEncodingParameters {
+  private encoding(w: number, h: number, id?: string): RTCRtpEncodingParameters {
     const m = this.mine!,
       n = Math.max(1, this.viewers().length),
       // whole steps of a quarter, so that dragging a window does not restart the encoder all the time
       small = (a: number, b: number) => Math.max(1, Math.min(a / Math.max(160, w), b / Math.max(90, h))),
       whole = Math.min(m.w / 1280, m.h / 720) < 1 ? 1 : Math.min(1920 / m.w, 1080 / m.h, 1), // what counts as full size
       fit = m.feed ? Math.floor(small(this.box.w, this.box.h) * 4) / 4 : Math.floor(small(m.w, m.h) * 4) / 4,
-      rate = Math.min(RATE[m.mode], TOTAL / n) / Math.max(1, small(m.w, m.h) * whole) ** 1.5;
+      rate = Math.min(RATE[m.mode], TOTAL / n) / Math.max(1, small(m.w, m.h) * whole) ** 1.5,
+      o = this.out.get(id ?? ''),
+      relay = !!o?.relayed;
     return {
-      maxBitrate: Math.round(Math.max(300e3, rate)),
-      maxFramerate: FPS[m.mode],
+      maxBitrate: Math.round(Math.max(300e3, relay ? Math.min(rate, RELAYED[m.mode]) : rate)),
+      maxFramerate: relay ? Math.min(FPS[m.mode], RELAYED_FPS) : FPS[m.mode],
       scaleResolutionDownBy: fit,
       priority: 'low',
       networkPriority: 'low', // voices first
@@ -291,10 +337,10 @@ export class Screens {
   }
   private tune() {
     this.supply();
-    for (const o of this.out.values()) {
+    for (const [id, o] of this.out) {
       const p = o.video.getParameters();
       if (!p.encodings?.length) continue;
-      Object.assign(p.encodings[0], this.encoding(o.w, o.h), { active: o.on });
+      Object.assign(p.encodings[0], this.encoding(o.w, o.h, id), { active: o.on });
       p.degradationPreference = this.mine?.mode === 'detail' ? 'maintain-resolution' : 'maintain-framerate';
       void o.video.setParameters(p).catch(() => {});
       const q = o.audio?.getParameters();
@@ -521,7 +567,7 @@ export class Screens {
     x.n = n;
     const t0 = Date.now(),
       pc = (x.pc = new RTCPeerConnection({
-        iceServers: this.io.ice(),
+        iceServers: serversFor(from, this.io.ice(), !!m.r),
         bundlePolicy: 'max-bundle',
         iceTransportPolicy: this.io.relayOnly() ? 'relay' : 'all',
       }));
@@ -553,6 +599,43 @@ export class Screens {
       sdp = a.sdp!.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1)/g, '$1;stereo=1');
     await pc.setLocalDescription({ type: 'answer', sdp });
     this.io.send(from, { t: 'ssdp', id: m.id, k: 'answer', sdp, ...(n === undefined ? {} : { n }) });
+    this.diagnose();
+  }
+  /** Every few seconds while pictures go or come: what really goes over each line, for the diagnostics (when it blurs: the line, the limit or the
+   *  encoder). Stops by itself when nothing is left. */
+  private diagTimer?: ReturnType<typeof setInterval>;
+  private diagnose() {
+    if (this.diagTimer || !this.io.diag) return;
+    this.diagTimer = setInterval(() => void this.report(), DIAG_MS);
+  }
+  private async report() {
+    if (!this.out.size && !this.in.size) {
+      clearInterval(this.diagTimer);
+      this.diagTimer = undefined;
+      return;
+    }
+    const who = (id: string) => id.slice(0, 8);
+    for (const [id, o] of this.out) {
+      if (!o.on || o.pc.connectionState !== 'connected') continue;
+      const s = (await this.stats(id)).out,
+        enc = o.video.getParameters().encodings?.[0];
+      if (s)
+        this.io.diag?.({
+          ev: 'share',
+          to: who(id),
+          mode: this.mine?.mode,
+          ...s,
+          relay: !!o.relayed,
+          capKbps: enc?.maxBitrate ? Math.round(enc.maxBitrate / 1000) : undefined,
+          viewers: this.viewers().length,
+          rtt: await rtt(o.pc),
+        });
+    }
+    for (const [id, x] of this.in) {
+      if (!x.pc || !x.up || x.pre) continue;
+      const s = (await this.stats(id)).in;
+      if (s) this.io.diag?.({ ev: 'watch', from: who(id), ...s, relay: await relayed(x.pc), rtt: await rtt(x.pc) });
+    }
   }
   /** The picture goes to the interface when there is one and the line is up. */
   private handOver(from: string, x: In) {
@@ -615,6 +698,8 @@ export class Screens {
     this.stop(to);
     for (const id of [...this.in.keys()]) this.gone(id);
     this.shown.clear();
+    clearInterval(this.diagTimer);
+    this.diagTimer = undefined;
   }
   /** What really goes over the line, for the interface and for measurements. */
   async stats(id: string): Promise<{ out?: WatchStats; in?: WatchStats }> {

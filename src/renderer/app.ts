@@ -4662,6 +4662,8 @@ export class App {
       stream: () => this.showsChanged(),
       log: l => void jt.log?.(l).catch(() => {}),
       name: id => this.nameOf(id),
+      // what really goes over each picture line, every ten seconds: for diagnostics only, numbers and kinds, never pictures or titles
+      diag: e => this.trail(e),
     });
     if (this.state.call?.secret !== secret) return;
     this.mesh = new Mesh(
@@ -4696,6 +4698,8 @@ export class App {
         },
         message: (id, m) => this.onPeer(id, m),
         bulk: (id, b) => this.clips?.push(id, b),
+        // when a connection came up and whether it needed a relay (net/ice.ts): the first thing to look at when somebody cannot be heard
+        link: (id, x) => this.trail({ ev: 'link', who: id.slice(0, 8), ...x }),
         stats: (id, st) => {
           this.patchPerson(id, { stats: st });
           this.logLink(id, st);

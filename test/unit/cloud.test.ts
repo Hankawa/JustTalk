@@ -148,7 +148,8 @@ async function person(url: string, sk = generateSecretKey(), o: { challenge?: st
     else if (m.t) texts.push(m);
     else got.set(m.i, m);
   });
-  const until = async <T>(f: () => T, ms = 5000): Promise<NonNullable<T>> => {
+  // generous: the whole suite runs in parallel, and a busy computer once took over five seconds here
+  const until = async <T>(f: () => T, ms = 15000): Promise<NonNullable<T>> => {
     for (const t = Date.now(); Date.now() - t < ms; await sleep(5)) {
       const v = f();
       if (v) return v as NonNullable<T>;
