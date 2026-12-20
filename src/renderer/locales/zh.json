@@ -939,5 +939,7 @@
   "up.get": "更新",
   "up.new": "新版本：{a}",
   "meaning.text.d": "解释这句话的意思、背后的文化和对方可能的用意。这条消息和前几句会发给 DeepSeek，不保存，不用识图次数。",
-  "meaning.pic.d": "解释这张图是什么、为什么好笑。公开图片会用 Google Lens 识图（社区共用次数），再由 DeepSeek 解释。"
+  "meaning.pic.d": "解释这张图是什么、为什么好笑。公开图片会用 Google Lens 识图（社区共用次数），再由 DeepSeek 解释。",
+  "meaning.fold": "收起",
+  "meaning.unfold": "展开"
 }

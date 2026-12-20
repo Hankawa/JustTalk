@@ -366,58 +366,60 @@ export function MsgRow({
               {app.nameOf(m.who)}
             </button>
           )}
-          <div
-            className={
-              'bub' +
-              (sticker || (bare(words) && !m.x?.r && !m.x?.qt) || ((m.p || m.f) && !words && !m.x?.v && !m.x?.r)
-                ? ' bare'
-                : '') +
-              (m.x?.q ? ' wide' : '')
-            }
-          >
-            {m.fb && <small className="fbtag">{t('fb.tag')}</small>}
-            {m.x?.fw && (
-              <small className="fwtag">
-                <I n="forward" s={12} />
-                {t('msg.fwd')}
-              </small>
+          <div className="bubrow">
+            <div
+              className={
+                'bub' +
+                (sticker || (bare(words) && !m.x?.r && !m.x?.qt) || ((m.p || m.f) && !words && !m.x?.v && !m.x?.r)
+                  ? ' bare'
+                  : '') +
+                (m.x?.q ? ' wide' : '')
+              }
+            >
+              {m.fb && <small className="fbtag">{t('fb.tag')}</small>}
+              {m.x?.fw && (
+                <small className="fwtag">
+                  <I n="forward" s={12} />
+                  {t('msg.fwd')}
+                </small>
+              )}
+              {m.x?.qt && !m.x.r && (
+                <span className="quote said">
+                  <b>
+                    <I n="wave" s={12} />
+                    {app.nameOf(m.x.qt.w)}
+                  </b>
+                  <span dir="auto">{m.x.qt.t}</span>
+                </span>
+              )}
+              {m.x?.r && (
+                <button className="quote" onClick={() => jump(m.x!.r!)}>
+                  <b>{asked ? app.nameOf(asked.who) : '…'}</b>
+                  <span dir="auto">{asked ? snippet(asked, t) : t('msg.away')}</span>
+                </button>
+              )}
+              {m.p && <Picture h={m.p} g={g} who={m.who} shots={() => shotsOf(cv?.list ?? [m])} />}
+              {m.f && sticker && <Media f={m.f} get={get} small />}
+              {m.f && media && !sticker && <FilePicture f={m.f} who={m.who} g={g} list={cv?.list ?? [m]} />}
+              {m.f && m.x?.v && isAudio(m.f) && <Voice f={m.f} sec={m.x.v} get={get} />}
+              {m.f && !media && !sticker && !(m.x?.v && isAudio(m.f)) && <FileCard f={m.f} who={m.who} g={g} />}
+              {(m.ex || app.explaining(m.id)) && (m.p || isImage(m.f)) && <Explain ex={m.ex} w={w} id={m.id} />}
+              {m.x?.q && <PollCard q={m.x.q} o={m.o} id={m.id} w={w} />}
+              {/* dir: Arabic reads from the right, in any interface */}
+              {!!words && (
+                <p dir="auto" className={m.x?.v ? 'said' : undefined}>
+                  <Text s={shown} mark={find} />
+                </p>
+              )}
+              {under && <small dir="auto">{under}</small>}
+              {(m.ex || app.explaining(m.id)) && !(m.p || isImage(m.f)) && <Explain ex={m.ex} w={w} id={m.id} />}
+            </div>
+            {w && app.picOffered && !m.ex && !app.explaining(m.id) && (m.p || isImage(m.f) || (!mine && !!words)) && (
+              <Ask w={w} id={m.id} picture={!!(m.p || isImage(m.f))} mine={mine} />
             )}
-            {m.x?.qt && !m.x.r && (
-              <span className="quote said">
-                <b>
-                  <I n="wave" s={12} />
-                  {app.nameOf(m.x.qt.w)}
-                </b>
-                <span dir="auto">{m.x.qt.t}</span>
-              </span>
-            )}
-            {m.x?.r && (
-              <button className="quote" onClick={() => jump(m.x!.r!)}>
-                <b>{asked ? app.nameOf(asked.who) : '…'}</b>
-                <span dir="auto">{asked ? snippet(asked, t) : t('msg.away')}</span>
-              </button>
-            )}
-            {m.p && <Picture h={m.p} g={g} who={m.who} shots={() => shotsOf(cv?.list ?? [m])} />}
-            {m.f && sticker && <Media f={m.f} get={get} small />}
-            {m.f && media && !sticker && <FilePicture f={m.f} who={m.who} g={g} list={cv?.list ?? [m]} />}
-            {m.f && m.x?.v && isAudio(m.f) && <Voice f={m.f} sec={m.x.v} get={get} />}
-            {m.f && !media && !sticker && !(m.x?.v && isAudio(m.f)) && <FileCard f={m.f} who={m.who} g={g} />}
-            {(m.ex || app.explaining(m.id)) && (m.p || isImage(m.f)) && <Explain ex={m.ex} w={w} id={m.id} />}
-            {m.x?.q && <PollCard q={m.x.q} o={m.o} id={m.id} w={w} />}
-            {/* dir: Arabic reads from the right, in any interface */}
-            {!!words && (
-              <p dir="auto" className={m.x?.v ? 'said' : undefined}>
-                <Text s={shown} mark={find} />
-              </p>
-            )}
-            {under && <small dir="auto">{under}</small>}
-            {(m.ex || app.explaining(m.id)) && !(m.p || isImage(m.f)) && <Explain ex={m.ex} w={w} id={m.id} />}
           </div>
           <Reactions o={m.o} mine={s.me.pk} react={react} />
         </div>
-        {w && app.picOffered && !m.ex && !app.explaining(m.id) && (m.p || isImage(m.f) || (!mine && !!words)) && (
-          <Ask w={w} id={m.id} picture={!!(m.p || isImage(m.f))} mine={mine} />
-        )}
         <time className={m.sending ? 'pending' : undefined}>
           {m.sending
             ? t(m.sending === 'stored' ? 'stored' : 'sending')
@@ -532,7 +534,7 @@ function Ask({ w, id, picture, mine }: { w: Where; id: string; picture: boolean;
           if (picture && !open) void app.lensNow();
         }}
       >
-        ?
+        <I n="ask" s={18} />
       </button>
       <Pop open={open} close={() => setOpen(false)} kind="up askpop">
         <b>{t('meaning')}</b>
@@ -573,6 +575,17 @@ function Explain({ ex, w, id }: { ex?: Explained; w?: Where; id: string }) {
         <Spin />
       </div>
     );
+  // folded: one line, its title or the start of what it says; nothing of it is lost
+  if (ex.folded)
+    return (
+      <div className="picnote folded" dir="auto">
+        <button className="fold" onClick={() => w && app.setExplained(w, id, { ...ex, folded: false })}>
+          <I n="info" s={14} />
+          <span>{ex.title || ex.what || ex.text[0]?.t || t('meaning')}</span>
+          <small>{t('meaning.unfold')}</small>
+        </button>
+      </div>
+    );
   const why = ex.private
     ? 'meaning.private'
     : ex.unavailable
@@ -587,6 +600,15 @@ function Explain({ ex, w, id }: { ex?: Explained; w?: Where; id: string }) {
     heads = [!!(ex.title || ex.what), culture, intent].filter(Boolean).length > 1;
   return (
     <div className="picnote" dir="auto">
+      {w && (
+        <button
+          className="unfold"
+          title={t('meaning.fold')}
+          onClick={() => app.setExplained(w, id, { ...ex, folded: true })}
+        >
+          {t('meaning.fold')}
+        </button>
+      )}
       {ex.title && <b className="title">{ex.title}</b>}
       {ex.text.map((x, i) => (
         <p key={i} className="said">

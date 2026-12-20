@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.19 – 2026-12-20
+
+Patch.
+
+- The "?" sits in the bubble's own row (`.bubrow`), at its lower edge, mirrored for one's own messages, so it is never in the status line; an icon of its own (`ask`), quiet until hovered, 32 px on touch screens
+- Explanations fold to one line (their title or the start of what they say) and open again whole; kept on this computer only (`ex.folded`, `app.setExplained`)
+- What the sender may mean is its own question: when a new picture's explanation leaves `here` out although there is a conversation, it is asked apart (`here()`); the prompts tell it apart from how a picture is used in general, and allow "" when the conversation gives no clue. The cause found: a long "how it is used" note stood in for it in one answer
+
 ## 0.6.18 – 2026-12-20
 
 Patch: programs before 0.6.18 get the notes folded into the background they show.

@@ -939,5 +939,7 @@
   "up.get": "Update",
   "up.new": "New version: {a}",
   "meaning.text.d": "Explains what this means, the culture behind it and what the sender may mean. The message and a few before it go to DeepSeek; nothing is kept and no picture search is used.",
-  "meaning.pic.d": "Explains what this picture is and why it’s funny. Public pictures are looked up with Google Lens (shared community searches), then explained by DeepSeek."
+  "meaning.pic.d": "Explains what this picture is and why it’s funny. Public pictures are looked up with Google Lens (shared community searches), then explained by DeepSeek.",
+  "meaning.fold": "Fold",
+  "meaning.unfold": "Show"
 }

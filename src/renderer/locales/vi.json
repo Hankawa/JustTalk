@@ -939,5 +939,7 @@
   "up.get": "Cập nhật",
   "up.new": "Phiên bản mới: {a}",
   "meaning.text.d": "Giải thích ý nghĩa, văn hóa phía sau và điều người gửi có thể muốn nói. Tin này và vài tin trước được gửi tới DeepSeek; không lưu lại và không dùng lượt tìm ảnh.",
-  "meaning.pic.d": "Giải thích ảnh này là gì và vì sao buồn cười. Ảnh công khai được tìm bằng Google Lens (lượt tìm chung của cộng đồng), rồi DeepSeek giải thích."
+  "meaning.pic.d": "Giải thích ảnh này là gì và vì sao buồn cười. Ảnh công khai được tìm bằng Google Lens (lượt tìm chung của cộng đồng), rồi DeepSeek giải thích.",
+  "meaning.fold": "Thu gọn",
+  "meaning.unfold": "Mở ra"
 }

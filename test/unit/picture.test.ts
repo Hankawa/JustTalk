@@ -415,3 +415,25 @@ test('what the matching pages say goes into the check; variants of one character
   assert.ok(!old.seen.notes && /笑点: 假装在看报纸/.test(old.seen.origin));
   t.s.close();
 });
+test('what the sender may mean is asked apart when the explanation left it out, and never without a conversation', async () => {
+  const t = service();
+  // the stand-in explainer forgets "here" for this picture
+  const orig = (t.s as any).call.bind(t.s);
+  (t.s as any).call = async (messages: any[], max: number, tools = false) => {
+    const r = await orig(messages, max, tools);
+    if (/Explain a picture/.test(JSON.stringify(messages))) {
+      const j = JSON.parse(r.text);
+      delete j.here;
+      return { ...r, text: JSON.stringify(j) };
+    }
+    return r;
+  };
+  const a = generateSecretKey();
+  const r = whole(await t.s.ask(ask(a, H, { img: 'AAAA', ctx: [{ w: 'A', t: '我加了个新功能' }], p: 'A' })));
+  assert.deepEqual(t.steps(), ['look', 'same', 'research', 'explain', 'here']);
+  assert.equal(r.here, '可能是在说：又要加班了');
+  t.calls.length = 0;
+  const alone = whole(await t.s.ask(ask(a, 'b'.repeat(64), { img: 'BBBB' })));
+  assert.ok(!alone.here && !t.steps().includes('here'), 'no conversation: nothing to read an intent from');
+  t.s.close();
+});

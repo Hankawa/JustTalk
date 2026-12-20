@@ -226,6 +226,13 @@ try {
       !seen.bodies.filter(x => x !== explained).some(x => /server down/.test(x)),
   );
   await b.shot('meaning-picture');
+  // a long explanation folds away to one line and opens again, whole
+  await note.locator('.unfold').click();
+  const folded = b.page.locator('.msg .bub:has(.pic) .picnote.folded');
+  ok('folded, it is one line with its name', await folded.filter({ hasText: 'This is fine' }).isVisible());
+  await b.shot('meaning-folded');
+  await folded.locator('.fold').click();
+  ok('and opens again, nothing lost', await note.filter({ hasText: 'burning room' }).isVisible());
   // a second person: the same picture, no search, no look
   const phoneQ = c.page.locator('.msg .line:has(.bub .pic) .askq').last();
   const box = await phoneQ.boundingBox();

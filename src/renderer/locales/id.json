@@ -939,5 +939,7 @@
   "up.get": "Perbarui",
   "up.new": "Versi baru: {a}",
   "meaning.text.d": "Menjelaskan arti, budaya di baliknya, dan maksud pengirim. Pesan ini dan beberapa sebelumnya dikirim ke DeepSeek; tidak disimpan dan tidak memakai kuota pencarian gambar.",
-  "meaning.pic.d": "Menjelaskan gambar ini apa dan kenapa lucu. Gambar publik dicari dengan Google Lens (kuota bersama komunitas), lalu dijelaskan oleh DeepSeek."
+  "meaning.pic.d": "Menjelaskan gambar ini apa dan kenapa lucu. Gambar publik dicari dengan Google Lens (kuota bersama komunitas), lalu dijelaskan oleh DeepSeek.",
+  "meaning.fold": "Ciutkan",
+  "meaning.unfold": "Buka"
 }

@@ -559,6 +559,8 @@ export class PictureService {
         if (!j) return (log('picture', { unreadable: r.text.length }), { ok: false, e: 'failed' });
         seen = readSeen(j);
         here = ctx.length ? str(j.here, 8000) : '';
+        // what this sender may mean is its own question, not how the picture is used in general: when the explanation left it out, asked apart
+        if (ctx.length && j.here === undefined && (id || words)) here = await this.here(who.pk, seen, ctx, p, who.lang);
       }
       if (id) {
         // the pages that show the same picture first: they are why it has this name
@@ -1331,7 +1333,7 @@ Do not say what the picture shows or what it may be.`;
   return `Explain a picture sent in a chat, the way a friend who knows both cultures would.
 ${reader(L)}
 
-Start by saying what this picture is, at its most specific level (the fan creation, series, meme or variant, and whose version of which character), not just which character it shows. Then add only the notes this picture needs, each under a short heading you choose: for example the character it is based on, how this version came about, the joke, a reference inside it, how people use it. Choose them by what matters for this picture, as many as it needs and no more: every note must help the reader get this very picture or what the sender means by it. Other facts about the character, the game or the meme that this picture does not use (other jokes, other versions, history, merchandise) stay out, however true or interesting.${ctx.length ? ` Finally, what ${p || 'the sender'} may mean by sending it in this conversation.` : ''}
+Start by saying what this picture is, at its most specific level (the fan creation, series, meme or variant, and whose version of which character), not just which character it shows. Then add only the notes this picture needs, each under a short heading you choose: for example the character it is based on, how this version came about, the joke, a reference inside it, how people use it. Choose them by what matters for this picture, as many as it needs and no more: every note must help the reader get this very picture or what the sender means by it. Other facts about the character, the game or the meme that this picture does not use (other jokes, other versions, history, merchandise) stay out, however true or interesting.${ctx.length ? ` Finally, in "here", what ${p || 'the sender'} may mean by sending it at this point of this conversation, read from what was said before: not how people use it in general, which belongs in the notes. Leave "here" as "" only when the conversation gives no clue.` : ''}
 
 Where it sits, from visual search (settled; never call it something else): ${JSON.stringify(level)}
 The picture: ${JSON.stringify({ text: look.text, scene: look.scene })}
@@ -1375,5 +1377,6 @@ ${JSON.stringify(seen)}
 The conversation before it (letters instead of names; ${p || '?'} sent the picture):
 ${lines(ctx)}
 
-Answer with one JSON object and nothing else: {"here": what ${p || 'the sender'} may mean by sending it here, in ${LANG_NAMES[lang]}, said as a possibility}`;
+What ${p || 'the sender'} may mean by sending it at this point of this conversation: the joke, teasing, feeling or attitude, read from what was said before. This is not how the picture is used in general; it is this sender, here. When the conversation gives no clue, answer "" rather than guess.
+Answer with one JSON object and nothing else: {"here": in ${LANG_NAMES[lang]}, said as a possibility, or ""}`;
 }

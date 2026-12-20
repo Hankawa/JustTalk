@@ -4178,33 +4178,56 @@ dialog .dlg > input.fwdq {
 .strip.news .txt b {
   margin-right: 4px;
 }
-/* "什么意思？": a quiet "?" beside messages that can be explained */
-.msg .line > .ask {
+/* "什么意思？": a quiet question mark beside the bubble of what can be explained, at its lower edge */
+.msg .bubrow {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+.msg.mine .bubrow {
+  flex-direction: row-reverse;
+}
+.msg .bubrow > .bub {
+  min-width: 0;
+}
+.msg .bubrow > .ask {
   position: relative;
   flex: none;
-  align-self: flex-end;
-  padding-bottom: 6px;
 }
 .askq {
-  width: 22px;
-  height: 22px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  border: 1px solid var(--line);
-  background: var(--bg);
+  background: none;
   color: var(--dim);
-  font: 600 12.5px/1 inherit;
+  opacity: 0.7;
   cursor: pointer;
+  transition:
+    opacity 0.15s,
+    background 0.15s;
+}
+.msg .line:hover .askq,
+.askq:hover,
+.askq:focus-visible,
+.askq[aria-expanded='true'] {
+  opacity: 1;
 }
 .askq:hover,
 .askq[aria-expanded='true'] {
+  background: var(--press);
   color: var(--ink);
-  border-color: var(--dim);
 }
 @media (pointer: coarse) {
   .askq {
-    width: 28px;
-    height: 28px;
-    font-size: 14px;
+    width: 32px;
+    height: 32px;
+    opacity: 0.85;
   }
 }
 .pop.askpop {
@@ -4243,4 +4266,58 @@ dialog .dlg > input.fwdq {
     width: auto;
     max-width: none;
   }
+}
+/* an explanation folds away to one line and opens again */
+.bub .picnote {
+  position: relative;
+}
+.bub .picnote > .unfold {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+.bub .picnote > .unfold:hover {
+  background: var(--press);
+  color: var(--ink);
+}
+.bub .picnote > .title {
+  padding-right: 44px;
+}
+.bub .picnote.folded {
+  padding: 0;
+}
+.bub .picnote .fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.bub .picnote .fold span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.bub .picnote .fold small {
+  margin: 0;
+  color: var(--dim);
+}
+.bub .picnote > .unfold + :not(.title) {
+  margin-top: 18px;
 }

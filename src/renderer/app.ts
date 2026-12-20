@@ -3361,6 +3361,10 @@ export class App {
     }
     return r;
   }
+  /** An explanation as the reader keeps it: folded away or open again (only on this computer). */
+  setExplained(w: Where, id: string, ex: Explained) {
+    this.patchMsg(w, id, { ex });
+  }
   /** A message's words, the translation I saw, and the conversation, signed together. */
   private async askText(
     text: string,

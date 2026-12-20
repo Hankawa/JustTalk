@@ -48,6 +48,7 @@ export interface Explained {
   /** what the picture is could not be looked for: the month's community searches, mine of today, no search, a failure (0.6.13) */
   unavailable?: 'month' | 'person' | 'none' | 'failed';
   /** a private picture: only its words (0.6.13) */ private?: boolean;
+  /** folded away by the reader (local, 0.6.19) */ folded?: boolean;
   /** a picture's background as it needs it, each under its own heading (0.6.18); `what` is then what the picture is */
   notes?: { h: string; t: string }[];
   /** the community's Google Lens searches left this month, when it was asked (0.6.13) */ lens?: {
