@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.30 – 2026-12-21
+
+Patch.
+
+- The region is named as the variant of the language (`variantName` in `shared/regions.ts`, from `Intl` in the interface language): "English (UK)" in the mark's title, "Which English?" in Settings with the variants as options and "Not specified" to clear it; the setting's description says friends and group members see it
+- The region choices on the start page show once (`regionsShown`), never again after a reload without joining
+
 ## 0.6.29 – 2026-12-21
 
 Patch. Profile cards (`freq`, `fok`, `pres`, `ghi`) now carry `from`, as `info` in calls has since 0.4.3; earlier versions ignore it. `hears` is unchanged.
