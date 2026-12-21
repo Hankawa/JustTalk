@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.31 – 2026-12-21
+
+Patch. No change to the protocol or stored data; `moves` is a new optional field in the engine's state.
+
+- The engine follows the graphics card while it runs (`docs/research/37-games.md`): Windows' own memory counters every 2 s through one `typeperf` process (the whole card, and how much of each model server sits on it or was moved to main memory). A server moved out for 6 s, or a card full (under 0.9 GB free for 80 % of the last 30 s) moves translation to the processor first; voice and recognition only when really slow on the card. A stage returns once there is room for it plus 1.2 GB for 46 s. One move at a time, 20 s to look, at least 2 minutes before a stage moves again, twice as long after a quick return. A move starts the new server beside the old one and switches when it answers, so no request is lost. On the processor the small recogniser is used when installed. Before, placement was decided only at start, also when the engine woke from sleep beside a game
+- Playback of a translated voice that arrives slower than it plays gathers enough to play through (`shared/playout.ts`) instead of coming in bits with gaps
+- Measured: with stand-in games filling a 16 GB card, Windows moved the game's memory out, not ours, and the game fell from 90 to about 45 fps; with this, translation moved to the processor 28 s later in 1.1 s with no failed request, the game went back to 85–90 fps, and translation returned 46 s after the games quit. Real-model call check (`diagcall.mjs`) 18/18
+
 ## 0.6.30 – 2026-12-21
 
 Patch.
