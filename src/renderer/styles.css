@@ -2466,6 +2466,13 @@ dt {
   flex: 1 1 100px;
   min-height: 64px;
 }
+/* in a short window notices give way to the picture: each keeps about a line and scrolls */
+.call.watching > .strip {
+  flex-shrink: 1;
+  min-height: 44px;
+  overflow-y: auto;
+  align-items: safe center; /* what does not fit starts at the top and scrolls */
+}
 dialog.wide {
   width: min(820px, calc(100vw - 32px));
 }
