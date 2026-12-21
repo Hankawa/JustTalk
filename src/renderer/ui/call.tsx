@@ -1,4 +1,5 @@
 // A call: who is here, who is speaking, and what is being said.
+import { OverlayButton } from './overlay.tsx';
 import { MoveHint } from './card.tsx';
 import { useEffect, useState } from 'react';
 import { app, type Call, type Group, type Person } from '../app.ts';
@@ -465,6 +466,7 @@ function Timeline({ c, g }: { c: Call; g?: Group }) {
         <button className="btn text" onClick={() => app.setSetting({ spoken: !s.set.spoken })}>
           {t(s.set.spoken ? 'call.spoken.hide' : 'call.spoken.show')}
         </button>
+        {jt.overlay && <OverlayButton />}
       </p>
       {items.map((x, i) => {
         const prev = items[i - 1],

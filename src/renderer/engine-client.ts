@@ -61,6 +61,7 @@ export interface BlobInfo {
   /** last written, ms */ at: number;
 }
 export interface Bridge {
+  overlay?: import('../shared/overlay.ts').OverlayBridge;
   /** desktop only: browsers show a list of their own */
   /** `quick`: without pictures, at once */ screens?(quick?: boolean): Promise<Source[]>;
   /** pictures of it arrive on a port of their own, see feed.ts */ screenPictures?(id: string): Promise<boolean>;

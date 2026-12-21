@@ -2,6 +2,8 @@
 
 面向维护者。设计与取舍见[架构](zh/ARCHITECTURE.md)，实验数据见 [research/9-web.md](research/9-web.md)，服务商资料见 [research/8-providers.md](research/8-providers.md)。
 
+Windows 桌面版从 0.6.32 起可把字幕放在其他窗口上方。网页端保留通话内字幕，浏览器页面无法直接创建同等的跨应用鼠标穿透窗口或注册系统级快捷键。
+
 ## 组成
 
 | | |

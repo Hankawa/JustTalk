@@ -15,6 +15,12 @@ const on = (c: string) => (f: (d: any) => void) => {
   return () => ipcRenderer.off(c, h);
 };
 contextBridge.exposeInMainWorld('jt', {
+  overlay: {
+    show: (data: unknown) => ipcRenderer.send('cc:show', data),
+    toggle: on('cc:toggle'),
+    shortcut: call('cc:shortcut'),
+    displays: call('cc:displays'),
+  },
   load: call('store:all'),
   save: call('store:set'),
   log: call('app:log'),

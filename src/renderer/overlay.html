@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+    <title>JustChat CC</title>
+    <style>
+      body {
+        margin: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        overflow: hidden;
+        font:
+          600 26px/1.32 'Segoe UI',
+          'Microsoft YaHei UI',
+          sans-serif;
+        text-shadow:
+          0 1px 3px #000,
+          0 0 5px #000,
+          1px 1px 1px #000,
+          -1px -1px 1px #000;
+      }
+      body::before,
+      body::after {
+        content: '';
+        flex: var(--top) 0 0;
+      }
+      body::after {
+        flex-grow: calc(100 - var(--top));
+      }
+      section {
+        box-sizing: border-box;
+        max-width: 100%;
+        min-height: 0;
+        padding: 0.22em 0.65em 0.32em;
+        border-radius: 0.4em;
+        background: rgb(10 10 18 / var(--shade));
+        text-align: center;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      b {
+        font-size: 0.64em;
+        white-space: nowrap;
+        max-width: 100%;
+        text-overflow: ellipsis;
+        overflow: hidden;
+        flex: none;
+      }
+      div,
+      small {
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        max-height: 3.96em;
+        max-width: 100%;
+        white-space: pre-line;
+      }
+      small {
+        font-size: 0.74em;
+        color: #e0e2ed;
+        max-height: 2.64em;
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body></body>
+</html>

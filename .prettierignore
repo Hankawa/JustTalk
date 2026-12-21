@@ -2,6 +2,8 @@ dist
 release
 exe
 .lab
+# Independent checkouts run their own checks
+.claude/worktrees/
 node_modules
 resources
 package-lock.json

@@ -1,3 +1,4 @@
+import { useOverlay } from './ui/overlay.tsx';
 import { Viewer } from './ui/msgparts.tsx';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -106,6 +107,7 @@ function Root() {
     t = useT(),
     [dlg, ask] = useState<string>();
   app.ask = ask;
+  useOverlay(s);
   useEffect(() => {
     void app.boot();
   }, []);

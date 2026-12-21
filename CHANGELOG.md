@@ -2,6 +2,12 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.32 – 2026-12-22
+
+Patch. Windows desktop captions use existing call lines, with no wire changes. Optional local preferences under `settings.overlay`. The browser keeps its in-call captions.
+
+- Toggle with Ctrl + Shift + F9 during a call. A transparent, click-through window shows up to two recent utterances from others, with original, translation or both. In language settings you can preview it, choose a monitor, and adjust position, colour, size, background and speaker names.
+
 ## 0.6.31 – 2026-12-21
 
 Patch. No change to the protocol or stored data; `moves` is a new optional field in the engine's state.

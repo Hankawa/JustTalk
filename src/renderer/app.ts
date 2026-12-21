@@ -136,6 +136,7 @@ import { isDeveloper, mayResearch, Research } from './research.ts';
 import { Diag, type CallScope } from './diag.ts';
 
 export interface Settings {
+  overlay?: import('../shared/overlay.ts').Overlay;
   mic: string;
   spk: string;
   echo: boolean;

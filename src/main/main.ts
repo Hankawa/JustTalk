@@ -33,6 +33,7 @@ import {
   useScrypt,
 } from '../shared/card.ts';
 import { choose, handleCapture, pictures, sources } from './screens.ts';
+import { installOverlay } from './overlay.ts';
 import { Store } from './store.ts';
 import { bytesToHex, getPublicKey, hexToBytes, token } from '../net/crypto.ts';
 import { Updater } from './updater.ts';
@@ -468,6 +469,7 @@ function open() {
     },
   });
   win = w;
+  installOverlay(w);
   const hidden = (h: boolean) => w.webContents.send('win:hidden', h);
   w.once('ready-to-show', () => (E2E ? w.showInactive() : w.show()));
   w.on('close', e => {

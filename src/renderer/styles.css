@@ -1414,6 +1414,36 @@ button.item.on:hover {
   padding: 12px 20px;
   text-align: center;
 }
+.ccoptions {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--explore-soft);
+}
+.ccoptions select {
+  width: auto;
+  max-width: 65%;
+}
+.ccoptions .range input {
+  min-width: 50px;
+}
+.ccoptions .seg {
+  flex-wrap: wrap;
+}
+.ccoptions input[type='color'] {
+  width: 48px;
+  height: 28px;
+  padding: 0;
+  cursor: pointer;
+}
+.ccoptions .btn {
+  justify-self: start;
+}
+.spokennote .btn[aria-pressed='true'] {
+  color: var(--explore);
+  background: var(--explore-soft);
+}
 .spokennote {
   display: block;
   text-align: center;

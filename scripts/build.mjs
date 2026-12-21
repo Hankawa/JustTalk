@@ -20,6 +20,14 @@ const node = {
   banner: { js: "const __jt_url=require('url').pathToFileURL(__filename).href;" },
 };
 await Promise.all([
+  build({
+    ...common,
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+    entryPoints: ['src/preload/overlay.ts'],
+    outfile: 'dist/overlay.cjs',
+  }),
   build({ ...node, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.cjs' }),
   build({ ...node, entryPoints: ['src/engine/host.ts'], outfile: 'dist/engine.cjs' }),
   build({ ...node, entryPoints: ['src/capture/host.ts'], outfile: 'dist/capture.cjs' }),
@@ -42,6 +50,7 @@ await Promise.all([
     outdir: 'dist',
   }),
 ]);
+fs.copyFileSync('src/renderer/overlay.html', 'dist/overlay.html');
 fs.copyFileSync('src/renderer/index.html', 'dist/index.html');
 fs.copyFileSync('resources/logo.svg', 'dist/logo.svg');
 fs.cpSync('resources/voices', 'dist/voices', { recursive: true }); // samples of the generic voices (shared/voices.ts)
