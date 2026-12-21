@@ -540,3 +540,49 @@ test('0.4.8: a helper keeps its work when a stronger one comes later, and the sa
     ])!.id,
   );
 });
+// Item: "how was my sentence said in Korean?" (`mt`/`mtr`, PROTOCOL.md)
+test('a speaker who asked sees how each language read their words; nobody else is sent anything', async () => {
+  const members = () => [
+    M('A', ['zh']),
+    M('C', ['ko']),
+    M('D', ['en'], { caps: C({ translate: false, speak: false }) }),
+  ];
+  // C translates for itself, and D cannot: somebody translates for D
+  const c = rig('C', members());
+  c.x.piece('A', P(1, '你好', 'zh'));
+  await sleep(40);
+  assert.equal(c.log.sent.filter(([, m]: any) => m.t === 'mtr').length, 0, 'A did not ask: nothing goes back');
+  const c2 = rig('C', members());
+  c2.x.echo.add('A');
+  c2.x.piece('A', P(1, '你好', 'zh'));
+  await sleep(40);
+  assert.deepEqual(
+    c2.log.sent.filter(([, m]: any) => m.t === 'mtr'),
+    [['A', { t: 'mtr', u: 1, q: 0, n: 0, lang: 'ko', text: 'ko(你好)' }]],
+  );
+  // A, the speaker: translates for D itself (kept here), hears from C, shows both
+  const a = rig('A', members());
+  a.x.seeMine = true;
+  a.x.piece('A', P(1, '你好', 'zh'));
+  await sleep(40);
+  a.x.mirrored({ u: 1, q: 0, n: 0, lang: 'ko', text: '안녕' });
+  a.x.mirrored({ u: 1, q: 0, n: 3, lang: 'ja', text: 'stale' });
+  assert.deepEqual(a.log.lines.get('A:1:0').mirror, { en: 'en(你好)', ko: '안녕' });
+  assert.deepEqual(a.x.mirrorLangs('zh').sort(), ['en', 'ko']);
+});
+test('a language nobody tells me about is translated here once, only where this computer can', async () => {
+  const members = (o = {}) => [M('A', ['zh'], o), M('C', ['ko'])];
+  const a = rig('A', members());
+  a.x.seeMine = true;
+  a.x.piece('A', P(1, '你好', 'zh'));
+  a.x.mirrorNow('A:1:0');
+  await sleep(40);
+  assert.deepEqual(a.log.lines.get('A:1:0').mirror, { ko: 'ko(你好)' });
+  const w = rig('A', members({ caps: C({ translate: false, speak: false }) }));
+  w.x.seeMine = true;
+  w.x.piece('A', P(1, '你好', 'zh'));
+  w.x.mirrorNow('A:1:0');
+  await sleep(40);
+  assert.equal(w.log.lines.get('A:1:0').mirror, undefined, 'nothing to translate with');
+  assert.equal(w.log.tr.length, 0);
+});

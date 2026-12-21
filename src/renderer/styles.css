@@ -2171,6 +2171,18 @@ dt {
 .said.live .bub {
   opacity: 0.65;
 }
+/* how the others read my words, when I asked to see it */
+.said .bub small.mirror {
+  color: var(--dim);
+  margin-top: 5px;
+}
+.mirror .lg {
+  margin-inline-end: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--sunk);
+  font-size: 11px;
+}
 .said .body > small {
   padding: 0 5px;
 }

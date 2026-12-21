@@ -320,6 +320,15 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
         />
       )}
       {mine && !l.nonverbal && <IconBtn n="pen" s={15} label={t('fix')} onClick={() => setEdit(l.text)} />}
+      {mine && !l.nonverbal && (
+        <IconBtn
+          n="globe"
+          s={15}
+          label={t('mirror')}
+          on={s.set.seeMine}
+          onClick={() => app.seeMine(!s.set.seeMine, l.key)}
+        />
+      )}
       {cv?.w && !l.nonverbal && (
         <IconBtn
           n="reply"
@@ -380,6 +389,14 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
                   <Named text={l.text} />
                 </small>
               )}
+              {mine &&
+                s.set.seeMine &&
+                Object.entries(l.mirror ?? {}).map(([k, x]) => (
+                  <small key={k} className="mirror" lang={k} dir="auto">
+                    <span className="lg">{LANG[k as Lang]?.native ?? k}</span>
+                    {x}
+                  </small>
+                ))}
             </div>
           )}
           {!!l.fixed && <small>{t('fixed')}</small>}

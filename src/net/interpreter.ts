@@ -40,6 +40,8 @@ export interface Line {
   spk?: string;
   mood?: number;
   /** the pieces it was joined from, in order: their sound is its sound */ parts?: { uid: number; seq: number }[];
+  /** my own line: how the others read it, per language, while I asked to see that (`mtr`, PROTOCOL.md) */
+  mirror?: Partial<Record<Lang, string>>;
 }
 export interface Ai {
   translate(
@@ -74,6 +76,8 @@ interface Job {
   n: number;
 }
 const SLOW_MS = 120;
+/** how long translations of my own words may take to come back before this computer makes its own, for my eyes only */
+const MIRROR_MS = 6000;
 /** lines of one person this close together may be halves of one sentence */
 const AGAIN_MS = 10_000;
 export class Interpreter {
@@ -82,6 +86,11 @@ export class Interpreter {
   tone: 'auto' | 'casual' | 'polite' = 'auto';
   speakAloud = true;
   /** people I listen to in the original: captions only */ readonly plain = new Set<string>();
+  /** people who want to see how their own words were translated (`mt`): whoever translates them sends it back to them (`mtr`) */
+  readonly echo = new Set<string>();
+  /** I want to see that myself: what arrives is kept on my lines, and a language nobody sent within MIRROR_MS is translated here once */
+  seeMine = false;
+  private mirrorTimers = new Map<string, any>();
   private ai: Ai;
   private io: Io;
   private lines = new Map<string, Line>();
@@ -227,6 +236,7 @@ export class Interpreter {
     this.show(l);
     if (mine) this.expect(l, s, p, new Set(), 0);
     this.work(s, p, 0);
+    if (who === this.me) this.awaitMirror(l);
     this.history.push({ who, text: p.text, uid: p.uid, at: Date.now() });
     if (this.history.length > 12) this.history.shift();
   }
@@ -418,8 +428,10 @@ export class Interpreter {
       fixed: (l.fixed ?? 0) + 1,
       state: mine ? 'translating' : undefined,
       outLang: mine ? this.self.hears[0] : undefined,
+      mirror: undefined,
     });
     this.show(l);
+    if (who === this.me) this.awaitMirror(l);
     const h = this.history.find(t => t.who === who && t.uid === f.uid && t.text === old);
     if (h) h.text = f.text;
     this.work(
@@ -515,6 +527,9 @@ export class Interpreter {
         sl: p.lang,
         audio: j.audio && !l.quiet ? 1 : 0,
       });
+    // how my words were read: kept when I translated them myself, sent back to a speaker who asked for it
+    if (s.id === this.me) this.mirror(l, j.lang, text);
+    else if (this.echo.has(s.id)) this.io.send(s.id, { t: 'mtr', u: p.uid, q: p.seq, n: j.n, lang: j.lang, text });
     if (me) {
       l.out = text;
       l.state = j.audio && loud && !l.quiet ? 'speaking' : 'done';
@@ -606,6 +621,49 @@ export class Interpreter {
     }
     this.show(l);
   }
+  /** Somebody's computer translated a sentence of mine and tells me how (`mtr`). One from before a correction is dropped. */
+  mirrored(m: { u: number; q: number; n: number; lang: Lang; text: string }) {
+    const l = this.lines.get(`${this.me}:${m.u}:${m.q}`);
+    if (l && m.text && (l.fixed ?? 0) === m.n) this.mirror(l, m.lang, m.text);
+  }
+  private mirror(l: Line, lang: Lang, text: string) {
+    if (!this.seeMine || l.who !== this.me || l.mirror?.[lang] === text) return;
+    l.mirror = { ...l.mirror, [lang]: text };
+    this.show(l);
+  }
+  /** I asked about this line of mine just now: what nobody sent is translated here at once, where this computer can. */
+  mirrorNow(key: string) {
+    const l = this.lines.get(key);
+    if (l && l.who === this.me && !l.live) this.awaitMirror(l, 0);
+  }
+  /** The languages the others read my line in. */
+  mirrorLangs(lang: Lang | undefined): Lang[] {
+    if (!lang) return [];
+    const l = this.all().flatMap(m => (m.id !== this.me && m.hears[0] && needs(lang, m) ? [m.hears[0]] : []));
+    return [...new Set(l)];
+  }
+  /** A language nobody tells me about (an earlier version translated it, or nobody did) is translated here once, only to be shown to me. Not with
+   *  a paid service, and not where nothing can translate. */
+  private awaitMirror(l: Line, ms = MIRROR_MS) {
+    clearTimeout(this.mirrorTimers.get(l.key));
+    this.mirrorTimers.delete(l.key);
+    if (!this.seeMine || l.nonverbal || !l.lang || !l.text) return;
+    const n = l.fixed ?? 0,
+      t = setTimeout(() => {
+        this.mirrorTimers.delete(l.key);
+        const me = this.self,
+          src = l.lang;
+        if (!me?.caps.translate || me.caps.paid || !src || (l.fixed ?? 0) !== n || l.gone) return;
+        for (const lang of this.mirrorLangs(src))
+          if (!l.mirror?.[lang] && (!me.caps.writes || me.caps.writes.includes(lang)))
+            void this.ai.translate(l.text, lang, this.opts(this.me, l.uid, l.text, src)).then(
+              x => (l.fixed ?? 0) === n && !l.mirror?.[lang] && x && this.mirror(l, lang, x),
+              () => {},
+            );
+      }, ms);
+    (t as any).unref?.();
+    this.mirrorTimers.set(l.key, t);
+  }
   expects(who: string, lang: Lang | undefined) {
     // whoever only helps hears nothing and needs nothing
     return !!lang && !!this.self?.hears.length && who !== this.me && needs(lang, this.self);
@@ -623,6 +681,7 @@ export class Interpreter {
       }
     this.members.delete(who);
     this.plain.delete(who);
+    this.echo.delete(who);
     this.callVoices.delete(who);
     this.heardVoice.delete(who);
     this.done.delete(who);
@@ -632,6 +691,8 @@ export class Interpreter {
     this.done.delete(who);
   }
   stop() {
+    for (const t of this.mirrorTimers.values()) clearTimeout(t);
+    this.mirrorTimers.clear();
     for (const o of this.owed.values()) clearTimeout(o.timer);
     for (const a of this.agains.values()) clearTimeout(a.timer);
     this.agains.clear();

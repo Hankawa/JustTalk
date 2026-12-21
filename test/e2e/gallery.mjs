@@ -421,6 +421,31 @@ const start = async x => {
 };
 await start(call);
 await shot('call', () => {});
+// how the others read my words (invented translations), with the tool on my line in sight
+await shot('mirror', async () => {
+  await p.evaluate(() => {
+    const a = window.__jt,
+      me = a.state.me.pk;
+    a.setSetting({ seeMine: true });
+    a.up({
+      call: {
+        ...a.state.call,
+        lines: a.state.call.lines.map(l =>
+          l.who === me
+            ? { ...l, mirror: { ja: 'いいよ、でも浴衣は持ってないんだ', ko: '좋아, 근데 나 유카타 없어' } }
+            : l,
+        ),
+      },
+    });
+  });
+  await sleep(200);
+  await p
+    .locator('.said.mine .bub')
+    .last()
+    .hover({ timeout: 3000 })
+    .catch(() => {});
+});
+await p.evaluate(() => window.__jt.setSetting({ seeMine: false }));
 await shot('call-lang', () => p.locator('.mylang > .btn').click());
 await esc();
 // somebody records for research, I keep a transcript (0.4.8); and the owner's own button, as the owner would see it

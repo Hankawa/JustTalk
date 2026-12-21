@@ -150,6 +150,7 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           />
         )}
         {!jt.web && <p className="sub">{t('pace.d')}</p>}
+        <Switch label={t('mirror.set')} hint={t('mirror.set.d')} on={x.seeMine} set={v => put({ seeMine: v })} />
         <div className="row">
           <b>{t('uilang')}</b>
           <UiLangSelect />

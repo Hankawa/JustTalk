@@ -188,6 +188,7 @@ export interface Settings {
   showMode: ScreenMode;
   showSound: boolean;
   /** what was said shows among the written messages of a voice channel */ spoken: boolean;
+  /** under my own lines in a call: how the others read them (`mt`, PROTOCOL.md) */ seeMine: boolean;
   /** how I hear somebody, whatever the call: `o` their own voice, `d` the translation, `m` not at all */
   tune: Record<string, { o?: number; d?: number; m?: 1 }>;
   /** people I don't want to hear from; only this computer knows */ blocked: string[];
@@ -576,6 +577,7 @@ const DEF: Settings = {
   showMode: 'motion',
   showSound: true,
   spoken: true,
+  seeMine: false,
   tune: {},
   blocked: [],
   pins: [],
@@ -1139,7 +1141,9 @@ export class App {
     if (this.talk) {
       this.talk.tone = set.tone;
       this.talk.speakAloud = set.aloud;
+      this.talk.seeMine = set.seeMine;
     }
+    if (p.seeMine !== undefined && live) this.mesh?.sendAll(this.card());
     if (p.aloud !== undefined)
       for (const x of this.state.call?.people ?? []) {
         if (!p.aloud) m.hush(x.id);
@@ -4638,6 +4642,7 @@ export class App {
     });
     this.talk.tone = s.tone;
     this.talk.speakAloud = s.aloud;
+    this.talk.seeMine = s.seeMine;
     this.syncSelf();
     this.clips = new ClipReceiver((h, p) => {
       this.rxVoice(h.s, h.u, h.q);
@@ -5415,6 +5420,7 @@ export class App {
       ...(generic(s.genVoice) ? { gv: s.genVoice } : {}),
       // whoever listens for me is asked to send back what they understood
       ...(this.caps.hear ? {} : { own: 1 }),
+      ...(s.seeMine ? { mt: 1 } : {}), // send me how you translated my words (0.6.27; earlier versions ignore it)
       // so that everybody here knows (0.4.8; earlier versions ignore it, and are named to the one who keeps it)
       ...(this.state.call?.rec ? { rec: 1 } : {}),
       ...(this.state.call?.research ? { ra: 1 } : {}),
@@ -5575,6 +5581,8 @@ export class App {
         });
         if (m.own) this.own.add(id);
         else this.own.delete(id);
+        if (m.mt) t.echo.add(id);
+        else t.echo.delete(id);
         if (prev && prev.hears.join() !== hears.join()) {
           // they changed their languages: shown as they now say, and heard here with them (research 33, 36); the stream opens again below
           this.lastLang.delete(id);
@@ -5732,6 +5740,10 @@ export class App {
             sec: num(m.sec, 0, 60, 2),
             mood: num(m.mood, 0, 1, 0),
           });
+        break;
+      case 'mtr':
+        if (isLang(m.lang) && str(m.text, 1500))
+          t.mirrored({ u, q, n: num(m.n, 0, 99, 0), lang: m.lang, text: str(m.text, 1500) });
         break;
       case 'tr':
         if (
@@ -6079,6 +6091,11 @@ export class App {
   stopShow() {
     this.peeking = false;
     this.screens?.stop(this.mesh?.ids() ?? []);
+  }
+  /** Under my own lines in a call: how the others read them; asked about one line, that line is shown at once where this computer can translate. */
+  seeMine(on: boolean, key?: string) {
+    this.setSetting({ seeMine: on });
+    if (on && key) this.talk?.mirrorNow(key);
   }
   /** Whether I see what I show myself, to check it is the right thing (ui/screens.tsx). Off by default, it costs a little. */
   private peeking = false;
