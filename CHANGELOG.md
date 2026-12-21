@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.29 – 2026-12-21
+
+Patch. Profile cards (`freq`, `fok`, `pres`, `ghi`) now carry `from`, as `info` in calls has since 0.4.3; earlier versions ignore it. `hears` is unchanged.
+
+- A language mark on pictures (`ui/flag.tsx`, 44 hand-drawn SVG flags, because Windows Chromium shows flag emoji as letters): the person's first language and the region of their way of speaking (`from`), in call seats, member lists, the person menu, friend cards, the DM header, the profile and the start page. All Chinese (zh, yue) shows CN; a language with one main country shows it; en/es/pt/fr/ar/de… without a region show a code badge ("EN")
+- First join fills `from` only when reliable (a non-default region in the device's language tag, or the default one with a time zone that agrees); otherwise one optional row of region choices on the start page, ordered by time zone and tags; joining stays one press. "Change" includes the region; `hearFirst` re-guesses it when a new language does not fit the old region
+- Old versions checked by the call-languages session: friends, names, languages, messages both ways and groups with 0.6.8, 0.5.0 and 0.4.0 (13/13 each)
+
 ## 0.6.28 – 2026-12-21
 
 Patch. `mt` in `info` and the call message `mtr` are new; earlier versions ignore `mt` and never send `mtr`.
