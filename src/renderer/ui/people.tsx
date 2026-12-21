@@ -48,7 +48,7 @@ export function PersonMenu({ m, pk, g, children }: { m: MenuHandle; pk: string; 
   return (
     <Float m={m} label={look.name}>
       <div className="whois" style={hue(look.hue)}>
-        <Face p={look} size={48} mine={me} />
+        <Face p={look} size={48} mine={me} mark={app.markOf(pk)} />
         <span className="txt">
           <b>{me ? s.me.name : app.nameOf(pk)}</b>
           <small>
@@ -144,7 +144,7 @@ export function PersonRow({ pk, g, dot, note }: { pk: string; g?: Group; dot?: D
   return (
     <div className={'prow' + (m.at ? ' on' : '')} {...m.bind}>
       <button onClick={e => m.openAt(e.currentTarget)} aria-haspopup="menu">
-        <Face p={app.look(pk)} size={32} dot={dot} mine={me} />
+        <Face p={app.look(pk)} size={32} dot={dot} mine={me} mark={app.markOf(pk)} />
         <span className="txt">
           <b>{me ? s.me.name : app.nameOf(pk)}</b>
           {(note || me || held || app.blocked(pk)) && (

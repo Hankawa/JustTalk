@@ -2,6 +2,8 @@
 // person chose, and while they speak its mouth moves with their voice (--lv, set by the call view).
 import type { CSSProperties } from 'react';
 import { app, type Look } from '../app.ts';
+import type { Lang } from '../../shared/langs.ts';
+import { LangMark } from './flag.tsx';
 
 export const FACES = 60;
 /** 0..FACES-1, from the public key, unless the person picked another one. */
@@ -74,14 +76,27 @@ interface Who extends Look {
   name: string;
 }
 export type Dot = 'on' | 'call' | 'dnd' | 'off';
-/** One person. `mine` turns the bubble's tail to the other side. */
-export function Face({ p, size = 36, dot, mine }: { p: Who; size?: number; dot?: Dot; mine?: boolean }) {
+/** One person. `mine` turns the bubble's tail to the other side; `mark`: their own language and where they speak it, as a small flag. */
+export function Face({
+  p,
+  size = 36,
+  dot,
+  mine,
+  mark,
+}: {
+  p: Who;
+  size?: number;
+  dot?: Dot;
+  mine?: boolean;
+  mark?: { lang?: Lang; from?: string };
+}) {
   const src = p.av && app.state.pics[p.av],
     pk = p.pk ?? p.id ?? '';
   return (
     <span className={'face' + (mine ? ' mine' : '')} style={{ ...hue(p.hue), '--s': size + 'px' } as CSSProperties}>
       <span className="pic">{src ? <img src={src} alt="" draggable={false} /> : <Character pk={pk} look={p} />}</span>
       {dot && <i className={'dot ' + dot} />}
+      {mark && <LangMark lang={mark.lang} from={mark.from} size={Math.round(Math.min(24, Math.max(14, size * 0.3)))} />}
       {app.state.badges[pk] && (
         <svg className="thanks" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M8 14s-5.5-3.4-5.5-7.3A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 2.1C13.5 10.6 8 14 8 14z" />

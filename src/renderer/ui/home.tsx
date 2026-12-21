@@ -94,7 +94,7 @@ export function Home({ ask }: { ask: Ask }) {
             {here.map(f => (
               <div key={f.pk} className="card person" style={hue(f.hue)}>
                 <button onClick={() => app.go({ k: 'dm', pk: f.pk })}>
-                  <Face p={f} size={76} dot={dotOf(f)} />
+                  <Face p={f} size={76} dot={dotOf(f)} mark={{ lang: f.hears[0], from: f.from }} />
                   <b>{app.nameOf(f.pk)}</b>
                   <small>{f.hears[0] && LANG[f.hears[0]].native}</small>
                 </button>

@@ -76,6 +76,8 @@ import {
 } from '../net/acts.ts';
 import { isLang, LANG, scriptLang, shows, speechUnits, type Lang } from '../shared/langs.ts';
 import { defaultName, guessLang, isDefaultName } from '../shared/newcomer.ts';
+import { guessRegion, markOf, regionChoices } from '../shared/marks.ts';
+import { speaksThere } from '../shared/regions.ts';
 import {
   boxOf,
   download,
@@ -235,11 +237,12 @@ export interface Friend extends Look {
   /** what they chose to share with me */ got?: Background;
   /** I understand them: play the original */ plain?: boolean;
   /** no notifications for their messages (0.6.5) */ mute?: boolean;
+  /** the country their way of speaking comes from (ISO 3166), shown with their language beside their picture */ from?: string;
 }
 export interface Group {
   secret: string;
   name: string;
-  members: ({ pk: string; name: string; lang?: Lang; aka?: string[] } & Look)[];
+  members: ({ pk: string; name: string; lang?: Lang; from?: string; aka?: string[] } & Look)[];
   at: number;
   lore?: Background;
   av?: string;
@@ -308,6 +311,7 @@ export interface Person extends Look {
   volume: number;
   ready: boolean;
   speakingLang?: Lang;
+  /** the country their way of speaking comes from (ISO 3166, `from`) */ from?: string;
   talking: boolean;
   friend: boolean;
   voice: boolean;
@@ -663,6 +667,14 @@ export function corrected(a: string, b: string): string | undefined {
     : undefined;
 }
 
+/** this device's time zone, a second witness for the region of somebody's language */
+const zone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
+};
 const clean = (s: string) => s.replace(/[\u0000-\u0009\u000b-\u001f\u202a-\u202e\u2066-\u2069]/g, ' ');
 /** A profile card from the network. Versions before 0.2.1 send only name, colour and languages. */
 function readCard(from: string, d: any) {
@@ -675,6 +687,8 @@ function readCard(from: string, d: any) {
     bio: str(d.bio, 160) || undefined,
     learning: langs(d.learning),
     dnd: !!d.dnd,
+    // the country of their way of speaking, shown beside their picture (in profile cards since 0.6.29; in a call's `info` since 0.4.3)
+    from: region(d.from),
     ver: typeof d.ver === 'string' && /^\d+\.\d+\.\d+/.test(d.ver) ? str(d.ver, 20) : undefined,
     min: typeof d.min === 'string' && /^\d+\.\d+\.\d+/.test(d.min) ? str(d.min, 20) : undefined,
   };
@@ -819,9 +833,12 @@ export class App {
     void this.mixer.setOutput(set.spk);
     void this.loadRecords();
     // somebody new: the first language this device lists that we know (Dutch, Turkish...), else the interface's; and a name to go with it
+    this.tags = [...(info.langs ?? []), String(info.locale)];
     const hears = langs(db.hears).length
-      ? langs(db.hears)
-      : [guessLang([...(info.langs ?? []), String(info.locale)], set.ui in LANG ? (set.ui as Lang) : 'en')];
+        ? langs(db.hears)
+        : [guessLang(this.tags, set.ui in LANG ? (set.ui as Lang) : 'en')],
+      // and where they speak it, when the device says so reliably ("en-GB"; "en-US" only with an American time zone)
+      from = region(db.from) ?? (db.onboarded ? undefined : guessRegion(hears[0], this.tags, zone()));
     this.up({
       booted: true,
       onboarded: !!db.onboarded,
@@ -835,7 +852,7 @@ export class App {
         hears,
         aka: akas(db.aka),
         words: ownWords(db.words),
-        ...(region(db.from) ? { from: db.from } : {}),
+        ...(from ? { from } : {}),
         av: pic(db.av),
         face: db.face,
         bio: str(db.bio, 160),
@@ -1108,9 +1125,11 @@ export class App {
   /** Hearing another language instead of the first one, which was perhaps only guessed: it is not kept as understood. A name that was only given in
    *  the old language comes along in the new one (shared/newcomer.ts). */
   hearFirst(l: Lang) {
-    const me = this.state.me;
+    const me = this.state.me,
+      from = speaksThere(l, me.from) ? me.from : guessRegion(l, this.tags, zone());
     this.setProfile({
       hears: [l, ...me.hears.slice(1).filter(x => x !== l)],
+      ...(from !== me.from ? { from } : {}),
       ...(isDefaultName(me.name) ? { name: defaultName(l, me.pk) } : {}),
     });
   }
@@ -1120,6 +1139,7 @@ export class App {
     // a guess from this device's language is stored now, so that an identity card or another device carries it; the given name too
     void jt.save('hears', this.state.me.hears);
     void jt.save('name', this.state.me.name.trim() || defaultName(this.state.me.hears[0], this.state.me.pk));
+    if (this.state.me.from) void jt.save('from', this.state.me.from);
     this.setSetting({ learnTold: true }); // setting up has just explained it
     this.presence(true);
     this.beat(true);
@@ -1407,6 +1427,7 @@ export class App {
       bio: m.bio,
       learning: m.learning,
       dnd: m.dnd,
+      ...(m.from ? { from: m.from } : {}),
       ver: this.state.info?.version,
       min: OLDEST,
       ai: this.lends,
@@ -1439,6 +1460,26 @@ export class App {
       if (m) return m;
     }
     return undefined;
+  }
+  /** the languages this device lists, for guessing where somebody speaks theirs (shared/marks.ts) */
+  private tags: string[] = [];
+  /** Countries to offer for my own language when the device could not tell: none when it did, or when the language has one main country. */
+  regionChoices(): string[] {
+    const l = this.state.me.hears[0];
+    return l && !markOf(l)?.country ? regionChoices(l, this.tags, zone()) : [];
+  }
+  /** Somebody's own language and where they speak it, for the mark beside their picture (ui/flag.tsx). */
+  markOf(pk: string): { lang?: Lang; from?: string } {
+    const me = this.state.me;
+    if (pk === me.pk) return { lang: me.hears[0], from: me.from };
+    const p = this.state.call?.people.find(x => x.id === pk && x.ready),
+      f = this.friend(pk),
+      m = this.member(pk);
+    return p
+      ? { lang: p.hears[0], from: p.from ?? f?.from ?? m?.from }
+      : f
+        ? { lang: f.hears[0], from: f.from }
+        : { lang: m?.lang, from: m?.from };
   }
   look(pk: string): Look & { pk: string; name: string } {
     const x: Look | undefined =
@@ -2942,7 +2983,7 @@ export class App {
       this.setLive(secret, from, { ...was, seen: now, voice: was?.voice ?? 0, ver: c.ver ?? '0.2.0' });
       if (!g.founder && d.f) this.takeRecs(secret, [], d.f);
       const { name, hue, av, face } = c;
-      this.roster(secret, from, { name, hue, av, face, lang: c.hears[0], aka: akas(d.aka) });
+      this.roster(secret, from, { name, hue, av, face, lang: c.hears[0], from: c.from, aka: akas(d.aka) });
       this.pictures.want(from, av, groupProof(secret));
       // also makes up for a picture of the group that did not arrive the first time
       if (d.meta === g.metaAt) this.pictures.want(from, g.av, groupProof(secret));
@@ -5412,7 +5453,6 @@ export class App {
       ...this.meCard(),
       aka: m.aka,
       ...(m.words.length && !this.caps.hear ? { words: m.words } : {}),
-      ...(m.from ? { from: m.from } : {}),
       caps: this.caps,
       share: s.voiceShare,
       callVoice: s.callVoice,
@@ -5513,7 +5553,7 @@ export class App {
     }
   }
   /** A group remembers who has been in it, so absent members' names are understood too. */
-  private roster(secret: string, pk: string, m: { name: string; lang?: Lang; aka: string[] } & Look) {
+  private roster(secret: string, pk: string, m: { name: string; lang?: Lang; from?: string; aka: string[] } & Look) {
     const g = this.state.groups.find(x => x.secret === secret);
     if (!g || !m.name) return;
     const old = g.members.find(x => x.pk === pk);
@@ -5578,6 +5618,7 @@ export class App {
           aka: akas(m.aka),
           words: ownWords(m.words),
           helper: !!m.helper,
+          from: card.from,
         });
         if (m.own) this.own.add(id);
         else this.own.delete(id);
@@ -5591,7 +5632,8 @@ export class App {
           if (this.listening.delete(id)) this.ai.closeStream(id);
         }
         this.lostSoon();
-        if (!m.helper) this.roster(c.group ?? c.secret, id, { name, ...look, lang: hears[0], aka: akas(m.aka) });
+        if (!m.helper)
+          this.roster(c.group ?? c.secret, id, { name, ...look, lang: hears[0], from: card.from, aka: akas(m.aka) });
         this.pictures.want(id, card.av);
         this.loreSoon();
         if (!person.ready) this.system('joined', { ...person, name });

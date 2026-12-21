@@ -17,7 +17,7 @@ const N = {
 const P = [
   { name: N[1], hue: 300, hears: ['ja'], bio: '歌と散歩が好きです。中国語を勉強しています。', learning: ['zh'] },
   { name: N[2], hue: 190, hears: ['ko'], bio: '', learning: ['ja', 'en'] },
-  { name: N[3], hue: 38, hears: ['en'], bio: 'Night owl. Usually in VRChat after ten.', learning: [] },
+  { name: N[3], hue: 38, hears: ['en'], from: 'GB', bio: 'Night owl. Usually in VRChat after ten.', learning: [] },
   { name: N[4], hue: 110, hears: ['id'], bio: '', learning: [] },
   { name: N[5], hue: 250, hears: ['zh'], bio: '', learning: ['en'] },
 ].map(p => ({ ...p, pk: pk(p.name), state: 'friend', aka: [] }));
@@ -346,6 +346,7 @@ const person = (f, o = {}) => ({
   hue: f.hue,
   ver: '0.2.1',
   hears: f.hears,
+  from: f.from,
   aka: [],
   caps: { hear: true, translate: true, speak: true, power: 3 },
   muted: false,

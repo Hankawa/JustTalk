@@ -6,7 +6,8 @@ import { Dialog, I, Spin, Switch, useApp, useT } from './common.tsx';
 import { Record } from './audio.tsx';
 import { Face } from './face.tsx';
 import { PictureEditor } from './profile.tsx';
-import { UiLangSelect } from './settings.tsx';
+import { RegionPick, UiLangSelect } from './settings.tsx';
+import { RegionChips } from './newcomer.tsx';
 import { LangOne, langName } from './langs.tsx';
 import { Greeting } from './onboarding.tsx';
 import { PasskeySignIn } from './keep.tsx';
@@ -66,10 +67,11 @@ export function Start() {
                 <LangOne value={first} label={t('lang.hear')} set={l => app.hearFirst(l)} />
                 <small>{t('lang.hear.d')}</small>
               </div>
+              <RegionPick />
             </>
           ) : (
             <div className="item me-line">
-              <Face p={s.me} size={44} mine />
+              <Face p={s.me} size={44} mine mark={{ lang: first, from: s.me.from }} />
               <span className="txt">
                 <b>{s.me.name}</b>
                 <small>{t('start.hears', { a: langName(first, s.set.ui) })}</small>
@@ -79,6 +81,7 @@ export function Start() {
               </button>
             </div>
           )}
+          {!open && <RegionChips />}
           {before ? (
             <>
               <PasskeySignIn />

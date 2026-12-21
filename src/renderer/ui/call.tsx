@@ -132,7 +132,7 @@ function Seat({ p, size, g }: { p: Person; size: number; g?: Group }) {
         onClick={e => m.openAt(e.currentTarget)}
         {...m.bind}
       >
-        <Face p={{ ...p, pk: p.id }} size={size} />
+        <Face p={{ ...p, pk: p.id }} size={size} mark={{ lang: p.hears[0], from: p.from }} />
         {p.muted && (
           <em title={t('muted')}>
             <I n="micoff" s={16} />
@@ -258,7 +258,7 @@ function MySeat({ c, size, ask }: { c: Call; size: number; ask: Ask }) {
   return (
     <div ref={level} className={'seat me' + (c.muted ? ' muted' : '')} style={hue(s.me.hue)}>
       <span className="bubble">
-        <Face p={s.me} size={size} mine />
+        <Face p={s.me} size={size} mine mark={{ lang: s.me.hears[0], from: s.me.from }} />
         {c.muted && (
           <em title={t('muted')}>
             <I n="micoff" s={16} />

@@ -279,7 +279,7 @@ export function FriendPanel({ f, close }: { f: Friend; close: () => void }) {
     <aside className="panel">
       <IconBtn n="x" label={t('close')} kind="shut" onClick={close} />
       <div className="who" style={hue(f.hue)}>
-        <Face p={f} size={104} dot={dotOf(f)} />
+        <Face p={f} size={104} dot={dotOf(f)} mark={{ lang: f.hears[0], from: f.from }} />
         <h2>{app.nameOf(f.pk)}</h2>
         {f.note && <small>{f.name}</small>}
         <small>{statusOf(f, t)}</small>

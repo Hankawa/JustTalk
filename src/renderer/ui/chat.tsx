@@ -1511,7 +1511,7 @@ export function DmView({ f }: { f: Friend }) {
           <header className="top">
             <Back />
             <button className="item who" onClick={panel.toggle}>
-              <Face p={f} size={40} dot={dotOf(f)} />
+              <Face p={f} size={40} dot={dotOf(f)} mark={{ lang: f.hears[0], from: f.from }} />
               <span className="txt">
                 <b>{f.name ? app.nameOf(f.pk) : t('f.pending')}</b>
                 <small>

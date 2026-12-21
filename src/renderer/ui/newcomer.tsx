@@ -1,10 +1,48 @@
 // After one press somebody new is in the conversation with a name and a language chosen for them. Two quiet lines in the call let them change
 // either without leaving it: the name while it is still the given one, the language when what they say shows that the guess was wrong.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { app } from '../app.ts';
 import { isDefaultName, spokenOther } from '../../shared/newcomer.ts';
 import { I, IconBtn, useApp, useT } from './common.tsx';
 import { langName } from './langs.tsx';
+import { Flag } from './flag.tsx';
+
+/** A short name for a country: "UK", "US"; whole names elsewhere. */
+const shortRegion = (r: string, ui: string) => {
+  try {
+    return new Intl.DisplayNames([ui], { type: 'region', style: 'short' }).of(r) ?? r;
+  } catch {
+    return r;
+  }
+};
+/** English, Spanish or Portuguese, and the device could not tell where: a few countries to tap, never needed to join. Stays while the page is
+ *  open, so that a tap can be corrected (shared/marks.ts). */
+export function RegionChips() {
+  const s = useApp(),
+    t = useT(),
+    // shown only when the device could not tell: a region that is there from the start was guessed reliably or chosen before
+    [unsure] = useState(() => !s.me.from),
+    first = s.me.hears[0],
+    list = useMemo(() => app.regionChoices(), [first]);
+  if (!unsure || !list.length) return null;
+  return (
+    <div className="regions" role="group" aria-label={t('lang.from')}>
+      <small>{t('lang.from.ask', { a: langName(first, s.set.ui) })}</small>
+      {list.map(r => (
+        <button
+          key={r}
+          type="button"
+          className={'chip' + (s.me.from === r ? ' on' : '')}
+          aria-pressed={s.me.from === r}
+          onClick={() => app.setProfile({ from: s.me.from === r ? undefined : r })}
+        >
+          <Flag country={r} size={18} />
+          {shortRegion(r, s.set.ui)}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** "Others see you as Panda": until the person picks a name or closes it. */
 function NameStrip() {

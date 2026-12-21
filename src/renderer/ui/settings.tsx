@@ -36,7 +36,7 @@ export const UiLangSelect = () => {
   );
 };
 /** Where my way of speaking comes from, for languages spoken differently in several countries. */
-function RegionPick() {
+export function RegionPick() {
   const s = useApp(),
     t = useT(),
     first = s.me.hears[0],
