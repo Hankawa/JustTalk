@@ -555,6 +555,8 @@
   "scr.own": "Xem trong cửa sổ riêng",
   "scr.isown": "Màn hình của {a} đang ở cửa sổ riêng",
   "scr.back": "Đưa về đây",
+  "scr.peek": "Xem trước",
+  "scr.unpeek": "Tắt xem trước",
   "dub": "Âm lượng giọng dịch",
   "dub.d": "Chỉ áp dụng cho giọng đã dịch",
   "duck": "Giảm âm thanh chia sẻ khi phát giọng dịch",

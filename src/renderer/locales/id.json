@@ -555,6 +555,8 @@
   "scr.own": "Tonton di jendela terpisah",
   "scr.isown": "Layar {a} ada di jendela terpisah",
   "scr.back": "Kembalikan ke sini",
+  "scr.peek": "Pratinjau",
+  "scr.unpeek": "Tutup pratinjau",
   "dub": "Volume terjemahan",
   "dub.d": "Hanya untuk suara terjemahan",
   "duck": "Kecilkan suara yang dibagikan saat terjemahan diputar",

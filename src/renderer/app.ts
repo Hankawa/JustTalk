@@ -356,7 +356,13 @@ export interface Call {
   micError?: string;
   full?: boolean;
   /** what I show to others */
-  show?: { title: string; kind: ScreenKind; audio: boolean; viewers: string[] };
+  show?: {
+    title: string;
+    kind: ScreenKind;
+    audio: boolean;
+    viewers: string[];
+    /** I look at it myself */ peek: boolean;
+  };
   /** what others show; `live`: changes with every new picture stream */
   shows: { id: string; kind: ScreenKind; audio: boolean; watching: boolean; live?: string; volume: number }[];
   /** somebody here speaks another language and nobody can translate */ lost?: boolean;
@@ -5974,7 +5980,7 @@ export class App {
     if (!s || !c) return;
     const m = s.mine;
     this.patchCall({
-      show: m && { title: m.title, kind: m.kind, audio: m.audio, viewers: s.viewers() },
+      show: m && { title: m.title, kind: m.kind, audio: m.audio, viewers: s.viewers(), peek: this.peeking },
       shows: [...s.shown].map(([id, x]) => ({
         id,
         kind: x.kind,
@@ -6060,7 +6066,15 @@ export class App {
     return undefined;
   }
   stopShow() {
+    this.peeking = false;
     this.screens?.stop(this.mesh?.ids() ?? []);
+  }
+  /** Whether I see what I show myself, to check it is the right thing (ui/screens.tsx). Off by default, it costs a little. */
+  private peeking = false;
+  peekShow(on: boolean) {
+    this.peeking = on;
+    if (!on) this.screens?.peek();
+    this.showsChanged();
   }
   watch(id: string, yes: boolean) {
     if (yes) this.screens?.watch(id, innerWidth * devicePixelRatio * 0.7, innerHeight * devicePixelRatio * 0.6);

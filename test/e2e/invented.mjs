@@ -75,7 +75,14 @@ export const showing = (p, ids) =>
       };
     draw();
     const stream = c.captureStream(30);
-    a.screens = { streamOf: id => (id === one ? stream : null), size() {}, tell() {}, close() {} };
+    a.screens = {
+      streamOf: id => (id === one ? stream : null),
+      size() {},
+      tell() {},
+      close() {},
+      waiting() {},
+      seen() {},
+    };
     a.hearShow = () => {};
     a.up({
       call: {
@@ -109,10 +116,32 @@ export const choosing = p =>
         ['Unity 6.3 - SampleScene', '#222831', '#4e8ea8'],
       ].map(([title, a, b], i) => ({ id: 'window:' + i + ':0', kind: 'window', title, picture: pic(a, b) }));
   });
-export const mine = (p, viewers) =>
-  p.evaluate(v => {
-    const a = window.__jt;
-    a.up({
-      call: { ...a.state.call, shows: [], show: { title: 'Blender', kind: 'window', audio: true, viewers: v } },
-    });
-  }, viewers);
+/** I show a window; `peek`: and look at it myself (a drawn picture instead of the window). */
+export const mine = (p, viewers, peek = false) =>
+  p.evaluate(
+    ([v, peek]) => {
+      const a = window.__jt;
+      if (peek) {
+        const c = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 }),
+          g = c.getContext('2d');
+        g.fillStyle = '#3a3a3a';
+        g.fillRect(0, 0, 1280, 720);
+        g.fillStyle = '#2b2b2b';
+        g.fillRect(0, 0, 1280, 40);
+        g.fillRect(0, 40, 260, 680);
+        g.fillStyle = '#f0903a';
+        g.beginPath();
+        g.arc(760, 380, 150, 0, 7);
+        g.fill();
+        a.screens = { ...a.screens, mine: { stream: c.captureStream(5) }, peek() {} };
+      }
+      a.up({
+        call: {
+          ...a.state.call,
+          shows: [],
+          show: { title: 'Blender', kind: 'window', audio: true, viewers: v, peek },
+        },
+      });
+    },
+    [viewers, peek],
+  );

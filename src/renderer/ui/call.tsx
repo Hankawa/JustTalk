@@ -557,7 +557,7 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
     [side, setSide] = useState<Side>(),
     people = [...c.people].sort((a, b) => +!!a.helper - +!!b.helper || (a.id < b.id ? -1 : 1)),
     n = people.length + 1,
-    watching = c.shows.some(x => x.watching),
+    watching = c.shows.some(x => x.watching) || !!c.show?.peek,
     size = watching ? 44 : (n <= 2 ? 120 : n <= 4 ? 100 : n <= 6 ? 84 : 72) - (side || mem.panel.open ? 18 : 0),
     held = !!g && app.place(g).hush.includes(s.me.pk),
     cv = useConv(app.whereOfCall(c), typedOf(c, g, t), g),

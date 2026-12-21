@@ -555,6 +555,8 @@
   "scr.own": "Watch in a separate window",
   "scr.isown": "{a}'s screen is in a separate window",
   "scr.back": "Bring it back here",
+  "scr.peek": "Preview",
+  "scr.unpeek": "Hide preview",
   "dub": "Volume of translations",
   "dub.d": "Only the translated voices",
   "duck": "Lower shared sound during translations",

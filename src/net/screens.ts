@@ -161,6 +161,7 @@ export class Screens {
     const viewers = [...this.out].filter(([, o]) => o.on).map(([id, o]) => [id, o.w, o.h] as const);
     this.drop();
     this.mine = { ...s, id: token(8) };
+    this.supply();
     for (const id of to) this.tell(id);
     // people who were watching go on watching when I switch to something else
     for (const [id, w, h] of viewers) void this.serve(id, w, h);
@@ -170,6 +171,7 @@ export class Screens {
     if (!this.mine) return;
     this.drop();
     this.mine = undefined;
+    this.local = undefined;
     for (const id of to) this.io.send(id, { t: 'shr', id: null });
     this.io.changed();
   }
@@ -194,16 +196,29 @@ export class Screens {
   }
   /** Pictures are made as large as the largest viewer needs them, and not at all for nobody. Steps, so that moving a border is not a new size each time. */
   private box = { w: 0, h: 0 };
+  /** My own look at what I show (ui/screens.tsx). It never makes pictures larger than the viewers get, so it shows what they see. */
+  private local?: { w: number; h: number };
   private supply() {
     const m = this.mine;
     if (!m?.feed) return;
     const on = [...this.out.values()].filter(o => o.on),
-      up = (k: 'w' | 'h', step: number) => Math.ceil(Math.max(0, ...on.map(o => o[k])) / step) * step,
+      by = on.length ? on : this.local ? [this.local] : [],
+      up = (k: 'w' | 'h', step: number) => Math.ceil(Math.max(0, ...by.map(o => o[k])) / step) * step,
       b = { w: Math.min(up('w', 160), 1920), h: Math.min(up('h', 90), 1080) };
-    if (m.mode === 'detail' && on.length)
+    if (m.mode === 'detail' && by.length)
       Object.assign(b, { w: Math.min(b.w * 1.25, 2560), h: Math.min(b.h * 1.25, 1440) }); // text stays readable
     this.box = b;
-    m.feed.want(on.length ? b.w : 0, on.length ? b.h : 0, on.length ? FPS[m.mode] : 0);
+    // only for my own look: half as many pictures, nothing is encoded
+    m.feed.want(by.length ? b.w : 0, by.length ? b.h : 0, on.length ? FPS[m.mode] : by.length ? FPS[m.mode] / 2 : 0);
+  }
+  /** I look at what I show, in a place of `w`×`h` pixels; nothing when I stopped looking. */
+  peek(w = 0, h = 0) {
+    const was = this.local,
+      now = w > 0 && h > 0 ? { w, h } : undefined;
+    if (!was && !now) return;
+    if (was && now && Math.abs(w - was.w) < was.w * 0.12 && Math.abs(h - was.h) < was.h * 0.12) return;
+    this.local = now;
+    this.supply();
   }
   tell(id: string) {
     const m = this.mine;

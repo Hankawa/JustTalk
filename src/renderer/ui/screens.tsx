@@ -57,6 +57,15 @@ export function ShowButton({ c, small }: { c: Call; small?: boolean }) {
           <button
             onClick={() => {
               setMenu(false);
+              app.peekShow(!c.show?.peek);
+            }}
+          >
+            <I n="eye" />
+            {t(c.show.peek ? 'scr.unpeek' : 'scr.peek')}
+          </button>
+          <button
+            onClick={() => {
+              setMenu(false);
               app.stopShow();
             }}
           >
@@ -186,6 +195,10 @@ export function Showing({ c }: { c: Call }) {
           {m.audio && ' · ' + t('scr.withsound')}
         </small>
       </span>
+      <button className="btn soft" aria-pressed={m.peek} onClick={() => app.peekShow(!m.peek)}>
+        <I n="eye" s={18} />
+        {t(m.peek ? 'scr.unpeek' : 'scr.peek')}
+      </button>
       <button className="btn soft" onClick={() => app.stopShow()}>
         {t('scr.stop')}
       </button>
@@ -284,6 +297,39 @@ function Screen({ id, doc = document, sound }: { id: string; doc?: Document; sou
     </>
   );
 }
+/** What I show, straight from what is captured: nothing is encoded or sent for it. Tells how large it is shown, so that
+ * pictures made only for it (net/screens.ts `peek`) are no larger than needed. */
+function Mine() {
+  const s = useApp(),
+    r = useRef<HTMLVideoElement>(null),
+    live = s.call?.show && app.screens?.mine?.stream.id;
+  useEffect(() => {
+    const v = r.current;
+    if (!v) return;
+    v.srcObject = app.screens?.mine?.stream ?? null;
+    void v.play().catch(() => {});
+  }, [live]);
+  useEffect(() => {
+    const v = r.current;
+    if (!v) return;
+    const tell = () => {
+      const b = v.getBoundingClientRect(),
+        k = devicePixelRatio || 1;
+      if (document.hidden || !b.width) app.screens?.peek();
+      else app.screens?.peek(b.width * k, b.height * k);
+    };
+    const o = new ResizeObserver(tell);
+    o.observe(v);
+    document.addEventListener('visibilitychange', tell);
+    tell();
+    return () => {
+      o.disconnect();
+      document.removeEventListener('visibilitychange', tell);
+      app.screens?.peek();
+    };
+  }, []);
+  return <video ref={r} playsInline autoPlay muted />;
+}
 /** A window that can stand on another display or beside a game. It belongs to this page, so it closes with the call. */
 function Own({
   id,
@@ -354,7 +400,7 @@ function Shown({
           {app.nameOf(id)}
         </h4>
         <Item
-          icon="max"
+          icon={full ? 'shrink' : 'expand'}
           label={t(full ? 'scr.small' : 'scr.full')}
           act={done(() => void (full ? document.exitFullscreen() : fill()))}
         />
@@ -378,7 +424,8 @@ export function Watch({ c }: { c: Call }) {
     [full, setFull] = useState(false),
     box = useRef<HTMLDivElement>(null),
     seen = c.shows.filter(x => x.watching),
-    rest = c.shows.filter(x => !x.watching);
+    rest = c.shows.filter(x => !x.watching),
+    peek = !!c.show?.peek;
   useEffect(() => {
     const f = () => setFull(document.fullscreenElement === box.current && !!box.current);
     document.addEventListener('fullscreenchange', f);
@@ -408,8 +455,8 @@ export function Watch({ c }: { c: Call }) {
           <>
             {!full && !touch && <IconBtn n="popout" s={17} label={t('scr.own')} onClick={() => setOwn([...own, id])} />}
             <IconBtn
-              n="max"
-              s={15}
+              n={full ? 'shrink' : 'expand'}
+              s={18}
               label={t(full ? 'scr.small' : 'scr.full')}
               onClick={() => void (full ? document.exitFullscreen() : fill(box.current))}
             />
@@ -433,8 +480,24 @@ export function Watch({ c }: { c: Call }) {
           </button>
         </div>
       ))}
-      {!!seen.length && (
-        <div ref={box} className={'watch' + (full ? ' full' : '')} data-n={Math.min(4, seen.length)}>
+      {(!!seen.length || peek) && (
+        <div ref={box} className={'watch' + (full ? ' full' : '')} data-n={Math.min(4, seen.length + +peek)}>
+          {peek && (
+            <div className="scr mine" onDoubleClick={() => void (full ? document.exitFullscreen() : fill(box.current))}>
+              <Mine />
+              <div className="tools2">
+                <Face p={app.state.me} size={24} mine />
+                <b>{t('scr.mine', { a: c.show!.title || t('scr.' + c.show!.kind) })}</b>
+                <IconBtn
+                  n={full ? 'shrink' : 'expand'}
+                  s={18}
+                  label={t(full ? 'scr.small' : 'scr.full')}
+                  onClick={() => void (full ? document.exitFullscreen() : fill(box.current))}
+                />
+                <IconBtn n="x" s={17} label={t('scr.unpeek')} onClick={() => app.peekShow(false)} />
+              </div>
+            </div>
+          )}
           {seen.map(x =>
             own.includes(x.id) ? (
               <div key={x.id} className="scr away">
