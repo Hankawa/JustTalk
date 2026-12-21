@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.28 – 2026-12-21
+
+Patch. `mt` in `info` and the call message `mtr` are new; earlier versions ignore `mt` and never send `mtr`.
+
+- See how my own words were translated (off by default; Settings › Languages, or the globe on my own caption lines): my card carries `mt: 1` while it is on. Whichever computer translates my sentence for a listener (the listener itself or a helper) sends `mtr` {u, q, n, lang, text} only to a speaker who asked; my own translations for others are kept here. One small line per language under each of my lines; corrections clear them and stale `mtr` (other `n`) are dropped. A language with no `mtr` within 6 s is translated here once for display, when this computer has a translator and not with a paid service
+- Watching a screen in a short window: notices shrink to about one line and scroll, so the picture gets the room and the call bar stays inside the window
+
 ## 0.6.27 – 2026-12-21
 
 Patch. `web` on picture requests is new; earlier programs send none and sign as before.

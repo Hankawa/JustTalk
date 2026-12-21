@@ -5420,7 +5420,7 @@ export class App {
       ...(generic(s.genVoice) ? { gv: s.genVoice } : {}),
       // whoever listens for me is asked to send back what they understood
       ...(this.caps.hear ? {} : { own: 1 }),
-      ...(s.seeMine ? { mt: 1 } : {}), // send me how you translated my words (0.6.27; earlier versions ignore it)
+      ...(s.seeMine ? { mt: 1 } : {}), // send me how you translated my words (0.6.28; earlier versions ignore it)
       // so that everybody here knows (0.4.8; earlier versions ignore it, and are named to the one who keeps it)
       ...(this.state.call?.rec ? { rec: 1 } : {}),
       ...(this.state.call?.research ? { ra: 1 } : {}),
