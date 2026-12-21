@@ -73,3 +73,48 @@ test('a new listener hears the sentence still being said, from its start, and no
   long.push(sine(24000 * 15));
   assert.equal(speechTail(long)!.length, 24000 * 10);
 });
+test('pacer: a voice faster than real time plays at once; a slower one gathers enough to play through', async () => {
+  const { Pacer } = await import('../../src/shared/playout.ts');
+  const p = new Pacer();
+  // three clips of 3 s arriving in 0.6 s each
+  for (let k = 0; k < 3; k++) {
+    p.begin(k * 10000);
+    for (let i = 0; i < 10; i++) p.add(7200, k * 10000 + i * 60);
+    assert.equal(p.need(), 0);
+    p.end();
+  }
+  // the computer gets busy: 3 s clips now take 4.5 s to arrive
+  const q = new Pacer();
+  for (let k = 0; k < 3; k++) {
+    q.begin(k * 10000);
+    for (let i = 0; i < 10; i++) q.add(7200, k * 10000 + i * 450);
+    q.end();
+  }
+  q.begin(40000);
+  const n = q.need();
+  assert.ok(n > 0.7 && n < 1.3, `about a third of a clip, got ${n}`);
+  // the clip's first chunk can be played once that much is there: simulate playing it and check it never runs dry
+  let have = 0,
+    at = 40000,
+    started = -1,
+    played = 0;
+  const arrive = (t: number) => Math.min(30, Math.floor((t - 40000) / 450) + 1) * 0.3; // seconds of audio arrived by t
+  for (; played < 3 - 1e-9; at += 10) {
+    have = arrive(at);
+    if (started < 0 && have >= n) started = at;
+    if (started >= 0) {
+      played = (at - started) / 1000;
+      assert.ok(
+        played <= have + 0.05 || have >= 3,
+        `ran dry at ${played.toFixed(2)} s with ${have.toFixed(2)} s there`,
+      );
+    }
+  }
+  // and once it is fast again, it plays at once again
+  for (let k = 0; k < 4; k++) {
+    q.begin(60000 + k * 10000);
+    for (let i = 0; i < 10; i++) q.add(7200, 60000 + k * 10000 + i * 60);
+    q.end();
+  }
+  assert.equal(q.need(), 0);
+});

@@ -1,5 +1,5 @@
 // Everything audible in the window: microphone capture, per-person mixing, translated voice playback, replay buffer.
-import { SilenceGate, Stretcher, speedFor } from '../shared/playout.ts';
+import { Pacer, SilenceGate, Stretcher, speedFor } from '../shared/playout.ts';
 // 48 kHz -> 24 kHz tap. Runs 375 times a second on the audio thread, so it reuses its buffers instead of feeding that thread's garbage collector.
 const WORKLET = `const N=23;class Tap extends AudioWorkletProcessor{constructor(){super();this.k=new Float32Array(2*N+1);let s=0;for(let i=-N;i<=N;i++){const x=Math.PI*i*0.47,w=0.5+0.5*Math.cos(Math.PI*i/(N+1)),v=(i?Math.sin(x)/x:1)*w;this.k[i+N]=v;s+=v}for(let i=0;i<this.k.length;i++)this.k[i]/=s;this.x=new Float32Array(2*N+2048);this.o=new Float32Array(480);this.n=0;this.ph=0}
 process(i){const c=i[0];if(!c||!c[0])return true;const m=c[0].length,H=2*N,x=this.x,K=this.k,L=K.length;for(let j=0;j<m;j++){let v=0;for(let q=0;q<c.length;q++)v+=c[q][j];x[H+j]=v/c.length}for(let j=this.ph;j<m;j+=2){let s=0;for(let q=0;q<L;q++)s+=x[j+q]*K[q];this.o[this.n++]=s;if(this.n===480){this.port.postMessage(this.o);this.n=0}}this.ph=(this.ph+m)%2;x.copyWithin(0,m,m+H);return true}}registerProcessor('tap',Tap);`;
@@ -56,6 +56,7 @@ interface Voice {
   next: number;
   gate: SilenceGate;
   st: Stretcher;
+  pace: Pacer;
   clip?: string;
   pend: Float32Array;
   nodes: Set<AudioBufferSourceNode>;
@@ -222,6 +223,7 @@ export class Mixer {
         next: 0,
         gate: new SilenceGate(),
         st: new Stretcher(),
+        pace: new Pacer(),
         pend: new Float32Array(0),
         nodes: new Set(),
         foreign: false,
@@ -437,10 +439,12 @@ export class Mixer {
         j.set(y, v.pend.length);
         v.pend = j;
       }
-      /* play at once when running dry, otherwise in larger blocks */ if (
+      // play at once when running dry (once enough has come to last, if the voice arrives slower than it plays), otherwise in larger blocks
+      if (
         v.pend.length &&
-        (last || v.pend.length >= 4800 || this.backlog(id) < 0.12)
+        (last || (this.backlog(id) < 0.12 ? v.pend.length >= v.pace.need() * 24000 : v.pend.length >= 4800))
       ) {
+        v.pace.played += v.pend.length;
         this.emit(v, v.pend, id);
         v.pend = new Float32Array(0);
       }
@@ -448,12 +452,17 @@ export class Mixer {
     const finish = () => {
       put(v.gate.end(), true);
       this.emit(v, v.st.end(), id);
+      v.pace.end();
       v.clip = undefined;
       v.first = undefined;
     };
     if (v.clip && v.clip !== clip) finish();
     if (pcm) {
-      if (v.clip !== clip) v.first = { clip, wall: performance.now(), got: 0 };
+      if (v.clip !== clip) {
+        v.first = { clip, wall: performance.now(), got: 0 };
+        v.pace.begin(performance.now());
+      }
+      v.pace.add(pcm.length, performance.now());
       v.clip = clip;
       if (v.first) v.first.got += pcm.length;
       const f = new Float32Array(pcm.length);

@@ -159,3 +159,57 @@ export const speedFor = (backlogSec: number) =>
   backlogSec <= 0.8 ? 1.04 : Math.min(MAX_SPEED, 1.04 + (backlogSec - 0.8) * 0.11);
 /** Beyond this the listener is better served by captions and jumping to the present. */
 export const DROP_BACKLOG_SEC = 14;
+/** How much of a translated clip to gather before it starts, or before it goes on after running dry. A voice that arrives faster than it plays
+ *  starts at once, as always. One that arrives slower (a computer busy with a game, a voice on the processor) would come out in short bits with
+ *  gaps between them; then the clip waits until what is there lasts to its expected end, so it plays in one piece, a little later. Captions are
+ *  on the screen meanwhile. docs/research/37-games.md */
+export class Pacer {
+  /** wall seconds per second of audio, of the last clips */
+  private slow = 1;
+  private lens: number[] = [];
+  private t0 = 0;
+  private t1 = 0;
+  private first = 0;
+  private got = 0;
+  /** samples of this clip given to the speakers so far */
+  played = 0;
+  private rate: number;
+  constructor(rate = 24000) {
+    this.rate = rate;
+  }
+  begin(now: number) {
+    this.t0 = this.t1 = now;
+    this.first = this.got = this.played = 0;
+  }
+  add(samples: number, now: number) {
+    if (!this.got) {
+      this.first = samples;
+      this.t0 = now;
+    }
+    this.got += samples;
+    this.t1 = now;
+  }
+  /** how slowly this clip has been arriving, once there is enough of it to tell */
+  private live() {
+    const sec = (this.got - this.first) / this.rate;
+    return sec >= 0.6 ? (this.t1 - this.t0) / 1000 / sec : 0;
+  }
+  end() {
+    const r = this.live(),
+      sec = this.got / this.rate;
+    if (r && sec >= 1) this.slow = this.slow * 0.5 + r * 0.5;
+    if (sec >= 0.5) {
+      this.lens.push(sec);
+      if (this.lens.length > 8) this.lens.shift();
+    }
+    this.got = 0;
+  }
+  /** seconds to have gathered before playing on */
+  need(): number {
+    const r = Math.max(this.slow, this.live());
+    if (r <= 1.05) return 0;
+    const l = [...this.lens].sort((a, b) => a - b)[this.lens.length >> 1] ?? 3,
+      left = Math.max(0.6, l - this.played / this.rate);
+    return Math.min(3, left * (1 - 1 / r));
+  }
+}
