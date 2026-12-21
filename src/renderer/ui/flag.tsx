@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import type { Lang } from '../../shared/langs.ts';
 import { markOf } from '../../shared/marks.ts';
-import { regionName } from '../../shared/regions.ts';
+import { variantName } from '../../shared/regions.ts';
 import { useApp } from './common.tsx';
 import { langName } from './langs.tsx';
 
@@ -302,19 +302,14 @@ export function Flag({ country, code, size = 16 }: { country?: string; code?: st
   );
 }
 
-/** Somebody's own language and where they speak it, as a mark; its title says it in words. */
+/** Somebody's own language and its variant, as a mark; its title says it in words ("English (UK)"). */
 export function LangMark({ lang, from, size }: { lang?: Lang; from?: string; size?: number }) {
   const s = useApp(),
     m = markOf(lang, from);
   if (!m || !lang) return null;
-  const where = from && m.country === from ? ' · ' + regionName(from, s.set.ui) : '';
+  const name = from && m.country === from ? variantName(lang, from, s.set.ui) : langName(lang, s.set.ui);
   return (
-    <span
-      className="mark"
-      title={langName(lang, s.set.ui) + where}
-      role="img"
-      aria-label={langName(lang, s.set.ui) + where}
-    >
+    <span className="mark" title={name} role="img" aria-label={name}>
       <Flag country={m.country} code={m.code} size={size} />
     </span>
   );

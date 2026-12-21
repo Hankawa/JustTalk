@@ -1,11 +1,12 @@
 // After one press somebody new is in the conversation with a name and a language chosen for them. Two quiet lines in the call let them change
 // either without leaving it: the name while it is still the given one, the language when what they say shows that the guess was wrong.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { app } from '../app.ts';
 import { isDefaultName, spokenOther } from '../../shared/newcomer.ts';
 import { I, IconBtn, useApp, useT } from './common.tsx';
 import { langName } from './langs.tsx';
 import { Flag } from './flag.tsx';
+import { variantName } from '../../shared/regions.ts';
 
 /** A short name for a country: "UK", "US"; whole names elsewhere. */
 const shortRegion = (r: string, ui: string) => {
@@ -20,13 +21,17 @@ const shortRegion = (r: string, ui: string) => {
 export function RegionChips() {
   const s = useApp(),
     t = useT(),
-    // shown only when the device could not tell: a region that is there from the start was guessed reliably or chosen before
-    [unsure] = useState(() => !s.me.from),
+    // shown only when the device could not tell (a region that is there from the start was guessed reliably or chosen before), and only the
+    // first time: whoever went past them once is not asked again
+    [unsure] = useState(() => !s.me.from && !localStorage.regionsShown),
     first = s.me.hears[0],
     list = useMemo(() => app.regionChoices(), [first]);
+  useEffect(() => {
+    if (unsure && list.length) localStorage.regionsShown = 1;
+  }, [unsure, list.length]);
   if (!unsure || !list.length) return null;
   return (
-    <div className="regions" role="group" aria-label={t('lang.from')}>
+    <div className="regions" role="group" aria-label={t('lang.from.ask', { a: langName(first, s.set.ui) })}>
       <small>{t('lang.from.ask', { a: langName(first, s.set.ui) })}</small>
       {list.map(r => (
         <button
@@ -34,6 +39,7 @@ export function RegionChips() {
           type="button"
           className={'chip' + (s.me.from === r ? ' on' : '')}
           aria-pressed={s.me.from === r}
+          title={variantName(first, r, s.set.ui)}
           onClick={() => app.setProfile({ from: s.me.from === r ? undefined : r })}
         >
           <Flag country={r} size={18} />

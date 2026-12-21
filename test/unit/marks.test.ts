@@ -48,3 +48,10 @@ test('choices when the device cannot tell: its time zone and tags first', () => 
   assert.equal(zoneCountry('America/Toronto'), 'CA');
   assert.equal(zoneCountry('Asia/Tokyo'), undefined);
 });
+test('others see the region as the variant of the language, not where somebody lives', async () => {
+  const { variantName } = await import('../../src/shared/regions.ts');
+  assert.equal(variantName('en', 'GB', 'en'), 'English (UK)');
+  assert.equal(variantName('es', 'MX', 'en'), 'Spanish (Mexico)');
+  assert.equal(variantName('en', 'GB', 'ru'), 'Английский (Британия)', 'starts with a capital letter');
+  assert.equal(variantName('pt', 'BR', 'zh'), '葡萄牙语（巴西）');
+});

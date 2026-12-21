@@ -6,12 +6,12 @@ import { jt } from '../engine-client.ts';
 import { AUDIO_DAYS, TEXT_DAYS } from '../diag.ts';
 import { UI_LANGS, type UiLang } from '../i18n.ts';
 import type { Lang } from '../../shared/langs.ts';
-import { REGIONS, regionName, speaksThere } from '../../shared/regions.ts';
+import { REGIONS, speaksThere, variantName } from '../../shared/regions.ts';
 import { notesFor } from '../../shared/update.ts';
 import { filesFor, type Stage } from '../../shared/catalog.ts';
 import { bytes, CopyBtn, Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
 import { ProfileEditor } from './profile.tsx';
-import { LangMany, LangOne } from './langs.tsx';
+import { LangMany, LangOne, langName } from './langs.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
 import { GENERIC } from '../../shared/voices.ts';
 import { Identity } from './card.tsx';
@@ -44,7 +44,7 @@ export function RegionPick() {
   if (!list) return null;
   return (
     <label className="field">
-      <span>{t('lang.from')}</span>
+      <span>{t('lang.from.ask', { a: langName(first, s.set.ui) })}</span>
       <select
         value={speaksThere(first, s.me.from) ? s.me.from : ''}
         onChange={e => app.setProfile({ from: e.target.value || undefined })}
@@ -52,7 +52,7 @@ export function RegionPick() {
         <option value="">{t('lang.from.none')}</option>
         {list.map(r => (
           <option key={r} value={r}>
-            {regionName(r, s.set.ui)}
+            {variantName(first, r, s.set.ui)}
           </option>
         ))}
       </select>
