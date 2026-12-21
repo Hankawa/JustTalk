@@ -595,16 +595,21 @@ function Explain({ ex, w, id }: { ex?: Explained; w?: Where; id: string }) {
         </button>
       </div>
     );
-  const why = ex.private
-    ? 'meaning.private'
-    : ex.unavailable
-      ? NO_LENS[ex.unavailable]
-      : ex.unknown || ex.unfound
-        ? 'meaning.unknown'
-        : '';
+  const why =
+    ex.web === 'none'
+      ? 'meaning.web.none'
+      : ex.private
+        ? 'meaning.private'
+        : ex.unavailable
+          ? NO_LENS[ex.unavailable]
+          : ex.unknown || ex.unfound
+            ? 'meaning.unknown'
+            : '';
   // three layers: what or who it is; why it is known and spread (the language and culture behind it); what the sender may mean
   const text = ex.kind === 'text',
-    culture = text ? !!(ex.points?.length || ex.missed) : !!(ex.notes?.length || ex.origin || ex.joke || ex.use),
+    culture = text
+      ? !!(ex.points?.length || ex.missed || ex.origin)
+      : !!(ex.notes?.length || ex.origin || ex.joke || ex.use),
     intent = !!(ex.tone || ex.here),
     heads = [!!(ex.title || ex.what), culture, intent].filter(Boolean).length > 1;
   return (
@@ -626,6 +631,15 @@ function Explain({ ex, w, id }: { ex?: Explained; w?: Where; id: string }) {
         </p>
       ))}
       {why && <p className="why">{t(why)}</p>}
+      {/* a screenshot of a stream or a post can look exactly like a private photo: only the person can say it is public (0.6.27) */}
+      {ex.private && !ex.web && w && (
+        <p className="webask">
+          <button className="link" onClick={() => void app.explain(w, id, false, true)}>
+            {t('meaning.web')}
+          </button>{' '}
+          <small>{t('meaning.web.d')}</small>
+        </p>
+      )}
       {ex.what && <p>{ex.what}</p>}
       {culture && (
         <div className="layer">

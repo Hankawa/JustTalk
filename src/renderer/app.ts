@@ -3278,7 +3278,8 @@ export class App {
    *  for a picture what it is (named only from visual evidence) and its background; from the last messages, what its sender may mean. Asked when
    *  the person wants it, never by itself. Names go as letters. The server keeps the explanation of a public picture under its fingerprint, never a
    *  message or the conversation. `redo`: the last explanation was wrong. */
-  async explain(w: Where, id: string, redo = false) {
+  /** `web`: the person says this picture is public and agrees that it is looked for on the web, although it looked private (0.6.27) */
+  async explain(w: Where, id: string, redo = false, web = false) {
     if (w.k === 'call' || this.picBusy.has(id)) return;
     const l: {
         id: string;
@@ -3313,17 +3314,17 @@ export class App {
         .map(x => ({ w: letter(x.who), t: x.text.slice(0, 300) })),
       lang = this.state.me.hears[0];
     this.picBusy.add(id);
-    if (redo) this.patchMsg(w, id, { ex: undefined });
+    if (redo || web) this.patchMsg(w, id, { ex: undefined });
     this.up({});
     try {
       let r: any;
       if (picture) {
         const h = m.p ?? m.f!.h;
-        r = await this.askPicture(h, lang, ctx, p, undefined, redo);
+        r = await this.askPicture(h, lang, ctx, p, undefined, redo, web);
         if (!r.ok && r.e === 'need-image') {
           const img = await this.pictureBytes(m, w);
           if (!img) return void this.toast('pic.x.fail', 'bad');
-          r = await this.askPicture(h, lang, ctx, p, img, redo);
+          r = await this.askPicture(h, lang, ctx, p, img, redo, web);
         }
       } else {
         const tr = m.out && m.out !== words && !m.o?.edit ? m.out : '';
@@ -3389,9 +3390,11 @@ export class App {
     p: string,
     img?: string,
     redo = false,
+    /** the person said the picture is public and agreed that it is looked for on the web (0.6.27): signed with it */
+    web = false,
   ): Promise<any> {
     const base = jt.web ? jt.web.base : WEB_HOME,
-      x = bytesToHex(sha(utf8((img ?? '') + JSON.stringify(ctx) + p))),
+      x = bytesToHex(sha(utf8((img ?? '') + JSON.stringify(ctx) + p + (web ? '\nweb' : '')))),
       ev = finalizeEvent(
         {
           kind: 25058,
@@ -3415,7 +3418,15 @@ export class App {
       r = await fetch(base + 'api/picture' + (this.uncounted ? '?uncounted' : ''), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ev, ctx, p, v: 4, ...(redo ? { redo: true } : {}), ...piece }),
+        body: JSON.stringify({
+          ev,
+          ctx,
+          p,
+          v: 4,
+          ...(redo ? { redo: true } : {}),
+          ...(web ? { web: true } : {}),
+          ...piece,
+        }),
         signal: AbortSignal.timeout(90_000),
       }).then(x => x.json());
       if (!r.ok || !r.more) return r;

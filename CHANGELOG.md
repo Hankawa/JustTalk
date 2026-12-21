@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.27 – 2026-12-21
+
+Patch. `web` on picture requests is new; earlier programs send none and sign as before.
+
+- "什么意思？" for messages: the explainer no longer decides from its own certainty whether to look something up. A meme newer than its knowledge looks like a plain word to it, so a short message in a joking exchange, repeated digits or syllables, and any phrase whose concrete origin it cannot name are researched (up to two, in parallel, each without the message); research looks for internet culture first with today's date, and accepts an ordinary word that is also a meme. The source goes to the reader (`seen.origin`); when nothing confirms a reference the explanation says so and gives the literal meaning only as such. Found by the visual-culture research session on five real cases from 2026-12-21 (1 of 5 right before, 5 of 5 after); about $0.004 more for a message that is a reference
+- Pictures that look private: a screenshot of a public stream is pixel for pixel like a private photo, so no prompt can tell them apart. The person can now say it is public and agree to a search ("A public picture? Look it up", naming Google Lens and SerpApi): signed `web: true`; it counts as public, and is explained and kept, only when the matching pages and the picture check agree; otherwise `seen.web = "none"` and nothing is kept. The look may answer "unsure" (`seen.maybe`). No invented wordplay on a private picture's words; about real people only their public role and public name
+
 ## 0.6.26 – 2026-12-21
 
 Patch. No change to the protocol or stored data.

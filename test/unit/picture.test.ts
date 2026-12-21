@@ -169,6 +169,9 @@ function ask(
     at?: number;
     redo?: boolean;
     v?: number;
+    /** the person says it is public and agrees to a web search (0.6.26); `sign: false` leaves it out of the signature */
+    web?: boolean;
+    sign?: boolean;
   } = {},
 ) {
   const ev = finalizeEvent(
@@ -178,14 +181,17 @@ function ask(
       tags: [
         ['h', h],
         ['l', o.lang ?? 'zh'],
-        ['x', sha((o.img ?? '') + JSON.stringify(o.ctx ?? []) + (o.p ?? ''))],
+        [
+          'x',
+          sha((o.img ?? '') + JSON.stringify(o.ctx ?? []) + (o.p ?? '') + (o.web && o.sign !== false ? '\nweb' : '')),
+        ],
         ['n', Math.random().toString(36).slice(2)],
       ],
       content: '',
     },
     sk,
   );
-  const { at: _, ...rest } = o;
+  const { at: _, sign: __, ...rest } = o;
   return { v: 4, ...rest, ev };
 }
 function askText(
@@ -296,6 +302,35 @@ test('a private picture is never searched, never named and never kept', async ()
   assert.equal(t.serp.length, 0);
   assert.deepEqual(await t.s.ask(ask(a, H)), { ok: false, e: 'need-image' }, 'nothing kept');
   t.s.close();
+});
+test('a private-looking picture is looked for on the web only when the person says it is public, and counts as public only when pages show it', async () => {
+  // found: a screenshot of a public stream looks exactly like a private photo; matching pages decide
+  const t = service({ look: { public: false, text: ['结婚证'] } });
+  const a = generateSecretKey();
+  const r = whole(await t.s.ask(ask(a, H, { img: 'AAAA', web: true })));
+  assert.ok(r.ok && !r.seen.private && r.seen.title, 'named from the matching pages');
+  assert.ok(
+    t.serp.some(x => x !== '/account.json'),
+    'searched',
+  );
+  const again = await t.s.ask(ask(a, H));
+  assert.ok(again.ok && !again.seen.private, 'kept like any public picture');
+  t.s.close();
+  // not found: said so, nothing kept, and no second offer to search
+  const u = service({
+    look: { public: false, text: ['Hi'] },
+    same: { same: [], work: '', subject: '', form: '', series: '', moment: '' },
+  });
+  const r2 = whole(await u.s.ask(ask(a, H, { img: 'AAAA', web: true })));
+  assert.ok(r2.ok && r2.seen.private && r2.seen.web === 'none' && !r2.seen.maybe);
+  assert.deepEqual(await u.s.ask(ask(a, H)), { ok: false, e: 'need-image' }, 'nothing kept');
+  u.s.close();
+  // the consent is part of the signature: a request that adds it afterwards is refused
+  const v = service({ look: { public: false, text: ['Hi'] } });
+  const r3 = await v.s.ask(ask(a, H, { img: 'AAAA', web: true, sign: false }));
+  assert.ok(!r3.ok, 'refused');
+  assert.equal(v.serp.length, 0);
+  v.s.close();
 });
 test('a wrong explanation can be made again: the identity it stood on goes, the knowledge stays', async () => {
   const o: Stand = {};
