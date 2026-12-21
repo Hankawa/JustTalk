@@ -2,6 +2,14 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.26 – 2026-12-21
+
+Patch. No change to the protocol or stored data.
+
+- The language shown beside somebody in a call (`speakingLang`, `docs/research/36-shown-language.md`): a declared language shows at once; an undeclared one needs a clear sentence (≥10 units) or a second final piece in a row, never a caption or a laugh. Short Latin text in an undeclared language takes the person's main language (`Tongues.of`): "O K O K" was labelled Portuguese because `latinLang` read "o" as an article. When somebody changes their languages mid-call the label resets and a stream recognised for them reopens with the new ones. On 15 real calls replayed: 151 label changes to an undeclared language → 54, those from isolated pieces 76 → 7, 95 % of real runs of another language still shown
+- Screen sharing: full-screen buttons with their own `expand`/`shrink` icons; the sharer can preview what they share as a tile in the watch grid, from the captured stream itself (no second encode, nothing sent; with native capture `Screens.peek` asks for preview-sized pictures at half the frame rate, only while nobody watches)
+- Chat: pasted or dropped pictures and files wait above the text box (up to 10, each removable) and go on Enter or Send, before the text; the 📎 button still sends at once
+
 ## 0.6.25 – 2026-12-21
 
 Patch. Compatible both ways: `r` on offers and `again` is new and ignored by earlier versions, which keep asking for relay addresses from the start as before.
