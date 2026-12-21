@@ -1414,36 +1414,6 @@ button.item.on:hover {
   padding: 12px 20px;
   text-align: center;
 }
-.ccoptions {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--explore-soft);
-}
-.ccoptions select {
-  width: auto;
-  max-width: 65%;
-}
-.ccoptions .range input {
-  min-width: 50px;
-}
-.ccoptions .seg {
-  flex-wrap: wrap;
-}
-.ccoptions input[type='color'] {
-  width: 48px;
-  height: 28px;
-  padding: 0;
-  cursor: pointer;
-}
-.ccoptions .btn {
-  justify-self: start;
-}
-.spokennote .btn[aria-pressed='true'] {
-  color: var(--explore);
-  background: var(--explore-soft);
-}
 .spokennote {
   display: block;
   text-align: center;
@@ -2284,6 +2254,7 @@ dt {
   opacity: 1;
 }
 .bar {
+  container-type: inline-size;
   display: flex;
   justify-content: center;
   gap: 8px;
@@ -2329,6 +2300,26 @@ dt {
 }
 .ctl.hang:hover:enabled {
   background: color-mix(in oklch, var(--bad) 86%, var(--ink));
+}
+/* Side panels and long translations can narrow a call even on a wide desktop. */
+@container (max-width: 740px) {
+  .bar .ctl {
+    min-width: min(58px, calc((100cqw - 50px) / 7));
+    padding-inline: 5px;
+    min-height: 50px;
+  }
+  .bar .ctl span {
+    display: none;
+  }
+  .bar .ctl.hang {
+    margin-left: 0;
+  }
+}
+@container (max-width: 470px) {
+  .bar .anchor:has(.ctl:not(.rec)) .pop {
+    left: 0;
+    right: auto;
+  }
 }
 .ctl .badge {
   position: absolute;
@@ -2647,6 +2638,18 @@ dialog.big {
 .big > .dlg > header {
   padding: 16px 14px 8px 26px;
   margin: 0;
+}
+.settings input[type='color'] {
+  width: 48px;
+  padding: 5px;
+  cursor: pointer;
+}
+.settings input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.settings input[type='color']::-webkit-color-swatch {
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }
 .settings {
   display: grid;
@@ -2979,6 +2982,11 @@ dialog.big {
   color: var(--bg);
   box-shadow: var(--shadow);
   animation: rise 0.2s ease-out;
+}
+.toast.in-call {
+  bottom: auto;
+  top: 48px;
+  pointer-events: none;
 }
 .toast.bad {
   background: var(--bad);
@@ -3579,8 +3587,10 @@ dialog.records .dlg > .stack {
 .call .strip.keeps {
   background: var(--sunk);
 }
-.ctl.rec.on > .i,
-.ctl.res.on > .i {
+.ctl.captions.on > .i {
+  color: var(--brand-text);
+}
+.ctl.rec.on > .i {
   color: var(--bad);
 }
 

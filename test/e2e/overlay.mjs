@@ -32,13 +32,19 @@ try {
   const sample = await preview;
   assert.match(await sample.innerText('body'), /准备好了吗/);
   assert.equal(await registered(), false);
-  await p.getByText('关闭 · 预览字幕', { exact: true }).click();
+  const size = p.locator('.range').filter({ hasText: '字号' }).locator('input');
+  await size.press('ArrowRight');
+  await sample.waitForFunction(() => document.body.style.fontSize === '27px', null, { timeout: 2500 });
+  await size.press('ArrowLeft');
+  await sample.waitForFunction(() => document.body.style.fontSize === '26px', null, { timeout: 2500 });
+  await p.getByText('停止预览', { exact: true }).click();
   await sample.waitForEvent('close', { timeout: 2000 }).catch(() => {});
   assert.ok(sample.isClosed());
   await p.keyboard.press('Escape');
   const first = open();
   await c.state((s, a) => {
     const who = 'a'.repeat(64);
+    a.setSetting({ seeMine: true });
     a.up({
       call: {
         secret: 'sample',
@@ -50,14 +56,31 @@ try {
         huh: {},
         learn: {},
         chat: [],
-        lines: [{ who, key: 'one', text: 'Ready?', lang: 'en', at: Date.now(), live: true }],
+        lines: [
+          { who, key: 'one', text: 'Ready?', lang: 'en', at: Date.now(), live: true },
+          {
+            who: s.me.pk,
+            key: 'own',
+            text: '好',
+            lang: 'zh',
+            at: Date.now(),
+            live: false,
+            mirror: { en: 'OK', ja: 'はい', ko: '네' },
+          },
+        ],
       },
       friends: [{ pk: who, name: 'Mika', hue: 172, state: 'friend', hears: ['en'], aka: [] }],
     });
   });
   const w = await first;
-  assert.equal(await registered(), true);
+  // Another running client can legitimately own the system-wide shortcut.
+  if (!(await registered())) {
+    assert.equal(await c.state(s => s.toast?.text), 'cc.busy');
+    console.log('Shortcut already in use; verified conflict notice');
+  }
   assert.equal(await w.locator('div').innerText(), 'Ready?');
+  assert.equal(await w.locator('section').count(), 1);
+  assert.doesNotMatch(await w.innerText('body'), /好|OK|はい|네/);
   assert.deepEqual(
     await c.app.evaluate(({ BrowserWindow }) => {
       const x = BrowserWindow.getAllWindows().find(b => b.getTitle() === 'JustChat CC');
@@ -146,7 +169,7 @@ try {
   assert.equal(await registered(), false);
   assert.deepEqual(c.errors, []);
   console.log(
-    'OK preview, in-call shortcut registration, partial, revision, speakers, minimised, no focus, transparent target, toggle, cleanup',
+    'OK preview, in-call shortcut handling, partial, revision, speakers, minimised, no focus, transparent target, toggle, cleanup',
   );
 } finally {
   await c.close();

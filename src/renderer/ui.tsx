@@ -202,7 +202,7 @@ function Root() {
       {s.incoming && <Incoming key={s.incoming.secret} />}
       <Viewer />
       {s.toast && (
-        <div className={'toast ' + s.toast.kind} role="status" key={s.toast.n}>
+        <div className={'toast ' + s.toast.kind + (s.call ? ' in-call' : '')} role="status" key={s.toast.n}>
           {t(s.toast.text)}
         </div>
       )}

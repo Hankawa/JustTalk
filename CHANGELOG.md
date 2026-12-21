@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.33 – 2026-12-22
+
+Patch. No protocol, identity, model or storage changes.
+
+- Windows desktop captions now sit beside screen sharing. Language settings reuse the audio sliders and preview controls. Adjusting the preview keeps its window open.
+- Calls with research recording enabled group it with transcript controls, keeping the separate consent step. Everyone else keeps one-click transcripts. Narrow call bars keep Leave visible and status messages clear of controls.
+
 ## 0.6.32 – 2026-12-22
 
 Patch. Windows desktop captions use existing call lines, with no wire changes. Optional local preferences under `settings.overlay`. The browser keeps its in-call captions.

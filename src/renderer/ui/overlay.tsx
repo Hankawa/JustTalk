@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { app, type State } from '../app.ts';
 import { jt } from '../engine-client.ts';
 import { defaultOverlay, Tail, type Overlay, type Panel } from '../../shared/overlay.ts';
-import { Seg, Switch, useApp, useT } from './common.tsx';
+import { I, Range, Seg, Switch, useApp, useT } from './common.tsx';
 
 const prefs = () => app.state.set.overlay ?? defaultOverlay;
 function put(change: Partial<Overlay>) {
@@ -72,9 +72,15 @@ export function OverlayButton() {
   const t = useT(),
     on = useApp().set.overlay?.on ?? false;
   return (
-    <button className="btn text" aria-pressed={on} title={keys} onClick={toggle}>
-      {on ? '✓ ' : ''}
-      {t('cc')}
+    <button
+      className={'ctl captions' + (on ? ' on' : '')}
+      aria-pressed={on}
+      aria-label={t('cc.short')}
+      title={t(on ? 'cc.hide' : 'cc.show') + ' · ' + keys}
+      onClick={toggle}
+    >
+      <I n="cc" s={22} />
+      <span>{t('cc.short')}</span>
     </button>
   );
 }
@@ -103,33 +109,46 @@ export function OverlaySettings() {
         },
       ],
     });
-    return () => jt.overlay?.show(null);
   }, [p, preview, !!s.call, t('cc.sample')]);
   useEffect(() => {
     if (s.call || !p.on) test(false);
-  }, [!!s.call, p.on]);
-  const slider = (k: 'size' | 'shade' | 'x' | 'y', label: string) => (
-    <label className="row range">
-      <span>{label}</span>
-      <input
-        type="range"
-        min={k === 'size' ? 16 : 0}
-        max={k === 'size' ? 48 : 100}
-        value={p[k]}
-        style={{ '--v': (k === 'size' ? ((p.size - 16) * 100) / 32 : p[k]) + '%' } as CSSProperties}
-        onChange={e => put({ [k]: Number(e.target.value) })}
-      />
-      <output>
-        {p[k]}
-        {k === 'size' ? 'px' : '%'}
-      </output>
-    </label>
+    if (preview && !s.call && p.on) return () => jt.overlay?.show(null);
+  }, [!!s.call, p.on, preview]);
+
+  const sampleButton = !s.call && (
+    <button type="button" className="btn soft" onClick={() => test(!preview)}>
+      <I n={preview ? 'stop' : 'eye'} s={17} />
+      {t(preview ? 'cc.stop' : 'cc.preview')}
+    </button>
   );
   return (
     <>
+      <hr />
       <Switch label={t('cc')} hint={t('cc.d') + ' · ' + keys} on={p.on} set={on => put({ on })} />
       {p.on && (
-        <div className="ccoptions">
+        <>
+          {screens.length > 1 ? (
+            <div className="field">
+              <span>{t('cc.screen')}</span>
+              <div className="pair">
+                <select
+                  aria-label={t('cc.screen')}
+                  value={p.display ?? ''}
+                  onChange={e => put({ display: e.target.value ? Number(e.target.value) : undefined })}
+                >
+                  <option value="">JustChat</option>
+                  {screens.map((d, i) => (
+                    <option key={d.id} value={d.id}>
+                      {i + 1} · {d.label}
+                    </option>
+                  ))}
+                </select>
+                {sampleButton}
+              </div>
+            </div>
+          ) : (
+            sampleButton
+          )}
           <Seg
             label={t('captions')}
             v={p.mode}
@@ -141,37 +160,23 @@ export function OverlaySettings() {
             ]}
           />
           <Switch label={t('cc.name')} on={p.names} set={names => put({ names })} />
-          {slider('size', t('cc.size'))}
           <label className="row">
-            <span>{t('cc.color')}</span>
+            <b>{t('cc.color')}</b>
             <input type="color" value={p.color} onChange={e => put({ color: e.target.value })} />
           </label>
-          {slider('shade', t('cc.shade'))}
-          {screens.length > 1 && (
-            <label className="row">
-              {t('cc.screen')}
-              <select
-                value={p.display ?? ''}
-                onChange={e => put({ display: e.target.value ? Number(e.target.value) : undefined })}
-              >
-                <option value="">JustChat</option>
-                {screens.map((d, i) => (
-                  <option key={d.id} value={d.id}>
-                    {i + 1} · {d.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {slider('x', t('cc.x'))}
-          {slider('y', t('cc.y'))}
-          {!s.call && (
-            <button className="btn soft" aria-pressed={preview} onClick={() => test(!preview)}>
-              {preview ? t('close') + ' · ' : ''}
-              {t('cc.preview')}
-            </button>
-          )}
-        </div>
+          <Range
+            label={t('cc.size')}
+            v={p.size}
+            min={16}
+            max={48}
+            step={1}
+            format={n => n + ' px'}
+            set={size => put({ size })}
+          />
+          <Range label={t('cc.shade')} v={p.shade / 100} set={v => put({ shade: Math.round(v * 100) })} />
+          <Range label={t('cc.x')} v={p.x / 100} set={v => put({ x: Math.round(v * 100) })} />
+          <Range label={t('cc.y')} v={p.y / 100} set={v => put({ y: Math.round(v * 100) })} />
+        </>
       )}
     </>
   );

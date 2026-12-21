@@ -46,6 +46,7 @@ const PATHS: Record<string, string> = {
   x: 'M6 6l12 12M18 6 6 18',
   check: 'M5 12.500 10 17 19 7',
   link: 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1',
+  speakoff: 'M4 9v6h4l5 4V5L8 9H4ZM16 10l5 5M21 10l-5 5',
   speak: 'M4 9v6h4l5 4V5L8 9H4ZM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11',
   cc: 'M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM7 14h4M14 14h3M7 10.500h2M12 10.500h5',
   note: 'M6 4h12a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8.500 9h7M8.500 13h7M8.500 17h4',
@@ -198,12 +199,18 @@ export const Range = ({
   label,
   hint,
   max = 1,
+  min = 0,
+  step = 0.01,
+  format = (n: number) => Math.round(n * 100) + '%',
 }: {
   v: number;
   set: (n: number) => void;
   label: string;
   hint?: string;
   max?: number;
+  min?: number;
+  step?: number;
+  format?: (n: number) => string;
 }) => (
   <label className="row range">
     <span>
@@ -212,14 +219,14 @@ export const Range = ({
     </span>
     <input
       type="range"
-      min={0}
+      min={min}
       max={max}
-      step={0.01}
+      step={step}
       value={v}
-      style={{ '--v': `${(100 * v) / max}%` } as CSSProperties}
+      style={{ '--v': `${(100 * (v - min)) / (max - min)}%` } as CSSProperties}
       onChange={e => set(+e.target.value)}
     />
-    <output>{Math.round(v * 100)}%</output>
+    <output>{format(v)}</output>
   </label>
 );
 

@@ -466,7 +466,6 @@ function Timeline({ c, g }: { c: Call; g?: Group }) {
         <button className="btn text" onClick={() => app.setSetting({ spoken: !s.set.spoken })}>
           {t(s.set.spoken ? 'call.spoken.hide' : 'call.spoken.show')}
         </button>
-        {jt.overlay && <OverlayButton />}
       </p>
       {items.map((x, i) => {
         const prev = items[i - 1],
@@ -568,6 +567,64 @@ const older = (a: string, b: string) => {
   for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
   return false;
 };
+function CallRecords({ c, ask }: { c: Call; ask: Ask }) {
+  const t = useT(),
+    s = useApp(),
+    [open, setOpen] = useState(false);
+  const active = !!(c.rec || c.research);
+  const text = () => {
+    setOpen(false);
+    app.keepCall(!c.rec);
+  };
+  const hint = t(c.rec ? 'rec.stop.d' : 'rec.keep.d');
+  // People without the research tools still have a single action.
+  if (!c.research && !(app.mayResearch && s.set.research))
+    return (
+      <button
+        className={'ctl rec' + (c.rec ? ' on' : '')}
+        aria-label={t(c.rec ? 'rec.keeping' : 'rec.keep')}
+        aria-pressed={!!c.rec}
+        title={hint}
+        onClick={text}
+      >
+        <I n="note" s={22} />
+        <span>{t(c.rec ? 'rec.keeping' : 'rec.keep')}</span>
+      </button>
+    );
+  const title = t(c.research ? 'rec.audio' : c.rec ? 'rec.keeping' : 'rec.menu');
+  return (
+    <div className="anchor">
+      <button
+        className={'ctl rec' + (active ? ' on' : '')}
+        aria-expanded={open}
+        aria-label={title}
+        title={title}
+        onClick={() => setOpen(!open)}
+      >
+        <I n={c.research ? 'wave' : 'note'} s={22} />
+        <span>{title}</span>
+      </button>
+      <Pop open={open} close={() => setOpen(false)} kind="menu up">
+        <button title={hint} onClick={text}>
+          <I n="note" s={17} />
+          {t(c.rec ? 'rec.endText' : 'rec.startText')}
+        </button>
+        <button
+          className="res"
+          onClick={() => {
+            setOpen(false);
+            if (c.research) app.researchCall(false);
+            else ask('research');
+          }}
+        >
+          <I n="wave" s={17} />
+          {t(c.research ? 'res.stop' : 'res.btn')}
+        </button>
+      </Pop>
+    </div>
+  );
+}
+
 export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Group; ch: string } }) {
   const s = useApp(),
     t = useT(),
@@ -701,6 +758,7 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
           <footer className="bar">
             <button
               className={'ctl' + (c.muted ? ' off' : '')}
+              aria-label={s.set.ptt ? t('ptt.hint') : t(c.muted ? 'unmute' : 'mute')}
               aria-pressed={c.muted}
               disabled={s.set.ptt || held}
               onClick={() => app.setMuted(!c.muted)}
@@ -710,38 +768,22 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
             </button>
             <button
               className={'ctl' + (s.set.aloud ? '' : ' off')}
+              aria-label={t(s.set.aloud ? 'aloud' : 'aloud.off')}
               aria-pressed={s.set.aloud}
               title={t('aloud.d')}
               onClick={() => app.setSetting({ aloud: !s.set.aloud })}
             >
-              <I n={s.set.aloud ? 'speak' : 'cc'} s={22} />
+              <I n={s.set.aloud ? 'speak' : 'speakoff'} s={22} />
               <span>{t(s.set.aloud ? 'aloud' : 'aloud.off')}</span>
             </button>
             <ShowButton c={c} />
-            <button
-              className={'ctl rec' + (c.rec ? ' on' : '')}
-              aria-pressed={!!c.rec}
-              title={t(c.rec ? 'rec.stop.d' : 'rec.keep.d')}
-              onClick={() => app.keepCall(!c.rec)}
-            >
-              <I n="note" s={22} />
-              <span>{t(c.rec ? 'rec.keeping' : 'rec.keep')}</span>
-            </button>
-            {app.mayResearch && s.set.research && (
-              <button
-                className={'ctl res' + (c.research ? ' on' : '')}
-                aria-pressed={!!c.research}
-                onClick={() => (c.research ? app.researchCall(false) : ask('research'))}
-              >
-                <I n="wave" s={22} />
-                <span>{t(c.research ? 'res.stop' : 'res.btn')}</span>
-              </button>
-            )}
-            <button className="ctl" onClick={() => ask('settings:audio')}>
+            {jt.overlay && <OverlayButton />}
+            <CallRecords c={c} ask={ask} />
+            <button className="ctl" aria-label={t('settings')} onClick={() => ask('settings:audio')}>
               <I n="gear" s={22} />
               <span>{t('settings')}</span>
             </button>
-            <button className="ctl hang" onClick={() => app.hangup()}>
+            <button className="ctl hang" aria-label={t(g ? 'ch.leave.short' : 'hangup')} onClick={() => app.hangup()}>
               <I n="phone" s={22} />
               <span>{t(g ? 'ch.leave.short' : 'hangup')}</span>
             </button>

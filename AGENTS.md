@@ -51,6 +51,8 @@ The desktop program and the browser version are one product. They share identity
 - People are speech bubbles (`ui/face.tsx`), places are rounded squares. Coral means talking to somebody. Everything else stays quiet.
 - Colours are tokens at the top of `styles.css`, in light and dark.
 - Interface texts: short, direct, natural. They state facts and actions: "Create room", "Checking for updates". No slogans or metaphors. Every language gets its own natural wording, not a literal translation.
+- Before adding UI, compare the closest existing interaction in its actual page. Reuse its components, alignment, spacing, labels and state colours. In settings use the pane's stack, rows, Switch, Seg and Range, field + pair for a selector with a related action, and thin rules between groups. A new feature alone does not need a tinted card. Keep colour tied to its existing meaning.
+- Review screenshots with adjacent controls visible, including the expanded and active states. Check the other entry points for the same feature. Prefer a small optional extension to a shared control over copying its markup and styling.
 - Look at the result: `node test/e2e/gallery.mjs` in light and dark, at 1280×820, 940×640 and 720×560, in Russian (long) and Thai (tall).
 
 ## Traps

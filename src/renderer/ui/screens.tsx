@@ -36,6 +36,7 @@ export function ShowButton({ c, small }: { c: Call; small?: boolean }) {
       ) : (
         <button
           className={'ctl' + (c.show ? ' on' : '')}
+          aria-label={t(c.show ? 'scr.on' : 'scr')}
           aria-pressed={!!c.show}
           onClick={() => (c.show ? setMenu(!menu) : setDlg(true))}
         >

@@ -36,12 +36,13 @@ try {
   for (const c of [d, a]) await c.page.evaluate(`window.__jt.join('researchresearchres','Room','room')`);
   await Promise.all([d, a].map(c => joined(c, 1)));
   const apk = await a.state(s => s.me.pk);
-  check(!(await d.page.locator('.bar .ctl.res').count()), 'no button without permission');
+  check(!(await d.page.locator('.bar .rec[aria-expanded]').count()), 'no button without permission');
   await d.page.evaluate(() => {
     Object.defineProperty(window.__jt, 'mayResearch', { get: () => true });
     window.__jt.setSetting({ research: true });
   });
-  await d.page.locator('.bar .ctl.res').click();
+  await d.page.locator('.bar .ctl.rec').click();
+  await d.page.locator('.bar .res').click();
   await d.page.locator('dialog[open] .btn.main').click();
   await d.wait(s => s.call.research && s.call.rec, 5000);
   await a.wait(s => s.call.people.some(p => p.researching), 8000);
