@@ -1047,6 +1047,7 @@ const draft = {
   },
 };
 type Member = { pk: string; name: string };
+type Held = { f: File; url?: string };
 export function Composer({
   label,
   send,
@@ -1060,7 +1061,7 @@ export function Composer({
   label: string;
   send: (s: string, x?: Extra) => void;
   auto?: boolean;
-  /** where pictures can go: groups and their channels */ picture?: (b: Uint8Array) => void;
+  /** where pictures can go: groups and their channels */ picture?: (b: Uint8Array, x?: Extra) => void;
   /** where files can go (0.6.1); pictures go as pictures where they can */ file?: (
     f: File,
     text?: string,
@@ -1078,6 +1079,8 @@ export function Composer({
     [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [at, setAt] = useState<{ q: string; i: number }>(),
+    /** pasted or dropped, sent only with the next Enter or the send button */
+    [held, setHeld] = useState<Held[]>([]),
     named = useRef(new Map<string, string>()),
     r = useRef<HTMLTextAreaElement>(null),
     file = useRef<HTMLInputElement>(null);
@@ -1108,7 +1111,7 @@ export function Composer({
     const q = cv?.reply;
     return q?.id ? { r: q.id } : q ? { qt: { w: q.who, t: q.text.slice(0, 300) } } : {};
   };
-  const put = async (f: File | undefined | null) => {
+  const put = async (f: File | undefined | null, x: Extra = answer()) => {
     if (!f || busy) return;
     // a picture that moves (GIF, animated WebP, APNG) goes as it is, where files can go; still pictures are made smaller where pictures go; anything
     // else as a file
@@ -1121,7 +1124,7 @@ export function Composer({
     if (!picture || !f.type.startsWith('image/') || moving) {
       if (!sendFile) return;
       setBusy(true);
-      return void sendFile(f, '', answer()).finally(() => {
+      return sendFile(f, '', x).finally(() => {
         setBusy(false);
         cv?.setReply(undefined);
       });
@@ -1129,9 +1132,9 @@ export function Composer({
     setBusy(true);
     try {
       const b = await chatPicture(f);
-      if (b) picture(b);
+      if (b) picture(b, x);
       // a browser that cannot make WebP (Safari) sends the picture as a file instead
-      else if (sendFile) await sendFile(f, '', answer());
+      else if (sendFile) await sendFile(f, '', x);
       else app.toast('pic.cant');
     } catch {
       app.toast('pic.bad');
@@ -1139,6 +1142,24 @@ export function Composer({
       setBusy(false);
     }
   };
+  const hold = (l: File[]) =>
+    setHeld(h =>
+      [...h, ...l.map(f => ({ f, url: f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined }))].slice(
+        0,
+        10,
+      ),
+    );
+  const unhold = (l: Held[]) => l.forEach(x => x.url && URL.revokeObjectURL(x.url));
+  // files cannot wait in another conversation, nor after it was left
+  const heldNow = useRef(held);
+  heldNow.current = held;
+  useEffect(
+    () => () => {
+      unhold(heldNow.current);
+      setHeld([]);
+    },
+    [k],
+  );
   useEffect(() => {
     const e = r.current;
     if (!e) return;
@@ -1183,8 +1204,9 @@ export function Composer({
     });
   };
   const go = () => {
-    const text = v.trim();
-    if (!text) return;
+    const text = v.trim(),
+      files = cv?.edit ? [] : held;
+    if (!text && !files.length) return;
     if (cv?.edit && w) {
       if (text !== wordsOf(cv.edit)) app.act(w, cv.edit.id, 'e', text.slice(0, 4000));
       cv.setEdit(undefined);
@@ -1193,15 +1215,24 @@ export function Composer({
     }
     if (place) app.typing(place, 'sent');
     const said = [...named.current].filter(([n]) => text.includes('@' + n)).map(([, pk]) => pk),
-      x: Extra = { ...answer(), ...(said.length ? { at: [...new Set(said)] } : {}) };
-    send(v, Object.keys(x).length ? x : undefined);
+      x: Extra = { ...answer(), ...(said.length ? { at: [...new Set(said)] } : {}) },
+      words = v;
     named.current.clear();
     cv?.setReply(undefined);
     change('');
     r.current?.focus();
+    if (!files.length) return send(words, Object.keys(x).length ? x : undefined);
+    // what waited goes first, the words after it; the answer goes with the words, or with the first file when there are none
+    setHeld([]);
+    const first = text ? {} : answer();
+    void (async () => {
+      for (const [i, h] of files.entries()) await put(h.f, i ? {} : first);
+      unhold(files);
+      if (text) send(words, Object.keys(x).length ? x : undefined);
+    })();
   };
   if (cv?.sel) return <Chosen />;
-  const canVoice = voice && !!sendFile && !v.trim() && !cv?.edit;
+  const canVoice = voice && !!sendFile && !v.trim() && !cv?.edit && !held.length;
   return (
     <form
       className="composer"
@@ -1212,11 +1243,10 @@ export function Composer({
       onDragOver={e => (picture || sendFile) && [...e.dataTransfer.types].includes('Files') && e.preventDefault()}
       onDrop={e => {
         const l = [...e.dataTransfer.files].filter(x => sendFile || x.type.startsWith('image/'));
-        if (!(picture || sendFile) || !l.length) return;
+        if (!(picture || sendFile) || !l.length || cv?.edit) return;
         e.preventDefault();
-        void (async () => {
-          for (const f of l.slice(0, 10)) await put(f);
-        })();
+        hold(l);
+        r.current?.focus();
       }}
     >
       {place && <Typing p={place} />}
@@ -1239,6 +1269,32 @@ export function Composer({
               cv.setReply(undefined);
             }}
           />
+        </div>
+      )}
+      {!!held.length && !cv?.edit && (
+        <div className="queued">
+          {held.map((h, i) => (
+            <span key={h.url ?? h.f.name + i} className={'one' + (h.url ? ' pic' : '')} title={h.f.name}>
+              {h.url ? (
+                <img src={h.url} alt="" />
+              ) : (
+                <>
+                  <I n="file" s={18} />
+                  <span>{h.f.name || t('file.send')}</span>
+                </>
+              )}
+              <IconBtn
+                n="x"
+                s={14}
+                label={t('remove')}
+                onClick={() => {
+                  unhold([h]);
+                  setHeld(held.filter(x => x !== h));
+                  r.current?.focus();
+                }}
+              />
+            </span>
+          ))}
         </div>
       )}
       {!!found.length && (
@@ -1334,9 +1390,9 @@ export function Composer({
                 const f = sendFile
                   ? e.clipboardData.files[0]
                   : [...e.clipboardData.files].find(x => x.type.startsWith('image/'));
-                if (!(picture || sendFile) || !f) return;
+                if (!(picture || sendFile) || !f || cv?.edit) return;
                 e.preventDefault();
-                void put(f);
+                hold([f]);
               }}
               maxLength={4000}
               dir="auto"
@@ -1383,7 +1439,12 @@ export function Composer({
             {canVoice ? (
               <IconBtn n="mic" label={t('vmsg.rec')} on={busy} disabled={busy} onClick={() => void rec.start()} />
             ) : (
-              <button className="icon solid" aria-label={t('send')} title={t('send')} disabled={!v.trim()}>
+              <button
+                className="icon solid"
+                aria-label={t('send')}
+                title={t('send')}
+                disabled={!v.trim() && !(held.length && !cv?.edit)}
+              >
                 <I n={cv?.edit ? 'check' : 'send'} />
               </button>
             )}
@@ -1646,9 +1707,7 @@ export function GroupView({ g, ch = '', ask }: { g: Group; ch?: string; ask: Ask
               key={'c' + ch}
               label={t('dm.ph', { a: c.name })}
               send={(x, e) => void app.sendGroup(g.secret, x, c.id, undefined, undefined, e)}
-              picture={b =>
-                void app.sendGroup(g.secret, '', c.id, b, undefined, cv.reply?.id ? { r: cv.reply.id } : undefined)
-              }
+              picture={(b, x) => void app.sendGroup(g.secret, '', c.id, b, undefined, x?.r ? { r: x.r } : undefined)}
               file={(x, text, e) => app.sendFile(w, x, text, undefined, false, e)}
               place={w}
               members={g.members.map(m => ({ pk: m.pk, name: app.nameOf(m.pk) }))}

@@ -193,6 +193,29 @@ await shot('replying', async () => {
   await p.locator('.msg.typed .bub').nth(1).click({ button: 'right' });
   await p.locator('.mfloat > button').first().click();
 });
+// a pasted picture waits in the composer until it is sent
+await shot('held', async () => {
+  await p.evaluate(async () => {
+    const c = Object.assign(document.createElement('canvas'), { width: 480, height: 300 }),
+      g = c.getContext('2d'),
+      s = g.createLinearGradient(0, 0, 480, 300);
+    s.addColorStop(0, '#4b3a7a');
+    s.addColorStop(1, '#e08a6b');
+    g.fillStyle = s;
+    g.fillRect(0, 0, 480, 300);
+    const b = await new Promise(r => c.toBlob(r, 'image/png')),
+      d = new DataTransfer();
+    d.items.add(new File([b], 'image.png', { type: 'image/png' }));
+    const x = document.querySelector('.composer textarea');
+    x.focus();
+    x.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+  });
+  await p.locator('.composer textarea').fill(say[1]);
+});
+if (await p.locator('.queued').count()) {
+  await p.locator('.queued .one .icon').first().click();
+  await p.locator('.composer textarea').fill('');
+}
 await shot('stickers', async () => {
   await p.locator('.composer .anchor .icon').first().click();
   await p.locator('.emojipanel .tabs button').nth(1).click();
@@ -416,6 +439,14 @@ await shot('choose', async () => {
 await esc();
 await shot('watch', () => showing(p, [P[0].pk, P[2].pk]));
 await shot('show', () => mine(p, [P[1].pk]));
+await shot('peek', async () => {
+  await mine(p, [P[1].pk], true);
+  await sleep(200);
+  await p
+    .locator('.scr.mine')
+    .hover({ timeout: 3000 })
+    .catch(() => {});
+});
 await start(call);
 await shot('call-chat', async () => {
   await p.evaluate(

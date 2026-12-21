@@ -3998,6 +3998,52 @@ details.more > form {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* pasted or dropped, waiting for Enter or the send button */
+.queued {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 8px 2px;
+}
+.queued .one {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 64px;
+  padding: 0 30px 0 10px;
+  border-radius: 10px;
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.queued .one > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queued .one.pic {
+  padding: 0;
+  overflow: hidden;
+}
+.queued .one img {
+  height: 100%;
+  max-width: 160px;
+  object-fit: cover;
+}
+.queued .one .icon {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
 .composer > .mentions {
   position: absolute;
   left: 8px;
