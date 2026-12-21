@@ -25,6 +25,8 @@ export interface EngineStatus {
   /** dubbing falls behind at the moment, for example because a game needs the graphics card */ slow?: boolean;
   probe?: ProbeResult;
   pids: number[];
+  /** stages the engine moved between the graphics card and the processor while running, the latest last (engine/governor.ts) */
+  moves?: { at: number; stage: Stage; to: 'gpu' | 'cpu'; why: string; ms: number; ok: boolean }[];
 }
 /** What a participant's computer can do for the conversation. */
 export interface Caps {

@@ -1,5 +1,9 @@
 import http from 'node:http';
 // One connection per request: the native servers drop idle keep-alive sockets, and a reused dead socket looks like a crash.
+/** requests under way per server (`http://host:port`), until their answer has been read to the end: a server that is being replaced is stopped only
+ *  when nothing it is doing is still wanted (engine.ts, move) */
+const active = new Map<string, number>();
+export const underway = (base: string) => active.get(base) ?? 0;
 export interface Res {
   ok: boolean;
   status: number;
@@ -18,6 +22,16 @@ export function request(
   } = {},
 ): Promise<Res> {
   return new Promise((resolve, reject) => {
+    const origin = new URL(url).origin;
+    let done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      const n = (active.get(origin) ?? 1) - 1;
+      if (n > 0) active.set(origin, n);
+      else active.delete(origin);
+    };
+    active.set(origin, (active.get(origin) ?? 0) + 1);
     const headers: Record<string, string | number> = { ...o.headers };
     if (o.body !== undefined) {
       headers['content-length'] = Buffer.byteLength(o.body);
@@ -27,6 +41,8 @@ export function request(
       url,
       { method: o.method ?? (o.body === undefined ? 'GET' : 'POST'), headers, agent: false, signal: o.signal },
       r => {
+        r.once('close', end);
+        r.once('end', end);
         const text = async () => {
           const p: Buffer[] = [];
           for await (const c of r) p.push(c as Buffer);
@@ -42,7 +58,10 @@ export function request(
       },
     );
     if (o.timeoutMs) q.setTimeout(o.timeoutMs, () => q.destroy(new Error('timeout')));
-    q.on('error', reject);
+    q.on('error', e => {
+      end();
+      reject(e);
+    });
     q.setNoDelay(true);
     q.end(o.body);
   });

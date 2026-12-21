@@ -80,25 +80,28 @@ export function readAnswer(content: string, probs: Token[] | undefined, given?: 
 export function recogniser(base: () => string, token: () => string, words: (o: HearOpts) => string): Hear {
   let marker: Promise<string> | undefined,
     at = '';
-  const findMarker = async () => {
-    const r = await request(base() + '/props', { headers: { authorization: 'Bearer ' + token() }, timeoutMs: 10000 });
+  const findMarker = async (b: string, k: string) => {
+    const r = await request(b + '/props', { headers: { authorization: 'Bearer ' + k }, timeoutMs: 10000 });
     const t = await r.text();
     if (!r.ok) throw new Error('ear: ' + t.slice(0, 200));
     return JSON.parse(t).media_marker ?? '<__media__>';
   };
   return async (pcm, o = {}) => {
-    if (at !== base()) {
-      at = base();
+    // one server for the whole request, also when the engine moves recognition to another device meanwhile
+    const b = base(),
+      k = token();
+    if (at !== b) {
+      at = b;
       marker = undefined;
     } // a restarted server makes up a new marker
-    marker ??= findMarker().catch(e => {
+    const m = (marker ??= findMarker(b, k).catch(e => {
       marker = undefined;
       throw e;
-    });
+    }));
     const sec = pcm.length / 16000,
-      prompt_string = hearPrompt(await marker, words(o), o);
-    const r = await request(base() + '/completion', {
-      headers: { authorization: 'Bearer ' + token() },
+      prompt_string = hearPrompt(await m, words(o), o);
+    const r = await request(b + '/completion', {
+      headers: { authorization: 'Bearer ' + k },
       signal: o.signal,
       timeoutMs: 30000,
       body: JSON.stringify({

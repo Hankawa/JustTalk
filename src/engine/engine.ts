@@ -1,9 +1,13 @@
 // The local AI engine: owns the native servers and exposes hear / translate / speak. Runs in its own process; no Electron imports.
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { NativeServer, listGpus, reapStale, type Gpu } from './native.ts';
+import { NativeServer, listGpus, reapStale, type Gpu, type ServerSpec } from './native.ts';
+import { GpuWatch, type GpuSample } from './gpumem.ts';
+import { Governor, type Move, type StageNow } from './governor.ts';
+import { underway } from './http.ts';
 import { recogniser, settled, Tongues, unprompted, type Hear } from './asr.ts';
 import type { HearOpts } from './speech.ts';
 import { FAST, SLOW, Segmenter, type Pace } from './segmenter.ts';
@@ -59,6 +63,7 @@ export function prepareVoiceClip(p: Float32Array): Float32Array {
   const g = Math.min(8, 10 ** ((-22 - rmsDb(x)) / 20), 0.95 / Math.max(pk, 0.01));
   return x.map(v => Math.max(-1, Math.min(1, v * g)));
 }
+const median = (x: number[]) => [...x].sort((a, b) => a - b)[x.length >> 1] ?? 0;
 const bare = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 export class Engine extends EventEmitter {
   readonly models: ModelStore;
@@ -110,6 +115,7 @@ export class Engine extends EventEmitter {
       slow: this.slow.first || this.slow.world,
       probe: this.probeResult,
       pids: [this.ear, this.mind, this.mouth, this.extra].flatMap(s => (s?.pid ? [s.pid] : [])),
+      ...(this.moves.length ? { moves: this.moves.slice(-6) } : {}),
     };
   }
   caps(): Caps {
@@ -147,79 +153,39 @@ export class Engine extends EventEmitter {
     const at = this.o.attach;
     if (!at) await reapStale(this.o.logDir);
     await this.detect();
-    const { nativeDir } = this.o,
-      g = this.gpu,
-      llama = path.join(nativeDir, 'llama');
+    const g = this.gpu;
     const jobs: Promise<unknown>[] = [];
     this.stages = want;
-    const threads =
-      process.env.JT_THREADS ??
-      String(Math.max(2, Math.min(8, Math.floor((await import('node:os')).cpus().length / 2))));
-    const lite = !this.models.ready(['asr', 'asr-audio']) || (!g && this.models.ready(['asr-lite', 'asr-lite-audio'])),
-      [asr, audio] = lite ? ['asr-lite', 'asr-lite-audio'] : ['asr', 'asr-audio'];
-    if (!this.ear && !this.mind && !this.mouth) this.place(lite);
+    const threads = this.threads();
+    const full = this.models.ready(['asr', 'asr-audio']),
+      small = this.models.ready(['asr-lite', 'asr-lite-audio']);
+    if (!this.ear && !this.mind && !this.mouth) this.place(!full);
     // a server on the graphics card gets one thread: more only spin, 1.5 s of processor time per sentence instead of 0.15
     const ge = this.cpuStages.has('hear') ? undefined : g,
       gm = this.cpuStages.has('translate') ? undefined : g,
       gs = this.cpuStages.has('speak') ? undefined : g;
-    if (want.includes('hear') && !this.ear && this.models.ready([asr, audio])) {
+    // on the processor the small recogniser: the large one takes 370 ms for 3 s of speech there, 650-800 beside a game (research 37)
+    const lite = !full || (!ge && small);
+    if (
+      want.includes('hear') &&
+      !this.ear &&
+      this.models.ready(lite ? ['asr-lite', 'asr-lite-audio'] : ['asr', 'asr-audio'])
+    ) {
       this.models.retire();
-      this.ear = new NativeServer(
-        {
-          name: 'ear',
-          exe: path.join(llama, 'llama-server.exe'),
-          cwd: llama,
-          // the speech encoder reserved working memory for 30 s of sound (554 MB); 10 s takes 185 MB and it grows by itself for longer passes
-          env: { JT_AUDIO_WARMUP_FRAMES: '1000' },
-          args: port => [
-            '-m',
-            this.models.path(asr),
-            '--mmproj',
-            this.models.path(audio),
-            '--host',
-            '127.0.0.1',
-            '--port',
-            String(port),
-            '-c',
-            '2560',
-            '-np',
-            '2',
-            '--kv-unified',
-            '-ctk',
-            'q8_0',
-            '-ctv',
-            'q8_0',
-            '-fa',
-            'on',
-            '-b',
-            '1024',
-            '-ub',
-            '256',
-            '-t',
-            ge ? '1' : threads,
-            '--cache-ram',
-            '0',
-            '--no-webui',
-            '--spec-type', // accepts guesses, see native/patch-llama.mjs
-            'ngram-simple',
-            ...(ge
-              ? ['-ngl', '99', '--device', `Vulkan${ge.index}`, ...READ_ONCE]
-              : ['-ngl', '0', '--device', 'none', '--no-mmproj-offload']),
-          ],
-        },
-        this.o.logDir,
-        this.changed,
-      );
+      this.earLite = lite;
+      this.ear = new NativeServer(this.earSpec(ge, lite, threads), this.o.logDir, this.changed);
       {
         const at = () => this.ear!.base,
           key = () => this.ear!.token,
           // in the speaker's own language first: framed in another one, short English came out as Chinese (docs/research/20)
           hints = (o: HearOpts) =>
             this.lore.hearing(o.langs?.length ? [...new Set([...o.langs, ...this.heard])] : this.heard);
-        this.hear = unprompted(
-          recogniser(at, key, o => hints(o).prompt),
-          recogniser(at, key, () => ''),
-          hints,
+        this.hear = this.timed(
+          unprompted(
+            recogniser(at, key, o => hints(o).prompt),
+            recogniser(at, key, () => ''),
+            hints,
+          ),
         );
       }
       jobs.push(
@@ -235,40 +201,7 @@ export class Engine extends EventEmitter {
     }
     if (want.includes('translate') && !this.mind && this.models.ready([mtId])) {
       this.mindId = mtId;
-      this.mind = new NativeServer(
-        {
-          name: 'mind',
-          exe: path.join(llama, 'llama-server.exe'),
-          cwd: llama,
-          args: port => [
-            '-m',
-            this.models.path(mtId),
-            '--host',
-            '127.0.0.1',
-            '--port',
-            String(port),
-            '-c', // prompts are under 1000 tokens even with background and four lines of context; 4096 reserved 128 MB more for nothing
-            '2048',
-            '-np',
-            '2',
-            '--kv-unified',
-            '-b',
-            '1024',
-            '-ub',
-            '256',
-            '-t',
-            gm ? '1' : threads,
-            '--cache-ram',
-            '0',
-            '--no-webui',
-            '--spec-type', // accepts guesses, see native/patch-llama.mjs
-            'ngram-simple',
-            ...(gm ? ['-ngl', '99', '--device', `Vulkan${gm.index}`, ...READ_ONCE] : ['-ngl', '0', '--device', 'none']),
-          ],
-        },
-        this.o.logDir,
-        this.changed,
-      );
+      this.mind = new NativeServer(this.mindSpec(gm, threads), this.o.logDir, this.changed);
       this.mt = new Translator(
         () => this.mind!.base,
         () => this.mind!.token,
@@ -280,27 +213,7 @@ export class Engine extends EventEmitter {
       );
     }
     if (want.includes('speak') && !this.mouth && this.models.ready(['tts', 'tts-codec'])) {
-      this.mouth = new NativeServer(
-        {
-          name: 'mouth',
-          exe: path.join(llama, 'tts-server.exe'),
-          cwd: llama,
-          args: port => [
-            '--model',
-            this.models.path('tts'),
-            '--codec',
-            this.models.path('tts-codec'),
-            '--port',
-            String(port),
-            '--device',
-            gs ? `Vulkan${gs.index}` : 'CPU',
-            '--max-batch',
-            gs ? String(TTS_BATCH) : '1',
-          ],
-        },
-        this.o.logDir,
-        this.changed,
-      );
+      this.mouth = new NativeServer(this.mouthSpec(gs), this.o.logDir, this.changed);
       this.tts = new Speaker(
         () => this.mouth!.base,
         () => this.mouth!.token,
@@ -314,14 +227,266 @@ export class Engine extends EventEmitter {
     jobs.push(this.startWorld());
     const r = await Promise.allSettled(jobs);
     for (const x of r) if (x.status === 'rejected') this.emit('fault', String(x.reason?.message ?? x.reason));
+    this.govern();
     this.changed();
     return this.status();
+  }
+  private threads() {
+    return process.env.JT_THREADS ?? String(Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2))));
+  }
+  private earSpec(g: Gpu | undefined, lite: boolean, threads: string): ServerSpec {
+    const [asr, audio] = lite ? ['asr-lite', 'asr-lite-audio'] : ['asr', 'asr-audio'];
+    return {
+      name: 'ear',
+      exe: path.join(this.o.nativeDir, 'llama', 'llama-server.exe'),
+      cwd: path.join(this.o.nativeDir, 'llama'),
+      // the speech encoder reserved working memory for 30 s of sound (554 MB); 10 s takes 185 MB and it grows by itself for longer passes
+      env: { JT_AUDIO_WARMUP_FRAMES: '1000' },
+      args: port => [
+        '-m',
+        this.models.path(asr),
+        '--mmproj',
+        this.models.path(audio),
+        '--host',
+        '127.0.0.1',
+        '--port',
+        String(port),
+        '-c',
+        '2560',
+        '-np',
+        '2',
+        '--kv-unified',
+        '-ctk',
+        'q8_0',
+        '-ctv',
+        'q8_0',
+        '-fa',
+        'on',
+        '-b',
+        '1024',
+        '-ub',
+        '256',
+        '-t',
+        g ? '1' : threads,
+        '--cache-ram',
+        '0',
+        '--no-webui',
+        '--spec-type', // accepts guesses, see native/patch-llama.mjs
+        'ngram-simple',
+        ...(g
+          ? ['-ngl', '99', '--device', `Vulkan${g.index}`, ...READ_ONCE]
+          : ['-ngl', '0', '--device', 'none', '--no-mmproj-offload']),
+      ],
+    };
+  }
+  private mindSpec(g: Gpu | undefined, threads: string): ServerSpec {
+    return {
+      name: 'mind',
+      exe: path.join(this.o.nativeDir, 'llama', 'llama-server.exe'),
+      cwd: path.join(this.o.nativeDir, 'llama'),
+      args: port => [
+        '-m',
+        this.models.path(this.mindId),
+        '--host',
+        '127.0.0.1',
+        '--port',
+        String(port),
+        '-c', // prompts are under 1000 tokens even with background and four lines of context; 4096 reserved 128 MB more for nothing
+        '2048',
+        '-np',
+        '2',
+        '--kv-unified',
+        '-b',
+        '1024',
+        '-ub',
+        '256',
+        '-t',
+        g ? '1' : threads,
+        '--cache-ram',
+        '0',
+        '--no-webui',
+        '--spec-type', // accepts guesses, see native/patch-llama.mjs
+        'ngram-simple',
+        ...(g ? ['-ngl', '99', '--device', `Vulkan${g.index}`, ...READ_ONCE] : ['-ngl', '0', '--device', 'none']),
+      ],
+    };
+  }
+  private mouthSpec(g: Gpu | undefined): ServerSpec {
+    return {
+      name: 'mouth',
+      exe: path.join(this.o.nativeDir, 'llama', 'tts-server.exe'),
+      cwd: path.join(this.o.nativeDir, 'llama'),
+      args: port => [
+        '--model',
+        this.models.path('tts'),
+        '--codec',
+        this.models.path('tts-codec'),
+        '--port',
+        String(port),
+        '--device',
+        g ? `Vulkan${g.index}` : 'CPU',
+        '--max-batch',
+        g ? String(TTS_BATCH) : '1',
+      ],
+    };
+  }
+
+  // ---- following the graphics card while running (research 37) -------------------------------------------------------------
+  private gov?: Governor;
+  private gpuWatch = new GpuWatch(s => this.onGpu(s));
+  private watchTimer?: ReturnType<typeof setInterval>;
+  /** a move under way: the server being started, so that stop() can end it too */
+  private moving?: NativeServer | true;
+  private moves: NonNullable<EngineStatus['moves']> = [];
+  private earLite = false;
+  /** recognition time per second of sound, to tell when it has become slow where it runs */
+  private earPace: number[] = [];
+  private earBase = 0;
+  private timed(h: Hear): Hear {
+    return async (pcm, o) => {
+      const t = performance.now(),
+        r = await h(pcm, o),
+        sec = pcm.length / 16000;
+      if (sec >= 0.8) {
+        const x = (performance.now() - t) / sec;
+        this.earPace.push(x);
+        if (this.earPace.length > 8) this.earPace.shift();
+        if (!this.earBase && this.earPace.length === 8) this.earBase = median(this.earPace);
+      }
+      return r;
+    };
+  }
+  /** Follows the card while there is one and the person left the choice to the engine. Not for test rigs that attach to running servers. */
+  private govern() {
+    if (!this.gpu || this.o.attach || process.env.JT_GOVERN === '0') return;
+    const fixed = new Set<Stage>((process.env.JT_CPU_STAGES ?? '').split(',').filter(Boolean) as Stage[]);
+    if (this.o.device === 'lean') fixed.add('translate');
+    // recognition only goes to the processor with the small model, which keeps up there
+    const stay = new Set<Stage>(this.models.ready(['asr-lite', 'asr-lite-audio']) ? [] : ['hear']);
+    this.gov ??= new Governor({ hear: this.earLite ? 1000 : 1900, speak: 1650, translate: 1450 }, fixed, stay);
+    this.watchGpu();
+    this.watchTimer ??= setInterval(() => this.watchGpu(), 20e3);
+    (this.watchTimer as any).unref?.();
+  }
+  private watchGpu() {
+    const on = [this.ear, this.mind, this.mouth, this.extra].flatMap(s => (s?.pid && s.state === 'ready' ? [s] : []));
+    this.gpuWatch.watch(
+      on
+        .filter(
+          s =>
+            !(s === this.ear && this.cpuStages.has('hear')) &&
+            !(s === this.mind && this.cpuStages.has('translate')) &&
+            !(s === this.mouth && this.cpuStages.has('speak')),
+        )
+        .map(s => s.pid!),
+    );
+  }
+  private server(s: Stage) {
+    return s === 'hear' ? this.ear : s === 'translate' ? this.mind : this.mouth;
+  }
+  private onGpu(x: GpuSample) {
+    const g = this.gpu;
+    if (!g || !this.gov || this.moving) return;
+    const stages: Partial<Record<Stage, StageNow>> = {};
+    for (const st of ['hear', 'translate', 'speak'] as Stage[]) {
+      const srv = this.server(st);
+      if (!srv?.pid || srv.state !== 'ready') continue;
+      const on = this.cpuStages.has(st) ? 'cpu' : 'gpu',
+        p = x.procs.get(srv.pid);
+      stages[st] = {
+        on,
+        ...(on === 'gpu' && p ? { dedicatedMB: p.dedicatedMB, sharedMB: p.sharedMB } : {}),
+        slow:
+          st === 'speak'
+            ? this.paces.first.length
+              ? median(this.paces.first)
+              : 0
+            : st === 'hear' && this.earBase && this.earPace.length
+              ? median(this.earPace) / this.earBase
+              : 0,
+      };
+    }
+    const m = this.gov.look({ at: x.at, totalMB: g.totalMB, usedMB: x.usedMB, stages });
+    if (m) void this.move(m, x);
+  }
+  /** Moves one stage to the other device without a gap: the new server starts and answers once beside the old one, takes over, and the old one
+   *  ends when the last request it was given has been answered (a sentence being spoken plays to its end). */
+  private async move(m: Move, why?: GpuSample) {
+    const old = this.server(m.stage);
+    if (!old || old.state !== 'ready' || this.moving) return;
+    this.moving = true;
+    const t0 = performance.now(),
+      g = m.to === 'gpu' ? this.gpu : undefined,
+      lite = m.stage === 'hear' && (!g || !this.models.ready(['asr', 'asr-audio']));
+    let ok = false,
+      s: NativeServer | undefined;
+    try {
+      const spec =
+        m.stage === 'hear'
+          ? this.earSpec(g, lite, this.threads())
+          : m.stage === 'translate'
+            ? this.mindSpec(g, this.threads())
+            : this.mouthSpec(g);
+      s = new NativeServer(spec, this.o.logDir, this.changed);
+      this.moving = s;
+      await s.start();
+      const at = () => s!.base,
+        key = () => s!.token;
+      if (m.stage === 'hear') await recogniser(at, key, () => '')(new Float32Array(16000));
+      else if (m.stage === 'translate') await new Translator(at, key).translate('你好', 'en');
+      else await new Speaker(at, key).speakAll({ text: 'Ready.', lang: 'en' });
+      if (this.server(m.stage) !== old || old.state !== 'ready') throw new Error('engine changed meanwhile');
+      const n = s;
+      if (m.stage === 'hear') {
+        this.ear = n;
+        this.earLite = lite;
+        this.gov?.setNeed('hear', lite ? 1000 : 1900);
+        this.earPace = [];
+        this.earBase = 0;
+      } else if (m.stage === 'translate') this.mind = n;
+      else {
+        this.mouth = n;
+        this.tts = new Speaker(
+          () => this.mouth!.base,
+          () => this.mouth!.token,
+        );
+        this.paces.first.length = 0;
+      }
+      if (g) this.cpuStages.delete(m.stage);
+      else this.cpuStages.add(m.stage);
+      ok = true;
+      s = undefined;
+      void this.retire(old);
+    } catch (e) {
+      console.log(`move ${m.stage} to ${m.to} failed: ${(e as Error).message}`);
+    } finally {
+      await s?.stop();
+      this.moving = undefined;
+      const at = Date.now(),
+        ms = Math.round(performance.now() - t0);
+      this.gov?.done(m, ok, at);
+      this.moves.push({ at, stage: m.stage, to: m.to, why: m.why, ms, ok });
+      if (this.moves.length > 20) this.moves.shift();
+      // engine.log goes with diagnostics: what the card looked like when it was decided
+      console.log(
+        `${new Date(at).toISOString()} ${ok ? 'moved' : 'did not move'} ${m.stage} to ${m.to} (${m.why}) in ${ms} ms;` +
+          (why ? ` card ${Math.round(why.usedMB)} of ${this.gpu?.totalMB} MB in use` : ''),
+      );
+      this.watchGpu();
+      this.changed();
+    }
+  }
+  /** The replaced server ends once nothing it was asked is still under way; a minute at the most. */
+  private async retire(s: NativeServer) {
+    for (let t = Date.now(); underway(s.base) > 0 && Date.now() - t < 60e3;) await new Promise(r => setTimeout(r, 200));
+    await s.stop();
   }
   /** Stages that run on the processor although there is a graphics card. Decided once, when nothing is running yet, from the graphics
    *  memory that is free at that moment: recognition first (it gains most), then the voice (the processor cannot dub for several people at
    *  once), then translation (the processor adds about 0.3 s to it). Never changed while servers run (AGENTS.md 6). docs/research/24 */
   private cpuStages = new Set<Stage>();
   private place(lite: boolean) {
+    // `lite`: only the small recogniser is installed
     const g = this.gpu,
       chosen = new Set<Stage>((process.env.JT_CPU_STAGES ?? '').split(',').filter(Boolean) as Stage[]);
     if (g && this.o.device === 'lean') chosen.add('translate');
@@ -444,6 +609,11 @@ export class Engine extends EventEmitter {
   async stop() {
     for (const s of this.streams.values()) s.seg.close();
     this.streams.clear();
+    clearInterval(this.watchTimer);
+    this.watchTimer = undefined;
+    this.gpuWatch.stop();
+    this.gov = undefined;
+    if (this.moving instanceof NativeServer) void this.moving.stop();
     await Promise.all([this.ear, this.mind, this.mouth, this.extra].map(s => s?.stop()));
     this.ear = this.mind = this.mouth = this.extra = undefined;
     this.worldTts = undefined;
