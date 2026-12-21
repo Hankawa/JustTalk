@@ -30,9 +30,11 @@ export interface Move {
 export const RULES = {
   /** samples are two seconds apart */
   evictedFor: 3,
-  /** a full card alone (nothing of ours moved out yet) for this long gives translation to the processor, which leaves the game its memory */
+  /** a full card alone (nothing of ours moved out yet) for this long gives translation to the processor, which leaves the game its memory.
+   *  Windows keeps the models and moves the game's memory out instead (a game beside the engine fell from 90 to 45 frames), and the card never
+   *  looks fuller than about 0.6 GB below its size: "full" is less than 0.9 GB left (research 37) */
   fullFor: 15,
-  fullMB: 256,
+  fullMB: 900,
   /** moved out: this much more of a server in main memory than when it was settled, or this share of it gone from the card */
   sharedGrowMB: 300,
   dedicatedLeft: 0.7,
@@ -52,7 +54,8 @@ export const RULES = {
 export class Governor {
   private evicted: Partial<Record<Stage, number>> = {};
   private base: Partial<Record<Stage, { ded: number; sh: number; n: number }>> = {};
-  private full = 0;
+  /** the last `fullFor` samples: was the card full */
+  private full: boolean[] = [];
   private room: Partial<Record<Stage, number>> = {};
   private last = 0;
   private moved: Partial<Record<Stage, { at: number; to: Where }>> = {};
@@ -83,7 +86,7 @@ export class Governor {
     delete this.base[m.stage];
     delete this.evicted[m.stage];
     this.room = {};
-    this.full = 0;
+    this.full = [];
   }
   private mayMove(s: Stage, at: number) {
     const m = this.moved[s];
@@ -109,12 +112,15 @@ export class Governor {
       this.evicted[s] = out ? (this.evicted[s] ?? 0) + 1 : 0;
       if (this.evicted[s]! >= RULES.evictedFor) movedOut = true;
     }
-    this.full = free < RULES.fullMB ? this.full + 1 : 0;
+    // a game's use swings by a few hundred MB every half minute: full most of the time is full
+    this.full.push(free < RULES.fullMB);
+    if (this.full.length > RULES.fullFor) this.full.shift();
+    const full = this.full.length === RULES.fullFor && this.full.filter(Boolean).length >= RULES.fullFor * 0.8;
     for (const s of ['hear', 'speak', 'translate'] as Stage[])
       this.room[s] =
         l.stages[s]?.on === 'cpu' && free >= (this.need[s] ?? Infinity) + RULES.roomMB ? (this.room[s] ?? 0) + 1 : 0;
     if (l.at - this.last < RULES.settleMs) return;
-    if (movedOut || this.full >= RULES.fullFor) {
+    if (movedOut || full) {
       const why = movedOut ? 'moved-out' : 'full';
       // translation costs least on the processor; the voice and recognition only go when they are slow on the card as it is now
       const order: [Stage, boolean][] = [
