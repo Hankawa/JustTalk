@@ -313,7 +313,7 @@ test('a private-looking picture is looked for on the web only when the person sa
     t.serp.some(x => x !== '/account.json'),
     'searched',
   );
-  const again = await t.s.ask(ask(a, H));
+  const again: any = await t.s.ask(ask(a, H));
   assert.ok(again.ok && !again.seen.private, 'kept like any public picture');
   t.s.close();
   // not found: said so, nothing kept, and no second offer to search
