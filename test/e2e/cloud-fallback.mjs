@@ -1,0 +1,86 @@
+// Real browser and app. A local relay, simulated peer capability changes and a counting cloud socket.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { serve } from './browser.mjs';
+const host = await serve();
+let b;
+try {
+  b = await chromium.launch({
+    channel: 'msedge',
+    headless: true,
+    args: ['--disable-gpu', '--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+  });
+  const p = await b.newPage({ locale: 'en-US', serviceWorkers: 'block' });
+  p.setDefaultTimeout(7000);
+  p.on('pageerror', e => console.error(e.message));
+  await p.route('**/*', r => (r.request().url().startsWith(host.url) ? r.continue() : r.abort()));
+  await p.route('**/config.json', r => r.fulfill({ json: { relays: [host.relayUrl], cloud: { by: 'Lab' } } }));
+  const requests = [];
+  await p.routeWebSocket('**/cloud', ws => {
+    ws.onMessage(m => {
+      if (typeof m !== 'string') return;
+      const q = JSON.parse(m);
+      requests.push(q.t ?? q.m);
+      if (q.i) ws.send(JSON.stringify({ i: q.i, r: 'cloud reply' }));
+    });
+    ws.send(JSON.stringify({ t: 'state', translate: true, hear: true, speak: true, left: 1 }));
+  });
+  await p.goto(host.url);
+  await p.locator('main.start form .btn.main').click();
+  await p.waitForFunction(() => window.__jt.state.onboarded);
+  await p.evaluate(() => {
+    const j = window.__jt;
+    j.setSetting({ sounds: false, cloud: true, meaningTold: true, learnTold: true });
+    j.setProfile({ hears: ['en'] });
+  });
+  await p.waitForFunction(() => window.__jt.state.cloud?.up);
+  await p.evaluate(() => window.__jt.newRoom('Lab'));
+  await p.waitForFunction(() => window.__jt.talk?.members.size);
+  const peer = translate =>
+    p.evaluate(translate => {
+      const j = window.__jt,
+        id = 'a'.repeat(64);
+      j.talk.update({
+        id,
+        connected: true,
+        name: 'Peer',
+        hears: ['zh'],
+        voiceShare: 'all',
+        caps: { localFirst: true, power: 3, hear: true, translate, speak: false },
+      });
+      j.lostSoon();
+    }, translate);
+  await peer(true);
+  await p.waitForFunction(() => window.__jt.state.call.via?.length === 1);
+  assert.ok(!requests.includes('warm'));
+  await p.evaluate(() => {
+    const j = window.__jt,
+      id = 'a'.repeat(64),
+      text = '这是一条普通的实验消息';
+    j.putDm(id, { id: 'fixture', mine: false, text, at: Date.now() });
+    const send = j.signal.send.bind(j.signal);
+    j.signal.send = (to, d, ...args) =>
+      d.t === 'trq' ? j.gotOut(to, { id: d.id, out: 'computer reply' }) : send(to, d, ...args);
+    j.catchUp();
+  });
+  await p.waitForFunction(() => window.__jt.state.dms['a'.repeat(64)].some(x => x.out === 'computer reply'));
+  assert.ok(!requests.includes('translate'));
+  await p.evaluate(() => {
+    const j = window.__jt,
+      author = 'a'.repeat(64);
+    j.signal.send = () => {};
+    j.putDm(author, { id: 'late', mine: false, text: '没有收到对方的翻译结果', at: Date.now() });
+    j.catchUp();
+  });
+  await p.waitForFunction(() => window.__jt.state.dms['a'.repeat(64)].some(x => x.out === 'cloud reply'));
+  assert.equal(requests.filter(x => x === 'translate').length, 1);
+  await peer(false);
+  await p.waitForFunction(() => window.__jt.caps.paid);
+  assert.ok(requests.includes('warm'));
+  await peer(true);
+  await p.waitForFunction(() => !window.__jt.caps.paid && !window.__jt.state.cloud.busy, null, { timeout: 1400 });
+  console.log('PASS captions-only peer, text reply, automatic fallback and shutdown', requests);
+} finally {
+  await b?.close();
+  await host.close();
+}

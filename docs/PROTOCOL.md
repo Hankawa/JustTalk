@@ -174,3 +174,7 @@ A server with `VOICE_SYNC=on` and a data directory advertises `voiceSync` in con
 Updated clients strip voice and learned data from automatic account backups in both directions. Once a clean upload completes, the server rejects older writers for that box. Updated writers mark both setup and every piece with `clean=1`. Older clients may still read that box, but need an update to refresh it. The server cannot inspect old encrypted backups. Until rewritten or expired they may contain legacy data. Explicit identity card exports keep their existing behavior.
 
 Operators must review applicable consent rules, notices, minors and cross-border transfers before enabling sync. Only offer it where permitted. Exclude the slot directory from disk snapshots too. Historical account boxes cannot be edited by the server. Restoring an old account box in an updated client discards its voice fields.
+
+### 0.6.35 · Community cloud fallback
+
+Participants advertise optional caps.localFirst. A browser using paid capacity also sets caps.fallback. Where all participants understand localFirst, first assign each affected direction with paid capacity removed. Accept a computer that can translate to captions even if it cannot speak the language. Otherwise apply the usual assignment and microphone consent rules. Mixed calls retain the previous assignment order. A browser can stop uploading its microphone independently of receiving translations. The explicit desktop engine replacement remains a separate choice. No new message type or account data.

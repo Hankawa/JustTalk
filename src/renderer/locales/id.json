@@ -1010,5 +1010,17 @@
   "keep.signin": "Masuk dengan passkey",
   "keep.offer": "Akunmu hanya ada di browser ini. Simpan supaya tidak hilang kalau browser melupakannya.",
   "keep.mail.subject": "Tautan masuk JustChat-ku",
-  "keep.mail.body": "Buka tautan ini untuk masuk ke JustChat sebagai {a}:\n{b}\n\nSiapa pun yang bisa membaca email ini bisa masuk sebagai kamu. Kalau bocor, pakai kode pemulihan untuk pindah ke identitas baru."
+  "keep.mail.body": "Buka tautan ini untuk masuk ke JustChat sebagai {a}:\n{b}\n\nSiapa pun yang bisa membaca email ini bisa masuk sebagai kamu. Kalau bocor, pakai kode pemulihan untuk pindah ke identitas baru.",
+  "pair.title": "Berbagi earphone",
+  "pair.left": "Telinga kiri · L",
+  "pair.right": "Telinga kanan · R",
+  "pair.help": "Pakai satu sisi per orang. Pilih bahasa masing-masing untuk berbicara dan mendengar, lalu uji kedua sisi. Bergantianlah berbicara dalam kalimat pendek. Arah ditentukan oleh bahasa, jadi hindari percakapan lain di sekitar.",
+  "pair.agree": "Bunyi uji hanya terdengar di sisi yang sesuai. Kami berdua setuju memakai mikrofon untuk terjemahan lokal dengan suara standar kali ini. Rekaman tidak disimpan dan sidik suara tidak dibuat.",
+  "pair.start": "Mulai percakapan",
+  "pair.end": "Akhiri percakapan",
+  "pair.starting": "Menyalakan mikrofon…",
+  "pair.live": "Mendengarkan · Hanya di komputer ini · Maksimal 30 menit",
+  "pair.local": "Beralih ke mode lokal dan tunggu hingga model pengenalan, terjemahan, dan suara siap.",
+  "pair.error": "Periksa mikrofon, earphone stereo, dan model lokal, lalu uji lagi.",
+  "pair.repeat": "Ucapan kurang jelas atau penerjemah sibuk. Ulangi secara bergantian."
 }

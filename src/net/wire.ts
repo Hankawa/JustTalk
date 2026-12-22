@@ -47,6 +47,8 @@ export const caps = (c: any): Caps => ({
   ...(Array.isArray(c?.says) ? { says: langs(c.says) } : {}),
   power: num(c?.power, 0, 4, 0),
   ...(c?.paid ? { paid: true } : {}),
+  ...(c?.localFirst ? { localFirst: true } : {}),
+  ...(c?.paid && c?.fallback ? { fallback: true } : {}),
   ...(c?.spread ? { spread: true } : {}),
   ...(c?.busy ? { busy: true } : {}),
   ...(c?.stay ? { stay: true } : {}),

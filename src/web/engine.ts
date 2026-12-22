@@ -45,6 +45,8 @@ export class WebEngine {
   private cloud?: Cloud;
   /** the service does my part of the call; otherwise it only translates messages */
   private full = false;
+  private mic = false;
+  private enabled = false;
   private lore = new Lore(() => Promise.resolve(undefined));
   private memo = new Map<string, Promise<string>>();
   private speaking = new Map<string, number>();
@@ -104,7 +106,7 @@ export class WebEngine {
     if (!this.full || !s?.up) return { hear: false, translate: false, speak: false, power: 0 };
     // power 1: never chosen to work for strangers in the call
     return {
-      hear: s.hear,
+      hear: this.mic && s.hear,
       translate: s.translate,
       speak: s.speak,
       writes: ALL,
@@ -146,7 +148,7 @@ export class WebEngine {
       const i = this.speaking.get(a.id);
       if (i !== undefined) this.cloud?.stop(i);
     },
-    cloud: a => this.use(a.on, a.full),
+    cloud: a => this.use(a.on, a.full, a.mic),
     redeem: a => this.need().ask('redeem', { code: a.code }),
     voiceMake: a => this.need().ask('voice.make', { wav: wav(a.pcm), to: a.lang, agreed: true }),
     voiceDrop: () => this.need().ask('voice.drop', {}),
@@ -155,14 +157,16 @@ export class WebEngine {
     if (!this.cloud?.state.up) throw new Error('cloud-lost');
     return this.cloud;
   }
-  private async use(on: boolean, full: boolean) {
+  private async use(on: boolean, full: boolean, mic = true) {
     const was = JSON.stringify(this.caps());
+    this.enabled = on;
     this.full = on && full;
+    this.mic = this.full && mic;
     if (on && !this.cloud) {
       const sk = this.key
         ? this.key()
         : await data.all().then(d => (typeof d.sk === 'string' ? hexToBytes(d.sk) : undefined));
-      if (!sk || this.cloud) return;
+      if (!sk || !this.enabled || this.cloud) return;
       this.cloud = new Cloud(this.base.replace(/^http/, 'ws') + 'cloud', sk);
       this.cloud.onState = (s: CloudState) => {
         this.fire('cloud', s);
@@ -214,7 +218,7 @@ export class WebEngine {
     });
     const on = (ev: string) => (d: object) => this.fire(ev, { stream: id, ...d });
     const ear = new LiveEar(
-      () => (this.full ? this.cloud : undefined),
+      () => (this.mic ? this.cloud : undefined),
       detector(new SileroNet(await this.net)),
       langs,
       () => this.lore.hearing(langs).names.slice(0, 60),

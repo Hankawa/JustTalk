@@ -38,6 +38,8 @@ export interface Caps {
   says?: Lang[];
   power: number;
   /** each sentence costs money, because a hosted service does the work */ paid?: boolean;
+  /** Understands computer-first assignment; browser cloud is only a fallback. */ localFirst?: boolean;
+  fallback?: boolean;
   /** shares the work between several helpers (0.4.0 and later) */ spread?: boolean;
   /** its owner wants other computers to do the work for others first */ busy?: boolean;
   /** 0.4.8 and later: helpers keep their work while others come, and come from the same side of the border first (plan.ts) */ stay?: boolean;

@@ -278,3 +278,7 @@ node test/e2e/web.mjs "--exe=<JustChat.exe>"          # 单独一项
 - 浏览器数据没有加密保存，能使用这台设备的人可以读取。
 - 浏览器可能清掉身份（Safari 七天没打开、磁盘紧张、清除网站数据）。设置完成后 Chrome、Edge、Safari 静默请求持久存储（`navigator.storage.persist()`）；Firefox 会弹窗询问，所以只在保存身份卡时请求（研究 35）。
 - 信任部署者：网页代码每次由服务器提供，服务器被攻破时可以替换代码。桌面端没有这个风险。
+
+### 0.6.35
+
+Sharing a pair of earbuds requires the desktop recognition, translation and voice models. The browser does not offer this local session or substitute cloud processing. In online calls a browser with cloud permission checks for a computer that can translate each direction, including to captions alone. Automatic message translation tries an eligible computer that already has the message before resorting to cloud translation after five seconds without a reply.

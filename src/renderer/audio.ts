@@ -72,7 +72,7 @@ interface Voice {
 export class Mixer {
   ctx: AudioContext;
   private master: GainNode;
-  private ready: Promise<void>;
+  readonly ready: Promise<void>;
   private voices = new Map<string, Voice>();
   private mic?: {
     stream: MediaStream;

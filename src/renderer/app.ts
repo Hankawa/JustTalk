@@ -7,7 +7,7 @@ import { EngineClient, jt, type CardInfo, type CloudState, type Source } from '.
 import { FPS, Screens, type ScreenKind, type ScreenMode } from '../net/screens.ts';
 import { feedOf } from './feed.ts';
 import { Interpreter, type Line, type WirePiece } from '../net/interpreter.ts';
-import { assignee, duties, type Member, type VoiceShare } from '../net/plan.ts';
+import { assignee, cloudDemand, duties, type Member, type VoiceShare } from '../net/plan.ts';
 import { Mesh, type PeerStats } from '../net/mesh.ts';
 import { generic } from '../shared/voices.ts';
 import { DEFAULT_RELAYS, Signal, type Envelope, type RelayState } from '../net/signal.ts';
@@ -1058,6 +1058,8 @@ export class App {
     const raw = await this.ai.caps().catch(() => NO),
       c: Caps = {
         ...raw,
+        localFirst: true,
+        ...(jt.web && raw.paid ? { fallback: true } : {}),
         spread: true,
         stay: true,
         zone: ZONE,
@@ -1133,6 +1135,7 @@ export class App {
     this.mesh?.sendAll(this.card());
     this.loreSoon();
     if (p.hears && this.state.call) {
+      this.lostSoon();
       this.ai.closeStream('self');
       this.openSelf();
     }
@@ -1992,7 +1995,7 @@ export class App {
     await this.startEngine();
   }
   private get canText() {
-    return this.caps.translate || !!jt.web?.canText();
+    return jt.web ? this.state.set.cloud && jt.web.canText() : this.caps.translate;
   }
   /** Messages that came in while nothing could translate them. */
   private async catchUp() {
@@ -2002,6 +2005,7 @@ export class App {
       const todo = l.slice(-30).filter(m => !m.mine && !m.out && m.at > recent && this.foreign(m.text));
       if (todo.length) await this.pushLore({ kind: 'friend', id: pk });
       for (const m of todo) {
+        if (this.tryComputer(pk, m.id, m.text)) continue;
         const out = await this.translateText(m.text, this.aroundDm(pk, m.id));
         if (out) this.patchDm(pk, m.id, { out });
       }
@@ -2027,7 +2031,7 @@ export class App {
     const i = l.findIndex(m => m.id === id),
       m = l[i],
       about = b.slice(0, 500);
-    if (!m || this.caps.paid || speechUnits(m.text) >= 32) return { about };
+    if (!m || jt.web || this.caps.paid || speechUnits(m.text) >= 32) return { about };
     const who = [...new Set(l.slice(Math.max(0, i - 2), i + 1).map(x => x.who))],
       context = l
         .slice(Math.max(0, i - 2), i)
@@ -2058,7 +2062,7 @@ export class App {
     if (s?.kind === 'friend') {
       const f = this.friend(s.id);
       // notes are between the two of us, and an introduction was written for friends: neither goes to a paid service
-      if (this.caps.paid) return '';
+      if (jt.web || this.caps.paid) return '';
       return [own, f?.got?.about].filter(Boolean).join(' ') || (f?.bio ? `对方的自我介绍：${f.bio.slice(0, 200)}` : '');
     }
     return own;
@@ -2136,7 +2140,7 @@ export class App {
       f = s?.kind === 'friend' ? this.friend(s.id) : undefined,
       g = s?.kind === 'group' ? this.state.groups.find(x => x.secret === s.id) : undefined,
       me = this.state.me;
-    const paid = this.caps.paid,
+    const paid = !!jt.web || this.caps.paid,
       people = new Map<string, LoreInput['people'][number]>(),
       add = (id: string, name: string, lang: Lang | undefined, aka: string[] = [], away = false) => {
         if (name && name !== '…' && !people.has(id))
@@ -2871,6 +2875,7 @@ export class App {
               this.notify(this.nameOf(from), m.text, { k: 'dm', pk: from }, this.friend(from)?.av);
             if (m.x?.v && file && !m.text) void this.hearVoice({ k: 'd', pk: from }, m.id, file, from);
             if (file && m.text === fileLine(file)) break;
+            if (this.tryComputer(from, m.id, m.text)) break;
             void (this.state.call ? Promise.resolve() : this.pushLore({ kind: 'friend', id: from }))
               .then(() => this.translateText(m.text, this.aroundDm(from, m.id)))
               .then(out => {
@@ -3258,7 +3263,7 @@ export class App {
     if (from.length) this.pictures.want(from[this.picTry++ % from.length], m.p, groupProof(g.secret), true);
   }
   private async translateGroup(secret: string, m: GroupMsg) {
-    if (!m.text || !this.foreign(m.text)) return;
+    if (!m.text || !this.foreign(m.text) || this.tryComputer(m.who, m.id, m.text, secret)) return;
     if (!this.state.call) await this.pushLore({ kind: 'group', id: secret });
     const g = this.group(secret),
       out = await this.translateText(m.text, g && this.aroundGroup(g, m));
@@ -3782,10 +3787,20 @@ export class App {
   private able = new Map<string, number>();
   /** message -> who was asked to translate it */
   private asked = new Map<string, string>();
+  /** Reuse the existing message-id-only request. Never forward a private message to a third person. */
+  private tryComputer(author: string, id: string, text: string, group?: string) {
+    if (!jt.web || !this.canText || !this.foreign(text)) return false;
+    if (this.asked.has(id)) return true;
+    return !!this.askOut(author, id, text, group, true);
+  }
   /** The author of a message knows what it says, so asking them gives nothing away. In a group, a friend who has the same message will do as well. */
-  private askOut(author: string, id: string, text: string, group?: string) {
-    if (!this.foreign(text) || this.canText || this.asked.has(id)) return;
-    const can = (pk: string) => (this.able.get(pk) ?? 0) > 0 && pk !== this.state.me.pk,
+  private askOut(author: string, id: string, text: string, group?: string, first = false) {
+    if (!this.foreign(text) || (!first && this.canText) || this.asked.has(id)) return;
+    const can = (pk: string) => {
+        if (pk === this.state.me.pk) return false;
+        const member = this.talk?.members.get(pk);
+        return (member?.connected && member.caps.translate && !member.caps.paid) || (this.able.get(pk) ?? 0) > 0;
+      },
       to = can(author)
         ? author
         : group && this.around(group).find(pk => can(pk) && this.friend(pk)?.state === 'friend');
@@ -3793,7 +3808,29 @@ export class App {
     this.asked.set(id, to);
     const m = { t: 'trq', id, to: this.state.me.hears[0], ...(group ? { g: groupProof(group) } : {}) };
     this.signal.send(to, m, 15e3);
-    setTimeout(() => this.asked.delete(id), 30e3); // may be asked again when they come back
+    setTimeout(
+      async () => {
+        if (this.asked.get(id) !== to) return;
+        this.asked.delete(id);
+        if (!first || !jt.web || !this.canText || this.state.me.hears[0] !== m.to) return;
+        const find = () =>
+          group
+            ? this.state.gmsgs[group]?.find(x => x.id === id && x.who === author)
+            : (this.state.dms[author]?.find(x => x.id === id && !x.mine) ??
+              this.state.call?.chat.find(x => x.id === id && x.who === author));
+        const msg = find();
+        if (!msg || msg.out || msg.text !== text) return;
+        const out = await this.translateText(text);
+        if (!out || find()?.text !== text || this.state.me.hears[0] !== m.to) return;
+        if (group) this.putOut(group, id, out);
+        else {
+          this.patchDm(author, id, { out });
+          this.patchChat(id, out);
+        }
+      },
+      first ? 5000 : 30000,
+    );
+    return true;
   }
   /** Somebody's computer can do more or less than before: what has been waiting for it? */
   private ableNow(pk: string, n: number) {
@@ -3842,8 +3879,14 @@ export class App {
   }
   private lostTimer?: any;
   private lostSoon() {
-    clearTimeout(this.lostTimer);
-    if (this.state.call) this.lostTimer = setTimeout(() => this.lookAround(), 2500);
+    if (!this.state.call) return;
+    if (jt.web && this.state.cloud?.busy && this.talk)
+      this.useCloud(cloudDemand([...this.talk.members.values()], this.state.me.pk));
+    // Bound the initial wait even if peers keep announcing status changes.
+    this.lostTimer ??= setTimeout(() => {
+      this.lostTimer = undefined;
+      this.lookAround();
+    }, 1500);
   }
   /** Can everybody here be understood, and can I understand them? If not, see whether a friend's computer is free to help. */
   private lookAround() {
@@ -3856,7 +3899,7 @@ export class App {
     const lost = all.some(
       p => p !== me && ((apart(p, me) && !assignee(p, me, all)) || (apart(me, p) && !assignee(me, p, all))),
     );
-    this.useCloud(this.needCloud(all, me));
+    this.useCloud(cloudDemand(all, me.id));
     // how many other people this computer translates for, so that its owner knows and can hold back
     const serving = new Set(all.flatMap(s => duties(me.id, s, all).flatMap(d => d.to)).filter(id => id !== me.id)).size;
     if (serving !== (c.serving ?? 0)) this.patchCall({ serving });
@@ -3936,16 +3979,6 @@ export class App {
     void jt.log(line).catch(() => {});
   }
   // ---- the paid service, for browsers when nobody else can do it ------------------------------------------------------------------
-  private cloudTimer?: any;
-  /** Would I be without a translated voice, or not understood, if it depended on computers alone? Other people's paid service does not count: everybody pays
-   *  for themselves, and two of them must not switch each other off. */
-  private needCloud(all: Member[], me: Member): boolean {
-    const free = all.map(m => (m === me || m.caps.paid ? { ...m, caps: { ...NO, spread: m.caps.spread } } : m)),
-      i = free.find(m => m.id === me.id)!;
-    return free.some(
-      p => p !== i && ((apart(p, i) && !assignee(p, i, free)?.audio) || (apart(i, p) && !assignee(i, p, free)?.audio)),
-    );
-  }
   /** The community cloud of our server, as the browser version and the desktop program know it. */
   private desktopCloud?: { by: string; voices: boolean; ours?: boolean };
   cloudInfo() {
@@ -3976,8 +4009,7 @@ export class App {
     } else await this.ai.useCloud();
     void this.lookCloud();
   }
-  /** Starts at once, stops only after a while: somebody may just be reconnecting. */
-  private useCloud(full = false) {
+  private useCloud(demand = { full: false, mic: false }) {
     if (!jt.web) {
       // chosen on this computer: it works whenever there is a call, like the computer's own engine would
       if (this.ai.onCloud) {
@@ -3987,15 +4019,11 @@ export class App {
       }
       return;
     }
-    const on = this.state.set.cloud && !!jt.web.cloud(),
-      go = (f: boolean) => {
-        clearTimeout(this.cloudTimer);
-        this.cloudTimer = undefined;
-        if (!!this.state.cloud?.busy !== f && this.state.cloud) this.up({ cloud: { ...this.state.cloud, busy: f } });
-        void this.ai.call('cloud', { on, full: f }).catch(() => {});
-      };
-    if (!on || full || !this.state.cloud?.busy || !this.state.call) return go(on && full && !!this.state.call);
-    this.cloudTimer ??= setTimeout(() => go(false), 10e3);
+    const on = this.state.set.cloud && !!jt.web.cloud();
+    const full = on && demand.full && !!this.state.call;
+    const busy = full && !!this.state.cloud?.up && !this.state.cloud.no;
+    if (this.state.cloud && !!this.state.cloud.busy !== busy) this.up({ cloud: { ...this.state.cloud, busy } });
+    void this.ai.call('cloud', { on, full, mic: full && demand.mic }).catch(() => {});
   }
   async redeem(code: string) {
     this.setSetting(jt.web ? { cloud: true } : { cloudSelf: true });
@@ -5322,6 +5350,8 @@ export class App {
     this.senders.clear();
     this.mixer.onMic = () => {};
     jt.inCall(false);
+    clearTimeout(this.lostTimer);
+    this.lostTimer = undefined;
     const back = this.state.view.k === 'call',
       group = this.group(c.group);
     this.up({ call: undefined, rate });
@@ -5918,6 +5948,7 @@ export class App {
         if (p) this.pictures.want(id, p, undefined, true);
         if (!text) break;
         const dm = c.with === id && this.putDm(id, { id: mid, mine: false, text, at: Date.now() });
+        if (this.tryComputer(id, mid, text)) break;
         void this.translateText(text).then(out => {
           if (!out) return this.askOut(id, mid, text);
           this.patchChat(mid, out);

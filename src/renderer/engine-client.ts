@@ -201,6 +201,9 @@ export class EngineClient {
     void jt.engineLink();
   }
   private attach(p: MessagePort, close: boolean) {
+    const previous = this.pair;
+    this.pair = undefined;
+    previous?.lost();
     if (close) this.port?.close();
     for (const w of this.wait.values()) w.no(new Error('engine-restarted'));
     this.wait.clear();
@@ -226,7 +229,45 @@ export class EngineClient {
   get onCloud() {
     return !!this.own;
   }
+  // A local conversation never enters call listeners (including diagnostics).
+  // Discard late events even if another conversation has already started.
+  private pair?: { id: string; piece(p: Piece): void; draft(s: string): void; lost(): void };
+  localPair(piece: (p: Piece) => void, draft: (s: string) => void, lost: () => void) {
+    const port = this.port;
+    if (jt.web || this.onCloud || !port || this.pair) throw new Error('local-only');
+    const id = 'pair:' + crypto.randomUUID();
+    this.pair = { id, piece, draft, lost };
+    const active = () => this.port === port && this.pair?.id === id && !this.onCloud;
+    // Dispatch synchronously on the original port. A cloud switch must never
+    // redirect a request that was awaiting the engine link.
+    const send = <T>(m: string, a: unknown, pcm?: (x: Int16Array) => void) =>
+      active() ? this.post<T>(m, a, pcm) : Promise.reject(new Error('ended'));
+    return {
+      open: (langs: Lang[]) => send<boolean>('openStream', { id, expressive: false, langs }),
+      push: (pcm: Float32Array) => {
+        if (active()) port.postMessage({ push: id, pcm });
+      },
+      translate: (text: string, src: Lang, to: Lang) =>
+        send<string>('translate', { text: forTranslation(text), to, o: { src } }),
+      say: (text: string, lang: Lang, spk: string, pcm: (x: Int16Array) => void) =>
+        send('speak', { id, text, lang, spk }, pcm),
+      close: () => {
+        if (!active()) return;
+        void send('cancelSpeak', { id }).catch(() => {});
+        void send('closeStream', { id }).catch(() => {});
+        this.pair = undefined;
+      },
+    };
+  }
   private got(m: any) {
+    if (m.ev && typeof m.d?.stream === 'string' && m.d.stream.startsWith('pair:')) {
+      if (this.pair?.id === m.d.stream) {
+        if (m.ev === 'piece') this.pair?.piece(m.d);
+        if (m.ev === 'partial') this.pair?.draft(m.d.text);
+        if (m.ev === 'dropped') this.pair?.draft('');
+      }
+      return;
+    }
     if (m.ev) return this.fire(m.ev, m.d);
     const w = this.wait.get(m.i);
     if (!w) return;
@@ -249,6 +290,9 @@ export class EngineClient {
   }
   async call<T = any>(m: string, a?: any, pcm?: (p: Int16Array) => void, transfer: Transferable[] = []): Promise<T> {
     await this.linked;
+    return this.post<T>(m, a, pcm, transfer);
+  }
+  private post<T>(m: string, a?: unknown, pcm?: (p: Int16Array) => void, transfer: Transferable[] = []) {
     return new Promise<T>((ok, no) => {
       const i = ++this.n;
       this.wait.set(i, { ok, no, pcm });

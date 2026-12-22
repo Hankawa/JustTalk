@@ -2,6 +2,12 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.35 – 2026-12-22
+
+- Desktop face-to-face mode routes local translation to opposite earbuds after a stereo check and consent. Generic voices only.
+- Browser community cloud now accepts local captions, releases covered routes promptly and asks eligible computers for messages first. Mixed versions retain the previous assignment rule.
+- New checks in test/e2e/pair.mjs, pair-unit.mjs and cloud-fallback.mjs.
+
 ## 0.6.34 – 2026-12-22
 
 Patch. Optional encrypted voice sync. No changes to calls or peer messages.

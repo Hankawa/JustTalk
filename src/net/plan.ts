@@ -22,8 +22,40 @@ const full = (m: Member, l: Lang | undefined) => m.caps.hear && writes(m, l) && 
 const texty = (m: Member, l: Lang | undefined) => m.caps.hear && writes(m, l);
 /** A paid service belongs to a company. It only ever hears the person who agreed to that, never somebody else in the call. */
 const mayHear = (m: Member, s: Member) => m.id === s.id || s.caps.hear || !m.caps.paid;
+/** Remove cloud capacity without losing language, version and load information. */
+function computers(all: Member[]) {
+  return all.map(m =>
+    m.caps.paid ? { ...m, caps: { ...m.caps, hear: false, translate: false, speak: false, power: 0 } } : m,
+  );
+}
+/** Browser: never upload a microphone just because a different direction needs translation. */
+export function cloudDemand(all: Member[], id: string) {
+  const free = computers(all.filter(m => m.connected || m.id === id));
+  const self = free.find(m => m.id === id);
+  if (!self?.hears.length) return { full: false, mic: false };
+  let full = false,
+    mic = false;
+  for (const p of free) {
+    if (p === self || !p.hears.length) continue;
+    if (needs(self.hears[0], p) && !assign(self, p, free)) mic = true;
+    if (needs(p.hears[0], self) && !assign(p, self, free)) full = true;
+  }
+  return { full: full || mic, mic };
+}
 /** The member who turns `s`'s speech into `l`'s language. Listener first (cost stays with who benefits, text is tiny), then the speaker, then the strongest helper. */
 export function assignee(s: Member, l: Member, all: Member[]): { id: string; audio: boolean } | undefined {
+  // A cloud-enabled browser can have one uncovered route and several covered
+  // ones. All peers must agree on assignment, including during rolling updates.
+  if ((s.caps.fallback || l.caps.fallback) && all.every(m => m.caps.localFirst)) {
+    const free = computers(all),
+      a = free.find(m => m.id === s.id),
+      b = free.find(m => m.id === l.id);
+    const local = a && b && assign(a, b, free);
+    if (local) return local;
+  }
+  return assign(s, l, all);
+}
+function assign(s: Member, l: Member, all: Member[]) {
   const to = l.hears[0];
   if (s.voiceShare === 'self' && full(s, to)) return { id: s.id, audio: true }; // "my voice never leaves this computer"
   if ((full(l, to) && mayHear(l, s)) || (writes(l, to) && speaks(l, to) && s.caps.hear))

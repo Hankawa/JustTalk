@@ -1010,5 +1010,17 @@
   "keep.signin": "Đăng nhập bằng passkey",
   "keep.offer": "Tài khoản của bạn chỉ có trong trình duyệt này. Hãy giữ nó để không mất nếu trình duyệt quên.",
   "keep.mail.subject": "Liên kết đăng nhập JustChat của tôi",
-  "keep.mail.body": "Mở liên kết này để đăng nhập JustChat với tư cách {a}:\n{b}\n\nAi đọc được email này đều có thể đăng nhập với tư cách là bạn. Nếu bị lộ, hãy dùng mã khôi phục để chuyển sang danh tính mới."
+  "keep.mail.body": "Mở liên kết này để đăng nhập JustChat với tư cách {a}:\n{b}\n\nAi đọc được email này đều có thể đăng nhập với tư cách là bạn. Nếu bị lộ, hãy dùng mã khôi phục để chuyển sang danh tính mới.",
+  "pair.title": "Dùng chung tai nghe",
+  "pair.left": "Tai trái · L",
+  "pair.right": "Tai phải · R",
+  "pair.help": "Mỗi người đeo một bên. Chọn ngôn ngữ mình nói và nghe rồi thử âm từng bên. Luân phiên nói từng câu ngắn. Hướng dịch dựa vào ngôn ngữ nên hãy tránh nơi có người khác trò chuyện.",
+  "pair.agree": "Âm thử chỉ phát ở đúng bên. Cả hai đồng ý dùng mic để dịch trên máy này và đọc bằng giọng mặc định trong cuộc trò chuyện này. Không lưu bản ghi hay tạo dấu giọng nói.",
+  "pair.start": "Bắt đầu trò chuyện",
+  "pair.end": "Kết thúc trò chuyện",
+  "pair.starting": "Đang bật mic…",
+  "pair.live": "Đang nghe · Chỉ trên máy này · Tối đa 30 phút",
+  "pair.local": "Chuyển sang chế độ cục bộ và đợi các mô hình nhận dạng, dịch và đọc sẵn sàng.",
+  "pair.error": "Kiểm tra mic, tai nghe stereo và mô hình trên máy rồi thử âm lại.",
+  "pair.repeat": "Không nghe rõ hoặc đang bận dịch. Hãy lần lượt nói lại."
 }

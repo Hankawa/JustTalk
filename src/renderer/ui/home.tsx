@@ -1,3 +1,4 @@
+import { PairEntry } from './pair.tsx';
 // The first screen: who is here, and the four things one can do about it.
 import { roomOf } from '../../net/place.ts';
 import { app } from '../app.ts';
@@ -66,6 +67,7 @@ export function Home({ ask }: { ask: Ask }) {
   return (
     <section className="page home">
       <Tiles ask={ask} />
+      {!s.call && !s.incoming && <PairEntry />}
       <MoveHint />
       <NewsCards />
       {!!live.length && (

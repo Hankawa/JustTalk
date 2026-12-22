@@ -1010,5 +1010,17 @@
   "keep.signin": "Sign in with a passkey",
   "keep.offer": "Your account exists only in this browser. Keep it, so it is not lost if the browser forgets it.",
   "keep.mail.subject": "My JustChat sign-in link",
-  "keep.mail.body": "Open this link to sign in to JustChat as {a}:\n{b}\n\nAnyone who can read this email can sign in as you. If it leaks, use your recovery code to move to a new identity."
+  "keep.mail.body": "Open this link to sign in to JustChat as {a}:\n{b}\n\nAnyone who can read this email can sign in as you. If it leaks, use your recovery code to move to a new identity.",
+  "pair.title": "Share headphones",
+  "pair.left": "Left ear · L",
+  "pair.right": "Right ear · R",
+  "pair.help": "Wear one earbud each. Choose the language you speak and hear, then test each side. Take turns speaking in short sentences. Direction depends on language, so avoid other conversations nearby.",
+  "pair.agree": "Each test played on the correct side only. We both agree to use the mic for local translation with a generic voice this time. No recordings are saved or voiceprints created.",
+  "pair.start": "Start conversation",
+  "pair.end": "End conversation",
+  "pair.starting": "Opening microphone…",
+  "pair.live": "Listening · On this computer · Up to 30 minutes",
+  "pair.local": "Switch to local mode and wait for recognition, translation and speech models to be ready.",
+  "pair.error": "Check your mic, stereo headphones and local models, then test both sides again.",
+  "pair.repeat": "Unclear speech or translator busy. Please take turns and repeat."
 }
