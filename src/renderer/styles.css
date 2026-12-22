@@ -4550,3 +4550,10 @@ dialog .dlg > input.fwdq {
   gap: 4px 12px;
   margin-top: 4px;
 }
+
+.voice-sync {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}

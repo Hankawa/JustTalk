@@ -238,11 +238,17 @@ const PERSONAL = [
 const TALKS = ['dms', 'gmsgs'] as const;
 const LOCAL_SETTINGS = ['mic', 'spk', 'device', 'micGain', 'volume'];
 type Db = Record<string, any>;
-export function pack(db: Db, talks: boolean): Db {
+/** Account recovery must never act as another voice sync channel, even with a pre-upgrade box. */
+export function withoutVoice(db: Db) {
+  delete db.voice;
+  delete db.learned;
+  return db;
+}
+export function pack(db: Db, talks: boolean, recovery = false): Db {
   const o: Db = {};
   for (const k of [...PERSONAL, ...(talks ? TALKS : [])]) if (db[k] !== undefined) o[k] = db[k];
   o.settings = Object.fromEntries(Object.entries(db.settings ?? {}).filter(([k]) => !LOCAL_SETTINGS.includes(k)));
-  return o;
+  return recovery ? withoutVoice(o) : o;
 }
 /** Only the pictures of people and groups that are in the card. */
 export function usePictures(db: Db, all: Record<string, string>): Record<string, string> {

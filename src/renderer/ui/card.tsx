@@ -531,7 +531,11 @@ function SaveCard({ close }: { close: () => void }) {
   );
 }
 /** A card was chosen or dropped onto the window. */
-export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity' }> & { pw?: string; go?: Go } }) {
+export function CardDialog({
+  info,
+}: {
+  info: Extract<CardInfo, { kind: 'identity' }> & { pw?: string; recovery?: boolean; go?: Go };
+}) {
   const s = useApp(),
     t = useT(),
     [pw, setPw] = useState(''),
@@ -545,7 +549,7 @@ export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity
   // a sign-in link carries the password: straight to "who is this"
   useEffect(() => {
     if (!info.pw) return;
-    void jt.cardOpen(info.pw).then(r => ('error' in r ? setErr('card.e.' + r.error) : setWho(r)));
+    void jt.cardOpen(info.pw, info.recovery).then(r => ('error' in r ? setErr('card.e.' + r.error) : setWho(r)));
   }, [info.pw]);
   if (info.pw && !who)
     return (
@@ -613,7 +617,7 @@ export function CardDialog({ info }: { info: Extract<CardInfo, { kind: 'identity
         onSubmit={async e => {
           e.preventDefault();
           setBusy(true);
-          const r = await jt.cardOpen(pw);
+          const r = await jt.cardOpen(pw, info.recovery);
           setBusy(false);
           if ('error' in r) setErr('card.e.' + r.error);
           else setWho(r);

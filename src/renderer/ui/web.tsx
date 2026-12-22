@@ -295,7 +295,7 @@ export function WebVoice() {
         <div className="acts">
           <span className="good">
             <I n="check" s={17} />
-            {t('voice.learned', { a: s.voice.n })}
+            {s.voice.synced && !s.voice.n ? t('vs.restored') : t('voice.learned', { a: s.voice.n })}
           </span>
           <button className="btn text bad" onClick={() => void app.deleteVoice()}>
             {t('voice.delete')}

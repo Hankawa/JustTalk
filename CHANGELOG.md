@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.34 – 2026-12-22
+
+Patch. Optional encrypted voice sync. No changes to calls or peer messages.
+
+- Privacy settings offer account-wide voice sync, pause and server erasure on supported servers. Sharing with people on a call remains separate.
+- Automatic recovery excludes voice data. After an updated client rewrites a recovery box, older clients can still read it but must update before refreshing it.
+
 ## 0.6.33 – 2026-12-22
 
 Patch. No protocol, identity, model or storage changes.

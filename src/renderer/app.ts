@@ -1,3 +1,4 @@
+import { voiceRequest, type VoiceOp, type Slot } from '../net/voice-sync.ts';
 // Application state and behaviour. The UI only reads `state` and calls methods here.
 import { ClipReceiver, ClipSender, Mixer, speechTail } from './audio.ts';
 import { Knowledge, narrow } from './knowledge.ts';
@@ -442,6 +443,7 @@ export interface State {
   lending?: { for: string; names: string[]; since: number };
   /** an identity card waiting for its password */
   cardIn?: Extract<CardInfo, { kind: 'identity' }> & {
+    recovery?: boolean;
     /** came by a sign-in link: its password, nothing to type */ pw?: string;
     /** and a call to go on with once it is in use (0.6.6) */ go?: Go;
   };
@@ -470,7 +472,12 @@ export interface State {
   relays: RelayState[];
   call?: Call;
   incoming?: { from: string; secret: string; name: string; at: number };
-  voice?: { id: string; /** sentences learned from */ n: number; /** only learned, never recorded */ only: boolean };
+  voice?: {
+    id: string;
+    /** sentences learned from */ n: number;
+    /** only learned, never recorded */ only: boolean;
+    synced?: boolean;
+  };
   toast?: { text: string; kind: 'info' | 'bad'; n: number };
   /** transcripts kept on this computer, newest first; and the one of the call that just ended */ records: RecordHead[];
   kept?: { id: string; n: number };
@@ -478,6 +485,7 @@ export interface State {
   /** a friend code that came with a link */ adding?: string;
   /** when the identity card was last saved; only kept in browsers, which may forget everything */ cardAt?: number;
   /** the account is kept on our server, sealed (net/keep.ts, 0.6.24): when it was last written, and whether a passkey holds its key */
+  voiceSync?: Partial<Slot> & { busy?: boolean; error?: boolean };
   keeping?: { at?: number; passkey: boolean };
   info?: Awaited<ReturnType<typeof jt.info>>;
   busy?: string;
@@ -803,6 +811,7 @@ export class App {
     this.sk = typeof db.sk === 'string' ? hexToBytes(db.sk) : generateSecretKey();
     if (!db.sk) await jt.save('sk', bytesToHex(this.sk));
     const pk = getPublicKey(this.sk);
+    this.voiceLocal = db.voiceLocal?.pk === pk ? db.voiceLocal : undefined;
     this.voice = db.voice?.v === 2 ? db.voice : undefined;
     // a voice recorded with an earlier version is where learning starts
     this.learned = db.learned ?? (this.voice ? fromRecording(this.voice.spk) : undefined);
@@ -904,6 +913,7 @@ export class App {
     this.bindShare();
     this.bindFiles();
     this.signal = new Signal(this.sk, this.relayUrls(), { uncounted: this.uncounted, about: this.hello });
+    setTimeout(() => void this.syncVoice(), 5500);
     setTimeout(() => this.sendStats(), 20e3);
     // whether our server can explain pictures; the page's own settings arrive a moment after it opens
     setTimeout(() => void this.homeOffers().then(o => ((this.picOffered = !!o.pic), this.up({}))), 4000);
@@ -1096,7 +1106,12 @@ export class App {
   }
   private voiceInfo() {
     return this.voice
-      ? { id: this.voice.id, n: this.learned?.n ?? 0, only: !!this.learned && !this.learned.rec }
+      ? {
+          id: this.voice.id,
+          n: this.learned?.n ?? 0,
+          synced: this.voiceLocal?.imported === this.voice.id,
+          only: !!this.learned && !this.learned.rec,
+        }
       : undefined;
   }
   setProfile(
@@ -1136,6 +1151,7 @@ export class App {
   }
   finishOnboarding() {
     this.up({ onboarded: true });
+    void this.syncVoice();
     void jt.save('onboarded', true);
     // a guess from this device's language is stored now, so that an identity card or another device carries it; the given name too
     void jt.save('hears', this.state.me.hears);
@@ -1171,6 +1187,8 @@ export class App {
         this.refreshForeign(x.id);
       }
     if (p.relays || p.publicRelays !== undefined) {
+      if (!this.mayAskHome) this.up({ voiceSync: undefined });
+      else void this.syncVoice();
       this.signal.setRelays(this.relayUrls());
       this.signal.setMailboxes(this.mailboxes());
     }
@@ -1348,6 +1366,79 @@ export class App {
   }
 
   // ---- my voice ---------------------------------------------------------------------------------------------------------
+  // Sync permission belongs to the account. A local snapshot never grants permission to write.
+  private pendingEnrol?: { id?: string; rev: string };
+  private voiceBusy = false;
+  private slot?: Slot;
+  private voiceLocal?: { pk: string; rev?: string; id?: string; skip?: boolean; imported?: string };
+  async syncVoice(op: VoiceOp = 'read') {
+    if (!this.state.onboarded || !this.mayAskHome) return;
+    if (this.voiceBusy) {
+      if (op === 'replace' && this.slot?.on) this.pendingEnrol = { id: this.voice?.id, rev: this.slot.rev };
+      return;
+    }
+    const base = jt.web?.base ?? WEB_HOME,
+      pk = getPublicKey(this.sk),
+      current = this.voice;
+    const prev = this.slot;
+    if (op !== 'read' && !prev) return;
+    if ((op === 'enable' || op === 'replace') && !this.voiceOpen(op)) return;
+    if (op === 'replace' && !current) return;
+    this.voiceBusy = true;
+    try {
+      if (!(await this.homeOffers()).voiceSync || !this.mayAskHome) return;
+      if ((op === 'enable' || op === 'replace') && current !== this.voice) throw Error('changed');
+      this.up({ voiceSync: { ...prev, busy: true } });
+      const { state, profile } = await voiceRequest(base, this.sk, op, prev, current);
+      if (pk !== getPublicKey(this.sk) || !this.mayAskHome) return;
+      this.slot = state;
+      const local = this.voiceLocal;
+      // A restored profile never grants new permission to share it with peers.
+      if (
+        profile &&
+        this.voice === current &&
+        !this.state.call &&
+        ((!current && !local?.skip) ||
+          (local?.id === current?.id && local?.rev && local.rev !== state.rev && current?.id !== profile.id)) &&
+        (op === 'read' || (op === 'enable' && prev?.stored))
+      ) {
+        clearTimeout(this.learnSave);
+        this.voice = profile;
+        this.voiceLocal = { pk, rev: state.rev, id: profile.id, imported: profile.id };
+        this.learned = { ...fromRecording(profile.spk), rec: false };
+        await jt.save('learned', this.learned);
+        if (this.voice === profile) await jt.save('voice', profile);
+        this.up({ voice: this.voiceInfo() });
+        this.syncSelf();
+      }
+      if (
+        profile &&
+        this.voice?.spk === profile.spk &&
+        this.voice.id === profile.id &&
+        (local?.rev !== state.rev || local.id !== profile.id)
+      ) {
+        this.voiceLocal = { pk, rev: state.rev, id: profile.id, imported: this.voiceLocal?.imported };
+        await jt.save('voiceLocal', this.voiceLocal);
+      }
+      this.up({ voiceSync: { ...state, error: state.on && !profile } });
+      if (op === 'erase') this.toast('vs.erased');
+      if ((op === 'enable' || op === 'erase') && this.kept) void this.keepWrite(true);
+    } catch {
+      this.up({ voiceSync: { ...this.slot, error: true } });
+    } finally {
+      this.voiceBusy = false;
+      const pending = this.pendingEnrol;
+      this.pendingEnrol = undefined;
+      if (
+        pending &&
+        pending.id === this.voice?.id &&
+        pending.rev === this.slot?.rev &&
+        this.slot.on &&
+        !this.state.voiceSync?.error
+      )
+        void this.syncVoice('replace');
+    }
+  }
   async enrol(pcm: Float32Array) {
     const r = await this.ai.enrol(pcm, this.state.me.hears);
     this.voice = r.profile;
@@ -1356,12 +1447,15 @@ export class App {
     this.up({ voice: this.voiceInfo() });
     this.syncSelf();
     this.shareVoice();
+    void this.syncVoice('replace');
     return r;
   }
   private learned?: Learned;
   private learnSave?: any;
   /** May others have a description of my voice? Only after recording one on purpose or answering the question; learning it is no permission to pass it on. */
-  private voiceOpen() {
+  private voiceOpen(forSync?: VoiceOp) {
+    // Separate, explicit cross-device consent. Never grants in-call sharing.
+    if (forSync) return forSync === 'enable' || (forSync === 'replace' && !!this.slot?.on);
     const s = this.state.set;
     return s.voiceShare === 'all' && (!!this.learned?.rec || s.voiceAsked);
   }
@@ -1396,6 +1490,8 @@ export class App {
   }
   async deleteVoice() {
     this.voice = this.learned = undefined;
+    this.voiceLocal = { pk: getPublicKey(this.sk), skip: true };
+    await jt.save('voiceLocal', this.voiceLocal);
     await Promise.all([jt.save('voice', null), jt.save('learned', null)]);
     this.up({ voice: undefined });
     this.setSetting({ voiceAsked: false }); // a new voice is a new question
@@ -1496,7 +1592,7 @@ export class App {
   private homeConf?: Promise<{ drop?: boolean; feedback?: string }>;
   /** What our server offers besides relaying: files that wait for somebody, where feedback goes. The desktop asks once, when it needs it, and not
    *  at all when it uses no servers of ours (AGENTS.md, principle 1). */
-  homeOffers(): Promise<{ drop?: boolean; feedback?: string; pic?: boolean }> {
+  homeOffers(): Promise<{ drop?: boolean; feedback?: string; pic?: boolean; voiceSync?: boolean }> {
     if (jt.web) return Promise.resolve(jt.web.home());
     if (!this.mayAskHome) return Promise.resolve({});
     return (this.homeConf ??= fetch(WEB_HOME + 'config.json', { signal: AbortSignal.timeout(6000) })
@@ -1504,6 +1600,7 @@ export class App {
       .then(j => ({
         drop: !!j?.drop,
         ...(typeof j?.feedback === 'string' ? { feedback: j.feedback } : {}),
+        ...(j?.voiceSync ? { voiceSync: true } : {}),
         ...(j?.pic ? { pic: true } : {}),
       }))
       .catch(() => {
@@ -4428,8 +4525,7 @@ export class App {
         utf8(
           JSON.stringify([
             [m.name, m.hue, m.av, m.face, m.bio, m.hears, m.learning, m.aka, m.words, m.rk, m.dnd],
-            this.voice?.id,
-            this.learned?.n,
+            'account-only-v1',
             s.friends.map(f => [f.pk, f.state, f.note, f.name]),
             s.groups.map(g => [g.secret, g.name, g.founder?.pk, g.metaAt, (g.recs ?? []).length]),
             [...this.revoked],
@@ -4470,7 +4566,7 @@ export class App {
       const next: Kept = { ...k, at: Date.now(), d };
       // the copy carries `keep` itself, so that a device restored from it goes on writing here
       await jt.save('keep', next);
-      const card = await jt.cardMake({ png: TINY_PNG, password: k.k, talks: false });
+      const card = await jt.cardMake({ png: TINY_PNG, password: k.k, talks: false, recovery: true });
       if (!(card instanceof Uint8Array)) return false;
       const r = await upload(base, k, boxOf(card, { p: k.p }), this.uncounted);
       if (r === 'gone') {
@@ -4532,7 +4628,7 @@ export class App {
     if (!k) return this.toast('keep.failed', 'bad');
     const info = await jt.cardLoad(box.card);
     if ('error' in info || info.kind !== 'identity') return this.toast('keep.failed', 'bad');
-    this.up({ cardIn: { ...info, pw: k } });
+    this.up({ cardIn: { ...info, pw: k, recovery: true } });
   }
   async restorePasskey() {
     const r = await jt.web?.passkey.use().catch(() => undefined);
@@ -5229,6 +5325,7 @@ export class App {
     const back = this.state.view.k === 'call',
       group = this.group(c.group);
     this.up({ call: undefined, rate });
+    if (this.slot?.on && !this.voice) void this.syncVoice();
     this.useCloud();
     if (back && c.with && this.friend(c.with)) this.go({ k: 'dm', pk: c.with });
     else if (back) this.go(group ? { k: 'group', secret: group.secret, ch: c.ch || undefined } : { k: 'home' });

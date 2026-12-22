@@ -17,11 +17,13 @@ const isId = (s: string) => /^[0-9A-Za-z_-]{24}$/.test(s);
 const hash = (w: string) => createHash('sha256').update(w).digest('hex');
 
 interface Meta {
+  clean?: boolean;
   /** size of the complete copy, 0 before the first one */ s: number;
   /** when it was last written (or made) */ at: number;
   /** hash of the token that may write it */ w: string;
 }
 interface Upload {
+  clean: boolean;
   s: number;
   n: number;
   at: number;
@@ -95,21 +97,24 @@ export class Keep {
     return { id, w };
   }
   /** A new version of `s` bytes begins; the old one stays until it is complete. */
-  begin(id: string, w: string, s: number, who: string): { n: number } | { error: string } {
-    if (!this.may(id, w)) return { error: 'unknown' };
+  begin(id: string, w: string, s: number, who: string, clean = false): { n: number } | { error: string } {
+    const meta = this.may(id, w);
+    if (!meta) return { error: 'unknown' };
+    if (meta.clean && !clean) return { error: 'update' };
     if (!Number.isSafeInteger(s) || s < 1 || s > MAX) return { error: 'size' };
     if (!this.writes(who)) return { error: 'slow-down' };
     const n = Math.ceil(s / PIECE);
     fs.writeFileSync(this.file(id) + '.up', '');
     fs.truncateSync(this.file(id) + '.up', s);
-    this.open.set(id, { s, n, at: Date.now(), got: new Set() });
+    this.open.set(id, { clean, s, n, at: Date.now(), got: new Set() });
     return { n };
   }
   /** One piece, in any order. */
-  put(id: string, w: string, i: number, b: Buffer): 'ok' | 'done' | string {
+  put(id: string, w: string, i: number, b: Buffer, clean = false): 'ok' | 'done' | string {
     const m = this.may(id, w),
       u = this.open.get(id);
     if (!m || !u) return 'unknown';
+    if (clean !== u.clean) return 'piece';
     if (!Number.isInteger(i) || i < 0 || i >= u.n) return 'piece';
     if (b.length !== (i === u.n - 1 ? u.s - i * PIECE : PIECE)) return 'piece';
     const fd = fs.openSync(this.file(id) + '.up', 'r+');
@@ -122,7 +127,10 @@ export class Keep {
     if (u.got.size < u.n) return 'ok';
     this.open.delete(id);
     fs.renameSync(this.file(id) + '.up', this.file(id));
-    fs.writeFileSync(this.file(id) + '.json', JSON.stringify({ ...m, s: u.s, at: Date.now() } satisfies Meta));
+    fs.writeFileSync(
+      this.file(id) + '.json',
+      JSON.stringify({ ...m, ...(u.clean ? { clean: true } : {}), s: u.s, at: Date.now() } satisfies Meta),
+    );
     log('keep', { k: 'write', s: u.s });
     return 'done';
   }
@@ -204,8 +212,19 @@ export async function keepRoutes(
   }
   if (parts.length === 3) {
     const s = Number(new URL(q.url ?? '/', 'http://x').searchParams.get('s'));
-    const res = k.begin(parts[2], w, s, who);
-    json('error' in res ? (res.error === 'size' ? 413 : res.error === 'unknown' ? 404 : 429) : 200, res);
+    const res = k.begin(parts[2], w, s, who, new URL(q.url ?? '/', 'http://x').searchParams.get('clean') === '1');
+    json(
+      'error' in res
+        ? res.error === 'update'
+          ? 409
+          : res.error === 'size'
+            ? 413
+            : res.error === 'unknown'
+              ? 404
+              : 429
+        : 200,
+      res,
+    );
     return true;
   }
   if (parts.length !== 4) {
@@ -228,7 +247,13 @@ export async function keepRoutes(
     }
     chunks.push(c);
   }
-  const res = k.put(parts[2], w, Number(parts[3]), Buffer.concat(chunks));
+  const res = k.put(
+    parts[2],
+    w,
+    Number(parts[3]),
+    Buffer.concat(chunks),
+    new URL(q.url ?? '/', 'http://x').searchParams.get('clean') === '1',
+  );
   if (res === 'done') count('keep.write');
   json(res === 'ok' || res === 'done' ? 200 : 400, { res });
   return true;

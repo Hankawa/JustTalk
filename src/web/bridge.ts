@@ -1,3 +1,4 @@
+import { withoutVoice } from '../shared/card.ts';
 // What the desktop program's main process does for the window, done by the browser instead. The rest of the app does not notice the difference.
 import type { Bridge, CardInfo, WebInfo } from '../renderer/engine-client.ts';
 import {
@@ -28,6 +29,7 @@ interface Config {
   /** where feedback goes, checked against the hash the app carries */ feedback?: string;
   /** pictures can be explained (server/cloud/picture.ts, 0.6.7) */ pic?: boolean;
   /** accounts can be kept, sealed (server/keep.ts, 0.6.24) */ keep?: boolean;
+  voiceSync?: boolean;
 }
 const base = new URL('./', location.href.split('#')[0]).href;
 let config: Config = {};
@@ -154,6 +156,7 @@ export const web: WebInfo = {
     drop: !!config.drop,
     ...(config.feedback ? { feedback: config.feedback } : {}),
     ...(config.pic ? { pic: true } : {}),
+    ...(config.voiceSync ? { voiceSync: true } : {}),
     ...(config.keep ? { keep: true } : {}),
   }),
   passkey: { can: canPasskey, make: makePasskey, use: () => usePasskey(), forget: forgetPasskey },
@@ -292,7 +295,7 @@ const bridge: Bridge = {
     }),
   cardMake: o =>
     answer(async () => {
-      const db = pack(await data.all(), !!o.talks),
+      const db = pack(await data.all(), !!o.talks, o.recovery),
         out = await makeIdentityCard(
           o.png,
           { app: __VERSION__, db, pictures: usePictures(db, await pictures.all()) },
@@ -301,10 +304,11 @@ const bridge: Bridge = {
       if ((await openIdentityCard(out, o.password)).db.sk !== db.sk) throw new CardError('damaged');
       return out;
     }) as Promise<Uint8Array | { error: string }>,
-  cardOpen: password =>
+  cardOpen: (password, recovery) =>
     answer(async () => {
       if (!card) throw new CardError('not-a-card');
       const j = (card.open = await openIdentityCard(card.file, password));
+      if (recovery) withoutVoice(j.db);
       return owner(j, await data.all(), getPublicKey(hexToBytes(j.db.sk)));
     }),
   cardApply: () =>

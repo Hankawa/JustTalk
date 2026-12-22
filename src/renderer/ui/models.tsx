@@ -198,7 +198,7 @@ export function VoiceNotes() {
         </button>
       </div>
     );
-  if (s.voice?.only && !s.set.voiceAsked)
+  if (s.voice?.only && !s.voice.synced && !s.set.voiceAsked)
     return (
       <div className="strip">
         <span className="txt">{t('voice.ask')}</span>

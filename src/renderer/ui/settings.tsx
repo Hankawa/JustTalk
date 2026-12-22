@@ -117,7 +117,11 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
     t = useT(),
     [tab, setTab] = useState<Tab>(first as Tab),
     x = s.set,
+    voiceSelected = !(s.voice?.synced && !x.voiceAsked && x.voiceShare === 'all'),
     put = (p: Partial<Settings>) => app.setSetting(p);
+  useEffect(() => {
+    if (tab === 'priv') void app.syncVoice();
+  }, [tab]);
   const tabs: Record<Tab, () => ReactNode> = {
     me: () => <ProfileEditor />,
     id: () => <Identity />,
@@ -182,8 +186,8 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
             <button
               key={k}
               role="radio"
-              aria-checked={x.voiceShare === k}
-              className={x.voiceShare === k ? 'on' : ''}
+              aria-checked={voiceSelected && x.voiceShare === k}
+              className={voiceSelected && x.voiceShare === k ? 'on' : ''}
               onClick={() => put({ voiceShare: k, voiceAsked: true })}
             >
               <b>{t('voice.' + k)}</b>
@@ -277,6 +281,38 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
             </div>
           ))}
         </dl>
+        {s.voiceSync && (
+          <>
+            <fieldset className="voice-sync" disabled={s.voiceSync.busy}>
+              {s.voiceSync.rev !== undefined && (s.voiceSync.stored || s.voice) ? (
+                <Switch
+                  label={t('vs.title')}
+                  hint={s.voiceSync.on ? t('vs.active') : s.voiceSync.stored ? t('vs.paused') : t('vs.hint')}
+                  on={!!s.voiceSync.on}
+                  set={v => void app.syncVoice(v ? 'enable' : 'pause')}
+                />
+              ) : (
+                !s.voiceSync.busy && !s.voiceSync.error && <small>{t('vs.empty')}</small>
+              )}
+              {s.voice?.synced && !x.voiceAsked && (
+                <button className="btn text" onClick={() => setTab('voice')}>
+                  {t('vs.who')}
+                </button>
+              )}
+              {s.voiceSync.stored && (
+                <button className="btn text bad" onClick={() => void app.syncVoice('erase')}>
+                  {t('vs.erase')}
+                </button>
+              )}
+              {s.voiceSync.error && (
+                <button className="btn text" onClick={() => void app.syncVoice()}>
+                  {t('vs.retry')}
+                </button>
+              )}
+            </fieldset>
+            <hr />
+          </>
+        )}
         <Switch label={t('priv.replay')} hint={t('priv.replay.d')} on={x.replay} set={v => put({ replay: v })} />
         <Switch label={t('rec.auto')} hint={t('rec.auto.d')} on={x.keepCalls} set={v => put({ keepCalls: v })} />
         <Switch

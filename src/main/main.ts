@@ -1,3 +1,4 @@
+import { withoutVoice } from '../shared/card.ts';
 // The main process: window, notification area, stored data, updates, and the life of the engine process.
 import {
   app,
@@ -227,9 +228,9 @@ ipcMain.handle(
       return { path: to };
     }),
 );
-ipcMain.handle('card:make', (_e, o: { png: Uint8Array; password: string; talks: boolean }) =>
+ipcMain.handle('card:make', (_e, o: { png: Uint8Array; password: string; talks: boolean; recovery?: boolean }) =>
   answer(async () => {
-    const db = pack(store.all(), !!o.talks),
+    const db = pack(store.all(), !!o.talks, o.recovery),
       out = await makeIdentityCard(
         new Uint8Array(o.png),
         { app: app.getVersion(), db, pictures: usePictures(db, store.pictures()) },
@@ -239,11 +240,12 @@ ipcMain.handle('card:make', (_e, o: { png: Uint8Array; password: string; talks: 
     return out;
   }),
 );
-ipcMain.handle('card:open', (_e, password: string) =>
+ipcMain.handle('card:open', (_e, password: string, recovery?: boolean) =>
   answer(async () => {
     if (!card) throw new CardError('not-a-card');
     const j = (card.open = await openIdentityCard(card.file, String(password))),
       here = store.all();
+    if (recovery) withoutVoice(j.db);
     return owner(j, here, getPublicKey(hexToBytes(j.db.sk)));
   }),
 );

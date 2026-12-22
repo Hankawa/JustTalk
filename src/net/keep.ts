@@ -140,12 +140,12 @@ export async function upload(
       if (!b.length) return k!;
     }
     const { id, w } = k!;
-    const begun = await post(`${api}/${id}?s=${b.length}`, w);
+    const begun = await post(`${api}/${id}?s=${b.length}&clean=1`, w);
     if (begun.status === 404) return 'gone';
     if (!begun.ok) return 'failed';
     const n = Math.ceil(b.length / PIECE);
     for (let i = 0; i < n; i++) {
-      const r = await post(`${api}/${id}/${i}`, w, b.subarray(i * PIECE, (i + 1) * PIECE));
+      const r = await post(`${api}/${id}/${i}?clean=1`, w, b.subarray(i * PIECE, (i + 1) * PIECE));
       if (!r.ok) return 'failed';
     }
     return { id, w };

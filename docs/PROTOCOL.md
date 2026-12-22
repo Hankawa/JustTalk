@@ -159,3 +159,18 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 | `r` on an `ssdp` offer, and on the call connection's own `sdp` offer and `again` (signalling, not this channel) | relay addresses are in this attempt, or I added them: add yours too. Connections start without relays and add them only when the direct way does not come up (`src/net/ice.ts`); earlier versions ignore `r` and ask for relays from the start, as before | 0.6.25 |
 
 **Who does the work** (`src/net/plan.ts`) is decided by every program alone, from the same `caps` of everybody present; there is no negotiation, so all of them must use the same rule. Since 0.4.0 `caps.spread` says that a program shares the work between several helpers by speaker, and `caps.busy` that its owner wants other computers to go first. The new rule applies only while every member announces `spread`; as long as one 0.3.x program is present, everybody uses the old one (the strongest helper does everything), and `busy` is ignored.
+
+## Voice sync (0.6.34, optional)
+
+A server with `VOICE_SYNC=on` and a data directory advertises `voiceSync` in config.json. Only enable on a trusted HTTPS origin. The application checks account status on startup and when opening Privacy. For the desktop client the public-service switch applies. An explicit first switch-on authorizes one encrypted v2 profile for this account. No recordings, utterance candidates, learning history or recognition templates. A new recording can replace an active copy. Reading, learning in a call and importing an old card never authorize an upload. A device with its own unrelated profile keeps it. Calls in progress keep their current voice. Sharing with participants remains a separate permission.
+
+`POST /api/voice-sync` uses JSON in the body. Never log bodies. The account key derives separate origin-scoped access and encryption keys via HKDF-SHA256. A bearer capability identifies one slot. Only its hash persists. A client seals the profile with NIP-44 before upload. Anyone with the account secret can recover it. The server sees access times and can associate requests for one slot.
+
+- `read` returns a random revision, enabled state, presence and, only while enabled, the ciphertext.
+- `enable` creates a copy or resumes the paused copy. `pause` retains the ciphertext. `replace` requires an enabled slot.
+- `erase` removes the ciphertext and disables the slot. A non-secret revision barrier and hashed slot identifier remain to reject old writes. Each mutation needs the exact current revision. Never silently retry a rejected write with a fresh revision.
+- Keep the dedicated database below `data/voice-sync/` outside server backups. Do not restore this directory from snapshots. Erasure does not clear local profiles, separately exported cards or third-party services.
+
+Updated clients strip voice and learned data from automatic account backups in both directions. Once a clean upload completes, the server rejects older writers for that box. Updated writers mark both setup and every piece with `clean=1`. Older clients may still read that box, but need an update to refresh it. The server cannot inspect old encrypted backups. Until rewritten or expired they may contain legacy data. Explicit identity card exports keep their existing behavior.
+
+Operators must review applicable consent rules, notices, minors and cross-border transfers before enabling sync. Only offer it where permitted. Exclude the slot directory from disk snapshots too. Historical account boxes cannot be edited by the server. Restoring an old account box in an updated client discards its voice fields.

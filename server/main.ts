@@ -16,6 +16,7 @@ import { Files } from './files.ts';
 import { Downloads } from './downloads.ts';
 import { Push } from './push.ts';
 import { Drop, dropRoutes } from './drop.ts';
+import { VoiceSlots } from './voice-sync.ts';
 import { Keep, keepRoutes } from './keep.ts';
 import { Usage, type About } from './usage.ts';
 import { LANG_CODES } from './activity.ts';
@@ -45,6 +46,7 @@ export interface Options {
     dir: string;
     capBytes?: number;
   };
+  voiceDir?: string;
   /** sealed copies of identity cards that people chose to keep here (keep.ts) */ keep?: {
     dir: string;
     capBytes?: number;
@@ -66,6 +68,9 @@ export async function start(o: Options) {
     downloads = o.downloads ? new Downloads(o.downloads, count) : undefined,
     push = o.pushDir ? new Push(o.pushDir) : undefined,
     drop = o.drop ? new Drop(o.drop.dir, o.drop.capBytes) : undefined,
+    slots = o.voiceDir ? new VoiceSlots(o.voiceDir) : undefined,
+    voiceLimit = limiter(120, 60e3),
+    voiceCreates = limiter(20, 3600e3),
     keep = o.keep ? new Keep(o.keep.dir, o.keep.capBytes) : undefined,
     supporters = o.supporters ? new Supporters(o.supporters.dir, o.supporters.kofiToken) : undefined,
     relay = createRelay({
@@ -273,6 +278,24 @@ export async function start(o: Options) {
       r.setHeader('cache-control', 'public, max-age=300');
       return json(r, 200, { items: o.news?.live() ?? [] });
     }
+    if (p === '/api/voice-sync' && q.method === 'POST' && slots) {
+      r.setHeader('access-control-allow-origin', '*');
+      r.setHeader('cache-control', 'no-store');
+      if (!voiceLimit(address(q))) return json(r, 429, {});
+      let raw = '';
+      for await (const part of q) {
+        raw += part;
+        if (raw.length > 14000) return json(r, 413, {});
+      }
+      try {
+        const data = JSON.parse(raw);
+        if (data?.op === 'enable' && !data.rev && !voiceCreates(address(q))) return json(r, 429, {});
+        const result = slots.request(data);
+        return json(r, !result ? 400 : 'conflict' in result ? 409 : 200, result ?? {});
+      } catch {
+        return json(r, 400, {});
+      }
+    }
     if (p === '/api/picture' && q.method === 'POST' && o.pictures) {
       r.setHeader('access-control-allow-origin', '*'); // the desktop program asks from its own page
       let body = '';
@@ -318,6 +341,7 @@ export async function start(o: Options) {
         cloud: o.cloud?.public,
         ...(push ? { push: push.vapid } : {}),
         ...(drop ? { drop: true } : {}),
+        ...(slots ? { voiceSync: true } : {}),
         ...(keep ? { keep: true } : {}),
         ...(o.feedback ? { feedback: o.feedback } : {}),
         ...(o.pictures?.ready ? { pic: true } : {}),
@@ -359,6 +383,7 @@ export async function start(o: Options) {
         relay.close();
         push?.close();
         drop?.close();
+        slots?.close();
         keep?.close();
         usage?.close();
         o.cloud?.close();
@@ -441,6 +466,7 @@ export function fromEnv(e: NodeJS.ProcessEnv): Options {
                   capBytes: (+(e.DROP_GB ?? 5) || 5) * 1024 ** 3,
                 },
               }),
+          ...(e.VOICE_SYNC === 'on' ? { voiceDir: path.join(path.resolve(e.DATA_DIR), 'voice-sync') } : {}),
           ...(e.KEEP === 'off'
             ? {}
             : {
