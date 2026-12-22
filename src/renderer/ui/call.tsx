@@ -72,7 +72,7 @@ function Lost({ c }: { c: Call }) {
   if (auto && !s.set.cloud && s.set.cloudCalls === undefined)
     return (
       <div className="strip lost">
-        <span className="txt">{t('cloud.calls')}</span>
+        <span className="txt">{t('cloud.allowCall')}</span>
         <button className="btn text" onClick={() => app.setSetting({ cloudCalls: false })}>
           {t('decline')}
         </button>

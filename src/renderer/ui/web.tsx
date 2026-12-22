@@ -21,14 +21,11 @@ export function Start() {
     name = s.me.name.trim(),
     first = s.me.hears[0],
     [open, setOpen] = useState(false),
-    offer = jt.web?.cloud()?.auto && !s.set.cloud && s.set.cloudCalls === undefined,
-    [allow, setAllow] = useState(true),
     [before, setBefore] = useState(false);
   const go = () => {
     if (!name) return;
     const i = s.invite;
     void app.mixer.ctx.resume();
-    if (offer) app.setSetting({ cloudCalls: allow });
     app.finishOnboarding();
     if (i) app.acceptInvite(i);
   };
@@ -85,7 +82,6 @@ export function Start() {
             </div>
           )}
           {!open && <RegionChips />}
-          {offer && <Switch on={allow} set={setAllow} label={t('cloud.use')} hint={t('cloud.calls')} />}
           {before ? (
             <>
               <PasskeySignIn />
@@ -108,7 +104,7 @@ export function Start() {
         <footer>
           <UiLangSelect />
           <button className="btn main wide" disabled={!name} autoFocus={!open}>
-            {offer && allow ? t(s.invite ? 'cloud.join' : 'cloud.start') : t(s.invite ? 'join' : 'web.go')}
+            {t(s.invite ? 'join' : 'web.go')}
           </button>
         </footer>
       </form>
@@ -183,8 +179,8 @@ export function CloudService({ close }: { close?: () => void }) {
     /** the browser asks only when nobody else can; the desktop program uses it instead of its own engine, by choice */
     key = jt.web ? 'cloud' : 'cloudSelf',
     auto = !!jt.web?.cloud()?.auto,
-    on = auto ? s.set.cloud || !!s.set.cloudCalls : s.set[key],
-    active = on && (!auto || s.set.cloud || s.call?.cloudNeeded);
+    on = auto ? s.set.cloud || s.set.cloudCalls !== false : s.set[key],
+    active = on && (!auto || s.set.cloud || (s.set.cloudCalls && s.call?.cloudNeeded));
   const need = on && c?.up && c.no === 'no-access';
   return (
     <>
@@ -238,7 +234,7 @@ export function CloudService({ close }: { close?: () => void }) {
       )}
       <details className="more">
         <summary>{t('cloud.how')}</summary>
-        {auto && on && (
+        {auto && on && (s.set.cloudCalls || s.set.cloud) && (
           <Switch
             label={t('cloud.text')}
             hint={t('cloud.text.d')}

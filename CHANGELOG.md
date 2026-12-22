@@ -2,6 +2,10 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.37 – 2026-12-23
+
+- Restore one-press browser joining. Ask for online speech processing inside a call only when needed and undecided. Keep the preference in settings.
+
 ## 0.6.36 – 2026-12-23
 
 - Browser calls offer automatic community speech processing on joining. Consent is local to each participant and separate from translating message history.

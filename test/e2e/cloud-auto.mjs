@@ -49,6 +49,7 @@ try {
   ]) {
     const c = await browse(name, srv.url, { wav: LAB + '/silence.wav', locale });
     cs.push(c);
+    assert.equal(await c.page.locator('main.start .switch').count(), 0);
     await start(c, name);
     await c.page.evaluate(x => {
       window.__clip = { x };
@@ -59,6 +60,9 @@ try {
   await b.page.evaluate(x => window.__jt.join(x, 'Cloud', 'room'), secret);
   await Promise.all(cs.map(c => joined(c, 1)));
   await Promise.all(cs.map(ears));
+  await Promise.all(cs.map(c => c.page.locator('.strip.lost .btn.main').waitFor({ timeout: 8000 })));
+  assert.deepEqual(requests, []);
+  await Promise.all(cs.map(c => c.page.locator('.strip.lost .btn.main').click()));
   for (const c of cs) {
     await c.wait(s => s.cloud?.busy && !s.call.lost, 12000);
     assert.equal(await c.state(s => s.set.cloud), false);
