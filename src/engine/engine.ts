@@ -1,10 +1,11 @@
 // The local AI engine: owns the native servers and exposes hear / translate / speak. Runs in its own process; no Electron imports.
+import { localDubbing } from '../shared/engine-verdict.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { NativeServer, listGpus, reapStale, type Gpu, type ServerSpec } from './native.ts';
+import { NativeServer, checkGpus, type GpuCheck, reapStale, type Gpu, type ServerSpec } from './native.ts';
 import { GpuWatch, type GpuSample } from './gpumem.ts';
 import { Governor, type Move, type StageNow } from './governor.ts';
 import { underway } from './http.ts';
@@ -92,6 +93,7 @@ export class Engine extends EventEmitter {
   private streams = new Map<string, { who: Tongues; seg: Segmenter; base: { f0: number; db: number; n: number } }>();
   private gpus: Gpu[] = [];
   private gpu?: Gpu;
+  private gpuCheck?: GpuCheck;
   private aborts = new Map<string, AbortController>();
   private probeResult?: ProbeResult;
   private stages: Stage[] = [];
@@ -111,6 +113,8 @@ export class Engine extends EventEmitter {
       onGpu: !!this.gpu,
       cpuStages: this.gpu ? [...this.cpuStages] : [],
       gpus: this.gpus,
+      gpuIssue: this.gpuCheck?.issue,
+      nvidiaVisible: this.gpuCheck?.nvidiaVisible,
       errors: [this.ear, this.mind, this.mouth, this.extra].flatMap(s => (s?.state === 'failed' ? [s.lastError] : [])),
       slow: this.slow.first || this.slow.world,
       probe: this.probeResult,
@@ -126,7 +130,7 @@ export class Engine extends EventEmitter {
       // Whether this computer can dub is decided by what it is (a graphics card, or a test that showed it keeps up), never by how it is doing
       // this minute: a computer that falls behind goes on with its own work and lets captions carry the moment (net/interpreter.ts), instead
       // of handing it to somebody else's and back (docs/research/14-shared-compute.md).
-      speak: s.speak === 'ready' && (!!this.gpu || this.probeResult?.verdict !== 'captions'),
+      speak: localDubbing(s),
       writes: LANGS.map(l => l.code),
       says: LANGS.filter(l => !l.world || this.canWorld()).map(l => l.code),
       // what the computer is, not how it is doing
@@ -135,7 +139,8 @@ export class Engine extends EventEmitter {
   }
   private changed = () => this.emit('status', this.status());
   async detect() {
-    this.gpus = await listGpus(path.join(this.o.nativeDir, 'llama'));
+    this.gpuCheck = await checkGpus(path.join(this.o.nativeDir, 'llama'));
+    this.gpus = this.gpuCheck.gpus;
     const d = this.o.device ?? 'auto';
     this.gpu =
       d === 'cpu'
@@ -144,6 +149,16 @@ export class Engine extends EventEmitter {
           ? this.gpus.find(g => g.index === d)
           : [...this.gpus].filter(g => !g.integrated && g.totalMB >= 3500).sort((a, b) => b.totalMB - a.totalMB)[0];
     return this.gpus;
+  }
+  async rescan() {
+    // An explicit test can rediscover a card. Do not change the running servers here.
+    const result = await checkGpus(path.join(this.o.nativeDir, 'llama'));
+    if (!this.gpus.length) {
+      this.gpuCheck = result;
+      this.gpus = result.gpus;
+      this.changed();
+    }
+    return result.gpus.some(g => !g.integrated && g.totalMB >= 3500);
   }
   setDevice(d: 'auto' | 'cpu' | 'lean' | number) {
     this.o.device = d;
@@ -234,6 +249,9 @@ export class Engine extends EventEmitter {
   private threads() {
     return process.env.JT_THREADS ?? String(Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2))));
   }
+  private driverEnv(g?: Gpu): Record<string, string> {
+    return g && this.gpuCheck?.driverFile ? { VK_DRIVER_FILES: this.gpuCheck.driverFile } : {};
+  }
   private earSpec(g: Gpu | undefined, lite: boolean, threads: string): ServerSpec {
     const [asr, audio] = lite ? ['asr-lite', 'asr-lite-audio'] : ['asr', 'asr-audio'];
     return {
@@ -241,7 +259,7 @@ export class Engine extends EventEmitter {
       exe: path.join(this.o.nativeDir, 'llama', 'llama-server.exe'),
       cwd: path.join(this.o.nativeDir, 'llama'),
       // the speech encoder reserved working memory for 30 s of sound (554 MB); 10 s takes 185 MB and it grows by itself for longer passes
-      env: { JT_AUDIO_WARMUP_FRAMES: '1000' },
+      env: { ...this.driverEnv(g), JT_AUDIO_WARMUP_FRAMES: '1000' },
       args: port => [
         '-m',
         this.models.path(asr),
@@ -282,6 +300,7 @@ export class Engine extends EventEmitter {
   private mindSpec(g: Gpu | undefined, threads: string): ServerSpec {
     return {
       name: 'mind',
+      env: this.driverEnv(g),
       exe: path.join(this.o.nativeDir, 'llama', 'llama-server.exe'),
       cwd: path.join(this.o.nativeDir, 'llama'),
       args: port => [
@@ -314,6 +333,7 @@ export class Engine extends EventEmitter {
   private mouthSpec(g: Gpu | undefined): ServerSpec {
     return {
       name: 'mouth',
+      env: this.driverEnv(g),
       exe: path.join(this.o.nativeDir, 'llama', 'tts-server.exe'),
       cwd: path.join(this.o.nativeDir, 'llama'),
       args: port => [

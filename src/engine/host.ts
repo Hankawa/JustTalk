@@ -47,6 +47,7 @@ const api: Record<string, (a: any, reply: (m: any) => void) => any> = {
     return engine.restart();
   },
   detect: () => engine.detect(),
+  rescan: () => engine.rescan(),
   download: async a => {
     await engine.models.download(a.id);
   },

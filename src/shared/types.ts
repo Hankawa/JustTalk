@@ -21,6 +21,8 @@ export interface EngineStatus {
   onGpu: boolean;
   /** stages on the processor although there is a graphics card: too little free graphics memory, or left to a game */ cpuStages?: Stage[];
   gpus: Gpu[];
+  gpuIssue?: import('../engine/native.ts').GpuCheck['issue'];
+  nvidiaVisible?: boolean;
   errors: string[];
   /** dubbing falls behind at the moment, for example because a game needs the graphics card */ slow?: boolean;
   probe?: ProbeResult;

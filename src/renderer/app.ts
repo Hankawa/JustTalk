@@ -1046,9 +1046,15 @@ export class App {
     if (this.state.call) this.restartStreams();
     else void this.catchUp();
   }
-  async probe() {
+  async probe(manual = false) {
     this.up({ busy: 'probe' });
     try {
+      if (manual && !jt.web && !this.state.call && this.state.engine?.gpus.length === 0) {
+        const found = await this.ai.call<boolean>('rescan');
+        if (this.state.call) return;
+        if (found && this.state.set.device === 'auto') await this.ai.call('restart');
+      }
+      if (manual && this.state.call) return;
       await jt.save('probe', await this.ai.probe());
     } catch {
       /* engine restarting */

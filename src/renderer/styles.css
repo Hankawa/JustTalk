@@ -2876,6 +2876,7 @@ dialog.big {
   font-weight: 600;
   color: var(--good);
 }
+.verdict.slow,
 .verdict.captions {
   background: var(--warn-soft);
 }

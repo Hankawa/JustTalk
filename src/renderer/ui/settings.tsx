@@ -1,3 +1,4 @@
+import { engineVerdict } from '../../shared/engine-verdict.ts';
 import { WEB_HOME } from '../../net/crypto.ts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { reportText, type NetReport } from '../../net/netcheck.ts';
@@ -388,6 +389,7 @@ function Engine() {
     x = s.set,
     e = s.engine,
     p = e?.probe,
+    verdict = engineVerdict(e),
     pack = usePack(),
     [imp, setImp] = useState(''),
     all: Stage[] = [
@@ -413,11 +415,13 @@ function Engine() {
           <Spin />
           {t(s.busy === 'probe' ? 'ai.testing' : 'ai.starting')}
         </p>
-      ) : (
-        <p className={'verdict ' + (missing.length ? 'none' : (p?.verdict ?? 'none'))}>
-          {t(missing.length ? 'ai.missing' : 'verdict.' + (p?.verdict ?? 'none'), { a: late })}
+      ) : missing.length ? (
+        <p className="verdict none">{t('ai.missing')}</p>
+      ) : verdict ? (
+        <p className={'verdict ' + verdict}>
+          {verdict === 'ready' ? t('ai.ready') : t('verdict.' + verdict, { a: late })}
         </p>
-      )}
+      ) : null}
       <Download />
       {pack.err && <p className="warn">{pack.err}</p>}
       <ul className="stages">
@@ -474,7 +478,7 @@ function Engine() {
           </>
         )}
         {!missing.length && (
-          <button className="btn soft" disabled={!!s.busy || !!s.call} onClick={() => void app.probe()}>
+          <button className="btn soft" disabled={!!s.busy || !!s.call} onClick={() => void app.probe(true)}>
             {t('ai.test')}
           </button>
         )}
@@ -521,7 +525,10 @@ function Engine() {
       <label className="field">
         <span>{t('ai.device')}</span>
         <select value={x.device} disabled={!!s.call} onChange={v => app.setSetting({ device: v.target.value })}>
-          <option value="auto">{t('auto')}</option>
+          <option value="auto">
+            {t('auto')}
+            {x.device === 'auto' && e?.device && !s.busy && !s.asleep ? ' · ' + e.device : ''}
+          </option>
           {e?.gpus.map(g => (
             <option key={g.index} value={String(g.index)}>
               {g.name}
@@ -531,6 +538,7 @@ function Engine() {
           <option value="cpu">{t('ai.cpu')}</option>
         </select>
       </label>
+      {e?.nvidiaVisible && !e.gpus.length && x.device !== 'cpu' && !s.busy && <p className="sub">{t('ai.novulkan')}</p>}
       {!!e?.cpuStages?.length && (
         <p className="sub">{t('ai.oncpu', { a: e.cpuStages.map(g => t('st.' + g)).join(t('ai.and')) })}</p>
       )}

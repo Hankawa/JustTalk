@@ -2,6 +2,11 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.38 – 2026-12-23
+
+- Recover from empty Vulkan enumeration on Windows by retrying and checking a unique registered NVIDIA driver. Only use devices confirmed by the inference runtime. Preserve explicit driver overrides.
+- Rescan missing GPUs on manual retest, show the selected device and distinguish current speech delays from a saved CPU-only fallback decision.
+
 ## 0.6.37 – 2026-12-23
 
 - Restore one-press browser joining. Ask for online speech processing inside a call only when needed and undecided. Keep the preference in settings.
