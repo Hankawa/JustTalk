@@ -62,14 +62,16 @@ try {
   ok('nothing is kept until she turns it on', !(await b.state(s => !!s.keeping)) && !fs.readdirSync(keepDir).length);
   await b.page.evaluate(`window.__jt.createGroup('Ana and friends', [])`);
   await b.page.evaluate(`window.__jt.setSetting({ learnTold: true })`);
-  // through the interface: Settings › Account › Email me a sign-in link › Open my email
+  // through the interface: Settings › Account › Email me a sign-in link (stop before handing off to the OS)
   await b.page.evaluate(`window.__jt.ask('settings:id')`);
   await b.page.getByRole('button', { name: 'Email me a sign-in link' }).click();
   ok(
     'the warning says plainly what the link means',
     /Anyone who can read that email can sign in as you/.test(await b.page.locator('.note .warn').innerText()),
   );
-  await b.page.getByRole('button', { name: 'Open my email' }).click();
+  // mailto: launches the real Windows mail client even in an isolated browser profile.
+  ok('mail handoff is available', await b.page.getByRole('button', { name: 'Open my email' }).isVisible());
+  ok('keep without launching an external application', await b.state((_s, j) => j.keepOn()));
   await b.wait(s => !!s.keeping?.at, 30000);
   const keepLink = await b.state((s, j) => j.keepLink());
   ok('kept: one sealed copy on the server', fs.readdirSync(keepDir).filter(f => f.endsWith('.json')).length === 1);

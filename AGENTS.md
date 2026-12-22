@@ -15,13 +15,27 @@ JustChat (called JustTalk until 0.3) is a social voice app first. Inner names ke
 
 Real conversations between people who share no language, and who depend on JustChat to talk, show what no automated test shows: whether a translation is understood, whether talking feels natural, what is too slow. So the cycle is:
 
-**develop → verify what matters → release soon → real people use it → improve from their feedback.**
+**develop → verify what matters → review the result → release soon → real people use it → improve from their feedback.**
 
 1. **Verify by risk, not by habit.** Check that the core works (a call between two clients, recognition, translation, voice), that what was built actually runs, and whatever the change could plausibly break. Pick those tests yourself; name what you did not check.
 2. **The full regression (`scripts/verify.mjs`) is not a gate.** Run it when a change touches compatibility between versions, identity, or data that cannot be recovered. Otherwise release, and let the owner's friends find the rest.
 3. **Don't spend more than a problem is worth.** A rare edge case that is cheap to fix later does not hold up a release, and does not deserve hours of tokens or GPU. Problems that are severe or expensive to repair (lost data, broken identities, calls that fail for everybody, privacy) deserve deep verification.
 4. **Research when it pays.** Measure before choosing (principle 4) when the choice is real; keep the measurement as small as the question.
 5. **Feedback from real calls comes first.** When the owner reports what happened in a conversation, start from the transcript and logs they give, find the cause, fix it, and record it in `docs/research` with numbers and invented or paraphrased examples, never what people actually said (see "Openness").
+
+For listening studies, keep the whole-sentence baseline and screen variants in batches. Evaluate what was actually played, including earlier mistakes. Treat voluntary listening feedback as qualitative. Only ask for a few contrasting examples when the answer could change a decision. Never require a complete rating sheet.
+
+### Before handing work over
+
+Once the requirements pass, take a fresh look at what you actually built before presenting or releasing it.
+
+- **As a user**, follow the task from the point where the need arises. What would be confusing, distracting or hard to undo without knowing the design?
+- **As a product maintainer**, compare nearby workflows. Look for inconsistent behaviour, duplicated choices and costs imposed on people who never use the feature.
+- **As an independent reviewer**, question the assumption most likely to hide a defect. What evidence would contradict the claim you are about to make? Check whether the evidence covers real use.
+
+Scale the review to the change and its risks. For a small edit, a reread in context may suffice. For a workflow, try a realistic interruption or failure. For a high-impact decision, seek a second reviewer when a fresh perspective could change the outcome. Reuse existing evidence and give any reviewer a specific open question.
+
+Fix issues within scope and authority before handoff. Recheck the affected behaviour and anything the fix could break. Stop when the remaining uncertainty is unlikely to change the decision. State material limitations and unresolved decisions clearly.
 
 ## Openness
 
@@ -57,6 +71,7 @@ The desktop program and the browser version are one product. They share identity
 
 ## Traps
 
+- Isolated browsers can still open real desktop programs. For mail links, custom protocols, and external apps, stub the handoff or stop at the button and test the underlying action directly. Do not invoke system handlers in unattended tests.
 - **Never delete a worktree or folder that contains a junction** to `node_modules` with `--force`: git and `rm` follow it and empty the original.
 - `exe/` may hold somebody's own installation. Never touch it. Test installers with `node scripts/dist.mjs --lab`, which shares nothing with a normal JustChat.
 - `.lab/` holds models, recordings and experiments. It is not in git and must not be deleted.
@@ -66,6 +81,7 @@ The desktop program and the browser version are one product. They share identity
 - More than about 500 KB under way on a data channel makes it collapse on links with 30 ms or more.
 - Long GPU jobs (training, evaluation, measurements) leave about 6 GB of graphics memory free while the owner's JustChat or a game runs, or wait until the owner is away. Otherwise Windows moves JustChat's weights into main memory: on 2026-12-19 a 13.8 GB training run left the recogniser 26 MB on the card and 2.2 GB in RAM, and measurements taken meanwhile were worthless.
 - Keep `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1`. Without it Windows sometimes moves the weights out of graphics memory beside games, and everything takes ten times as long.
+- **Never execute anything from `native/bin/llama`, even with `--help`.** It is a partial build. Use the assembled `resources/native/llama` or a complete isolated runtime. Before spawning, verify adjacent ggml, CPU and runtime DLLs. For background probes suppress OS error dialogs in the child process as well as hiding the console. On a missing dependency stop and log it, without retrying.
 - `llama-server.exe` and the DLLs next to it in `native/bin/llama` are our own build (`native/build-llama.ps1`, run it in PowerShell). The official files lack `draft_text`.
 - A description of a voice may only leave the computer through `voiceOpen()` or `callVoice` in `app.ts`.
 - The window runs in Electron and in browsers. Anything from Node or Electron in `src/renderer`, `src/net` or `src/shared` breaks the browser version; differences belong behind `jt.web` and in `src/web`. Texts that speak of "this computer" get a second version with the key `…@web`.
