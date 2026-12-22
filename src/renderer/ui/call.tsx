@@ -65,8 +65,36 @@ function Lost({ c }: { c: Call }) {
   const s = useApp(),
     t = useT(),
     [cloud, setCloud] = useState(false),
-    paid = jt.web?.cloud() && !(s.set.cloud && s.cloud?.up && !s.cloud.no),
+    auto = jt.web?.cloud()?.auto && c.cloudNeeded,
+    agreed = s.set.cloud || (auto && s.set.cloudCalls),
+    paid = jt.web?.cloud() && !(agreed && s.cloud?.up && !s.cloud.no),
     can = app.helpers().slice(0, 3);
+  if (auto && !s.set.cloud && s.set.cloudCalls === undefined)
+    return (
+      <div className="strip lost">
+        <span className="txt">{t('cloud.calls')}</span>
+        <button className="btn text" onClick={() => app.setSetting({ cloudCalls: false })}>
+          {t('decline')}
+        </button>
+        <button className="btn main" onClick={() => app.setSetting({ cloudCalls: true })}>
+          {t('give.yes')}
+        </button>
+      </div>
+    );
+  if (auto && agreed && !s.cloud?.no && !s.cloud?.busy) return null;
+  if (
+    auto &&
+    agreed &&
+    s.cloud?.busy &&
+    s.cloud.hear &&
+    s.cloud.translate &&
+    c.people.some(p => !p.helper && !p.caps.hear && p.hears.length && !s.me.hears.includes(p.hears[0]))
+  )
+    return (
+      <div className="strip lost">
+        <span className="txt">{t('cloud.peer')}</span>
+      </div>
+    );
   return (
     <div className="strip lost">
       {c.asked ? <Spin /> : <I n="chip" s={18} />}
@@ -713,7 +741,9 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
           )}
           {held && <div className="strip bad">{t('m.held.me')}</div>}
           {c.full && <div className="strip bad">{t('call.full')}</div>}
-          {c.lost && <Lost c={c} />}
+          {(c.lost || (c.cloudNeeded && jt.web?.cloud()?.auto && !s.set.cloud && s.set.cloudCalls === undefined)) && (
+            <Lost c={c} />
+          )}
           {settled && <MoveHint call />}
           <Researching c={c} />
           <DiagTold c={c} />

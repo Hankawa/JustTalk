@@ -171,13 +171,14 @@ async function person(url: string, sk = generateSecretKey(), o: { challenge?: st
       const r = await until(() => got.get(i));
       return { ...r, sound: sound.get(i) ?? 0 };
     },
-    say: async (u: number, sec: number, extra = {}) => {
+    say: async (u: number, sec: number, extra = {}, sent?: () => void) => {
       ws.send(JSON.stringify({ t: 'ear', u, langs: ['en'], words: ['Tuanzi'], before: '', ...extra }));
       for (let i = 0; i < sec * 10; i++) {
         ws.send(Buffer.alloc(3200));
         await sleep(8);
       }
       ws.send(JSON.stringify({ t: 'end', u }));
+      sent?.();
       return until(() => texts.find(t => t.u === u && (t.final || t.t === 'deaf')));
     },
   };
@@ -232,7 +233,13 @@ for (const which of ['alibaba', 'soniox'] as const)
       a.texts.some(x => x.u === 2 && !x.final),
       'interim text arrives while speaking',
     );
-    const two = [a.say(3, 0.8), sleep(130).then(() => a.say(4, 0.9))]; // the next sentence begins before the last one is done
+    // Start the next sentence after the end marker, without waiting for a reply.
+    // A timer could race a busy event loop and abort the first utterance instead.
+    let mark!: () => void;
+    const sent = new Promise<void>(resolve => {
+      mark = resolve;
+    });
+    const two = [a.say(3, 0.8, {}, mark), sent.then(() => a.say(4, 0.9))];
     assert.deepEqual(
       (await Promise.all(two)).map(x => !!x.text),
       [true, true],

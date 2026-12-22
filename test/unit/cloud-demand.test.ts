@@ -28,6 +28,11 @@ test('web cloud leaves working computers in charge, even with captions only', ()
   }
   d.connected = false;
   assert.deepEqual(cloudDemand([a, b, d], a.id), { full: true, mic: true });
+  const same = [a, browser('c', 'zh')];
+  assert.deepEqual(cloudDemand(same, a.id, true), { full: true, mic: true });
+  d.connected = true;
+  assert.deepEqual(cloudDemand([...same, d], a.id, true), { full: false, mic: false });
+  assert.deepEqual(cloudDemand([a], a.id, true), { full: false, mic: false });
   assert.deepEqual(cloudDemand([a, browser('c', 'zh')], a.id), { full: false, mic: false });
 });
 test('partial language coverage cannot move covered routes to a paid listener', () => {

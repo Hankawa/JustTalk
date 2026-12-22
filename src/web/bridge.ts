@@ -23,7 +23,7 @@ declare const __VERSION__: string;
 interface Config {
   relays?: string[];
   ice?: boolean;
-  cloud?: { by: string; voices: boolean; ours?: boolean };
+  cloud?: { by: string; voices: boolean; ours?: boolean; auto?: boolean };
   /** the server's public key for web push, when it offers it */ push?: string;
   /** files wait there for people who are offline (server/drop.ts) */ drop?: boolean;
   /** where feedback goes, checked against the hash the app carries */ feedback?: string;

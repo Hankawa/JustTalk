@@ -199,6 +199,8 @@ export interface Settings {
   /** conversations kept at the top of the list: 'd:<pk>', 'g:<secret>' (0.6.5) */ pins: string[];
   /** browsers only: the person has agreed that a paid service may recognise and translate for them */
   cloud: boolean;
+  /** Browser permission for calls only. Absent on legacy devices that never made this choice. */
+  cloudCalls?: boolean;
   /** desktop only: the community cloud does this computer's recognition, translation and voice, by choice (a game needs the card, or it is slow) */
   cloudSelf: boolean;
   /** the voice gets better from ordinary talk; stays on this computer */
@@ -372,6 +374,7 @@ export interface Call {
   };
   /** what others show; `live`: changes with every new picture stream */
   shows: { id: string; kind: ScreenKind; audio: boolean; watching: boolean; live?: string; volume: number }[];
+  cloudNeeded?: boolean;
   /** somebody here speaks another language and nobody can translate */ lost?: boolean;
   /** whose computer has been asked to help */ asked?: string;
   /** background of a temporary room; lives as long as the room */ lore?: Background;
@@ -1165,6 +1168,7 @@ export class App {
     this.beat(true);
   }
   setSetting(p: Partial<Settings>) {
+    if (jt.web && p.cloud !== undefined && p.cloudCalls === undefined) p = { ...p, cloudCalls: p.cloud };
     const set = { ...this.state.set, ...p };
     this.up({ set });
     void jt.save('settings', set);
@@ -1216,8 +1220,9 @@ export class App {
     }
     if (live && (p.mic !== undefined || p.echo !== undefined || p.noise !== undefined || p.micGain !== undefined))
       void this.mic();
-    if (p.cloud !== undefined) {
-      this.useCloud();
+    if (p.cloud !== undefined || p.cloudCalls !== undefined) {
+      if (this.state.call && this.talk) this.lookAround();
+      else this.useCloud();
       this.lostSoon();
     }
     if (p.cloudSelf !== undefined && !jt.web) void this.toCloud(p.cloudSelf);
@@ -3881,7 +3886,7 @@ export class App {
   private lostSoon() {
     if (!this.state.call) return;
     if (jt.web && this.state.cloud?.busy && this.talk)
-      this.useCloud(cloudDemand([...this.talk.members.values()], this.state.me.pk));
+      this.useCloud(cloudDemand([...this.talk.members.values()], this.state.me.pk, !!jt.web.cloud()?.auto));
     // Bound the initial wait even if peers keep announcing status changes.
     this.lostTimer ??= setTimeout(() => {
       this.lostTimer = undefined;
@@ -3899,7 +3904,9 @@ export class App {
     const lost = all.some(
       p => p !== me && ((apart(p, me) && !assignee(p, me, all)) || (apart(me, p) && !assignee(me, p, all))),
     );
-    this.useCloud(cloudDemand(all, me.id));
+    const demand = cloudDemand(all, me.id, !!jt.web?.cloud()?.auto);
+    if (jt.web && !!c.cloudNeeded !== demand.full) this.patchCall({ cloudNeeded: demand.full });
+    this.useCloud(demand);
     // how many other people this computer translates for, so that its owner knows and can hold back
     const serving = new Set(all.flatMap(s => duties(me.id, s, all).flatMap(d => d.to)).filter(id => id !== me.id)).size;
     if (serving !== (c.serving ?? 0)) this.patchCall({ serving });
@@ -4019,7 +4026,10 @@ export class App {
       }
       return;
     }
-    const on = this.state.set.cloud && !!jt.web.cloud();
+    const service = jt.web.cloud();
+    const on =
+      !!service &&
+      (this.state.set.cloud || !!(service.auto && this.state.set.cloudCalls && demand.full && this.state.call));
     const full = on && demand.full && !!this.state.call;
     const busy = full && !!this.state.cloud?.up && !this.state.cloud.no;
     if (this.state.cloud && !!this.state.cloud.busy !== busy) this.up({ cloud: { ...this.state.cloud, busy } });

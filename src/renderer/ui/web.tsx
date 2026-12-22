@@ -21,11 +21,14 @@ export function Start() {
     name = s.me.name.trim(),
     first = s.me.hears[0],
     [open, setOpen] = useState(false),
+    offer = jt.web?.cloud()?.auto && !s.set.cloud && s.set.cloudCalls === undefined,
+    [allow, setAllow] = useState(true),
     [before, setBefore] = useState(false);
   const go = () => {
     if (!name) return;
     const i = s.invite;
     void app.mixer.ctx.resume();
+    if (offer) app.setSetting({ cloudCalls: allow });
     app.finishOnboarding();
     if (i) app.acceptInvite(i);
   };
@@ -82,6 +85,7 @@ export function Start() {
             </div>
           )}
           {!open && <RegionChips />}
+          {offer && <Switch on={allow} set={setAllow} label={t('cloud.use')} hint={t('cloud.calls')} />}
           {before ? (
             <>
               <PasskeySignIn />
@@ -104,7 +108,7 @@ export function Start() {
         <footer>
           <UiLangSelect />
           <button className="btn main wide" disabled={!name} autoFocus={!open}>
-            {t(s.invite ? 'join' : 'web.go')}
+            {offer && allow ? t(s.invite ? 'cloud.join' : 'cloud.start') : t(s.invite ? 'join' : 'web.go')}
           </button>
         </footer>
       </form>
@@ -178,26 +182,28 @@ export function CloudService({ close }: { close?: () => void }) {
     [busy, setBusy] = useState(false),
     /** the browser asks only when nobody else can; the desktop program uses it instead of its own engine, by choice */
     key = jt.web ? 'cloud' : 'cloudSelf',
-    on = s.set[key];
+    auto = !!jt.web?.cloud()?.auto,
+    on = auto ? s.set.cloud || !!s.set.cloudCalls : s.set[key],
+    active = on && (!auto || s.set.cloud || s.call?.cloudNeeded);
   const need = on && c?.up && c.no === 'no-access';
   return (
     <>
       <Switch
         label={t(jt.web ? 'cloud.use' : 'cloud.self')}
-        hint={t(jt.web ? 'cloud.use.d' : 'cloud.self.d')}
+        hint={t(auto ? 'cloud.calls' : jt.web ? 'cloud.use.d' : 'cloud.self.d')}
         on={on}
         set={v => {
-          app.setSetting({ [key]: v });
+          app.setSetting(auto ? { cloudCalls: v, cloud: false } : { [key]: v });
           setBad('');
         }}
       />
-      {on && !c?.up && (
+      {active && !c?.up && (
         <p className="busy">
           <Spin />
           {t('link.connecting')}
         </p>
       )}
-      {on && c?.up && (c.no ? c.no !== 'no-access' : !(c.hear && c.speak)) && (
+      {active && c?.up && (c.no ? c.no !== 'no-access' : !(c.hear && c.speak)) && (
         <p className="sub">{t(c.no ? 'cloud.no.' + c.no : 'cloud.part')}</p>
       )}
       {need && (
@@ -232,6 +238,14 @@ export function CloudService({ close }: { close?: () => void }) {
       )}
       <details className="more">
         <summary>{t('cloud.how')}</summary>
+        {auto && on && (
+          <Switch
+            label={t('cloud.text')}
+            hint={t('cloud.text.d')}
+            on={s.set.cloud}
+            set={v => app.setSetting({ cloud: v, cloudCalls: true })}
+          />
+        )}
         <p>
           {t('cloud.who', { a: info?.ours ? t('cloud') : (info?.by ?? '') })}
           {info?.ours && ' ' + t('cloud.who.ours')}
@@ -267,7 +281,7 @@ export function CommunityPool() {
 export function CloudDialog({ close }: { close: () => void }) {
   const t = useT(),
     s = useApp(),
-    ready = s.set.cloud && s.cloud?.up && !s.cloud.no;
+    ready = (s.set.cloud || s.set.cloudCalls) && s.cloud?.up && !s.cloud.no;
   return (
     <Dialog title={t('cloud')} onClose={close}>
       <div className="stack">

@@ -40,7 +40,7 @@ function wav(x: Float32Array): string {
 export class WebEngine {
   private port?: MessagePort;
   private net?: Promise<Uint8Array>;
-  private streams = new Map<string, { push(x: Float32Array): void; flush(): void; close(): void }>();
+  private streams = new Map<string, LiveEar>();
   private base: string;
   private cloud?: Cloud;
   /** the service does my part of the call; otherwise it only translates messages */
@@ -161,7 +161,9 @@ export class WebEngine {
     const was = JSON.stringify(this.caps());
     this.enabled = on;
     this.full = on && full;
-    this.mic = this.full && mic;
+    const next = this.full && mic;
+    if (this.mic && !next) for (const ear of this.streams.values()) ear.pause();
+    this.mic = next;
     if (on && !this.cloud) {
       const sk = this.key
         ? this.key()
@@ -173,7 +175,9 @@ export class WebEngine {
         this.fire('status', this.status());
       };
     } else if (!on && this.cloud) {
+      this.cloud.onState = () => {};
       this.cloud.close();
+      this.fire('cloud', { up: false, hear: false, translate: false, speak: false, left: 0 });
       this.cloud = undefined;
     }
     this.cloud?.warm(this.full);
@@ -212,10 +216,15 @@ export class WebEngine {
   }
   private async openStream(id: string, langs: Lang[]) {
     if (id !== 'self') return false; // other people's voices are never sent anywhere from here
-    this.net ??= fetch(this.base + 'vad.onnx').then(async r => {
-      if (!r.ok) throw new Error('vad');
-      return new Uint8Array(await r.arrayBuffer());
-    });
+    this.net ??= fetch(this.base + 'vad.onnx')
+      .then(async r => {
+        if (!r.ok) throw new Error('vad');
+        return new Uint8Array(await r.arrayBuffer());
+      })
+      .catch(e => {
+        this.net = undefined;
+        throw e;
+      });
     const on = (ev: string) => (d: object) => this.fire(ev, { stream: id, ...d });
     const ear = new LiveEar(
       () => (this.mic ? this.cloud : undefined),

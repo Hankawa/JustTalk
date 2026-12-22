@@ -29,7 +29,7 @@ function computers(all: Member[]) {
   );
 }
 /** Browser: never upload a microphone just because a different direction needs translation. */
-export function cloudDemand(all: Member[], id: string) {
+export function cloudDemand(all: Member[], id: string, captions = false) {
   const free = computers(all.filter(m => m.connected || m.id === id));
   const self = free.find(m => m.id === id);
   if (!self?.hears.length) return { full: false, mic: false };
@@ -40,6 +40,8 @@ export function cloudDemand(all: Member[], id: string) {
     if (needs(self.hears[0], p) && !assign(self, p, free)) mic = true;
     if (needs(p.hears[0], self) && !assign(p, self, free)) full = true;
   }
+  // Shared languages still need transcription when no computer can hear anyone.
+  if (captions && free.some(p => p !== self && p.hears.length) && !free.some(p => p.caps.hear)) mic = true;
   return { full: full || mic, mic };
 }
 /** The member who turns `s`'s speech into `l`'s language. Listener first (cost stays with who benefits, text is tiny), then the speaker, then the strongest helper. */

@@ -23,6 +23,7 @@ export interface Providers {
   /** every person gets an ear of their own */ ear?: () => Ear;
   /** tried in this order */ minds: Mind[];
   mouth?: Mouth;
+  ownOnly?: boolean;
   /** named to people before they agree: who receives their voice and words, and where */ names: string;
 }
 const HI = 22242; // the kind Nostr uses for "this is really me"
@@ -87,6 +88,7 @@ export class Gateway {
     return {
       by: this.p.names,
       voices: !!this.p.mouth,
+      ...(this.p.ownOnly && this.purse.open ? { auto: true } : {}),
       ...(this.p.mouth?.provider === 'justchat' ? { ours: true } : {}),
     };
   }

@@ -72,6 +72,8 @@ export function providers(e: NodeJS.ProcessEnv): Providers | undefined {
   return {
     ear,
     minds,
+    ownOnly:
+      !!own && use('EAR') === 'justchat' && mouth?.provider === 'justchat' && minds.every(m => m instanceof OwnMind),
     mouth,
     names: [
       ...new Set([

@@ -2,6 +2,11 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.36 – 2026-12-23
+
+- Browser calls offer automatic community speech processing on joining. Consent is local to each participant and separate from translating message history.
+- Calls without a capable computer can get captions even with a shared language. A computer taking over stops microphone uploads and clears buffered audio.
+
 ## 0.6.35 – 2026-12-22
 
 - Desktop face-to-face mode routes local translation to opposite earbuds after a stereo check and consent. Generic voices only.

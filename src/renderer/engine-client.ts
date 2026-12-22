@@ -25,7 +25,7 @@ export interface WebInfo {
   /** where this page lives, with a slash at the end; links for other people start with it */ base: string;
   /** what the server offers; known after `load` */ relays(): string[];
   /** the paid service of this server, if it has one: which companies do the work, and where voices would be stored */
-  cloud(): { by: string; voices: boolean; ours?: boolean } | undefined;
+  cloud(): { by: string; voices: boolean; ours?: boolean; auto?: boolean } | undefined;
   ice(): Promise<RTCIceServer[]>;
   /** what else the server offers (0.6.1): files can wait there for somebody offline; where feedback goes */ home(): {
     drop?: boolean;

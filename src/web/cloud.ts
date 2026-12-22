@@ -212,6 +212,11 @@ export class LiveEar {
   }
   push(x: Float32Array) {
     if (this.closed) return;
+    if (!this.cloud()?.state.hear) {
+      if (this.talking || this.pre.length || this.n) this.pause();
+      this.t += x.length / 24;
+      return;
+    }
     const y = this.down.push(x);
     for (let i = 0; i < y.length; i++) {
       this.frame[this.n++] = y[i];
@@ -342,6 +347,16 @@ export class LiveEar {
     if (!this.talking) return;
     this.talking = false;
     this.h.speech(this.uid, false);
+  }
+  pause() {
+    this.cur?.line.drop();
+    this.cur = undefined;
+    this.pre = [];
+    this.n = 0;
+    this.before = '';
+    this.down = new Down24to16();
+    if (this.talking) this.h.speech(this.uid, false);
+    this.talking = false;
   }
   close() {
     this.cur?.line.drop();
