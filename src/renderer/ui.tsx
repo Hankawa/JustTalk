@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { app } from './app.ts';
 import { jt } from './engine-client.ts';
-import { I, IconBtn, Spin, useApp, useT } from './ui/common.tsx';
+import { Dialog, I, IconBtn, Spin, useApp, useT } from './ui/common.tsx';
 import { Sidebar } from './ui/sidebar.tsx';
 import { Home } from './ui/home.tsx';
 import { DmView, GroupView } from './ui/chat.tsx';
@@ -209,23 +209,61 @@ function Root() {
     </>
   );
 }
+function CloseChoice() {
+  const t = useT(),
+    [open, setOpen] = useState(false),
+    [remember, setRemember] = useState(false);
+  useEffect(() => jt.onCloseRequest?.(() => setOpen(true)), []);
+  if (!open) return null;
+  const cancel = () => {
+    setOpen(false);
+    setRemember(false);
+  };
+  const choose = (tray: boolean) => {
+    if (remember) app.setSetting({ tray, askClose: false });
+    cancel();
+    jt.win(tray ? 'hide' : 'quit');
+  };
+  return (
+    <Dialog title={t('exit.action')} onClose={cancel}>
+      <div className="stack">
+        <p className="sub">{t('tray.d')}</p>
+        <label className="row check fbattach">
+          <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
+          <span>{t('exit.remember')}</span>
+        </label>
+        <div className="acts end">
+          <button className="btn soft" onClick={() => choose(false)}>
+            {t('exit.quit')}
+          </button>
+          <button className="btn main" onClick={() => choose(true)}>
+            {t('exit.hide')}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
 const Bar = () =>
   jt.web ? null : (
-    <header className="titlebar">
-      <img src="./logo.svg" alt="" width={18} height={18} />
-      <span>JustChat</span>
-      <div>
-        <button aria-label="Minimize" onClick={() => jt.win('min')}>
-          <I n="min" s={14} />
-        </button>
-        <button aria-label="Maximize" onClick={() => jt.win('max')}>
-          <I n="max" s={13} />
-        </button>
-        <button aria-label="Close" className="x" onClick={() => jt.win('close')}>
-          <I n="x" s={14} />
-        </button>
-      </div>
-    </header>
+    <>
+      <CloseChoice />
+      <header className="titlebar">
+        <img src="./logo.svg" alt="" width={18} height={18} />
+        <span>JustChat</span>
+        <div>
+          <button aria-label="Minimize" onClick={() => jt.win('min')}>
+            <I n="min" s={14} />
+          </button>
+          <button aria-label="Maximize" onClick={() => jt.win('max')}>
+            <I n="max" s={13} />
+          </button>
+          <button aria-label="Close" className="x" onClick={() => jt.win('close')}>
+            <I n="x" s={14} />
+          </button>
+        </div>
+      </header>
+    </>
   );
 (window as any).__jt = app;
 createRoot(document.getElementById('root')!).render(<Root />);

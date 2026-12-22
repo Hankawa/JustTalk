@@ -114,7 +114,7 @@ export interface Bridge {
       type?: string,
     ): Promise<boolean>;
   };
-  setBackground(p: { tray?: boolean; ui?: string; dnd?: boolean }): Promise<void>;
+  setBackground(p: { tray?: boolean; askClose?: boolean; ui?: string; dnd?: boolean }): Promise<void>;
   checkUpdate(): Promise<void>;
   downloadUpdate(): Promise<void>;
   installUpdate(): Promise<void>;
@@ -151,7 +151,8 @@ export interface Bridge {
   cardApply(): Promise<true | { error: string }>;
   cardForget(): Promise<void>;
   cardRenew(sk: string): Promise<true | { error: string }>;
-  win(a: 'min' | 'max' | 'close'): void;
+  win(a: 'min' | 'max' | 'close' | 'hide' | 'quit'): void;
+  onCloseRequest?(f: () => void): () => void;
   onLink(f: (l: string) => void): () => void;
   onMax(f: (b: boolean) => void): () => void;
   onHidden(f: (b: boolean) => void): () => void;

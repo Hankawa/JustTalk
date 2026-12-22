@@ -247,7 +247,19 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
         )}
         <Switch label={t('sounds')} hint={t('sounds.d')} on={x.sounds} set={v => put({ sounds: v })} />
         <Switch label={t('dnd')} hint={t('dnd.d')} on={s.me.dnd} set={v => app.setProfile({ dnd: v })} />
-        {!jt.web && <Switch label={t('tray')} hint={t('tray.d')} on={x.tray} set={v => put({ tray: v })} />}
+        {!jt.web && (
+          <label className="field">
+            <span>{t('exit.action')}</span>
+            <select
+              value={!x.tray ? 'quit' : x.askClose === false ? 'hide' : 'ask'}
+              onChange={e => put({ tray: e.target.value !== 'quit', askClose: e.target.value === 'ask' })}
+            >
+              <option value="ask">{t('exit.ask')}</option>
+              <option value="hide">{t('exit.hide')}</option>
+              <option value="quit">{t('exit.quit')}</option>
+            </select>
+          </label>
+        )}
       </>
     ),
     ai: () =>

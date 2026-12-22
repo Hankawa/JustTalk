@@ -131,7 +131,7 @@ function PairDialog({ close }: { close: () => void }) {
   return (
     <Dialog title={t('pair.title')} onClose={finish}>
       <div className="stack">
-        {!active && <p className="sub">{t('pair.help')}</p>}
+        {!active && <p className="sub">{t(tested === 3 ? 'pair.route' : 'pair.help')}</p>}
         {([0, 1] as const).map(ear => {
           const label = t(ear ? 'pair.right' : 'pair.left');
           return active ? (

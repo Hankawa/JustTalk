@@ -1,3 +1,4 @@
+import { activeGroups, successor, withHistory } from '../net/successor.ts';
 import { voiceRequest, type VoiceOp, type Slot } from '../net/voice-sync.ts';
 // Application state and behaviour. The UI only reads `state` and calls methods here.
 import { ClipReceiver, ClipSender, Mixer, speechTail } from './audio.ts';
@@ -174,6 +175,7 @@ export interface Settings {
   sounds: boolean;
   /** closing the window keeps the app reachable in the notification area */
   tray: boolean;
+  askClose?: boolean;
   autoUpdate: boolean;
   /** friends may fetch the standard models from this computer */
   giveModels: 'ask' | 'yes' | 'no';
@@ -852,6 +854,10 @@ export class App {
         : [guessLang(this.tags, set.ui in LANG ? (set.ui as Lang) : 'en')],
       // and where they speak it, when the device says so reliably ("en-GB"; "en-US" only with an American time zone)
       from = region(db.from) ?? (db.onboarded ? undefined : guessRegion(hears[0], this.tags, zone()));
+    const moved: State['moved'] = (db.moved ?? []).filter((m: any) => m?.until > Date.now());
+    const stored: Group[] = db.groups ?? [];
+    const initial = activeGroups(stored, moved);
+    this.hiddenGroups = stored.filter(g => successor(g.secret, stored, moved) !== g.secret);
     this.up({
       booted: true,
       onboarded: !!db.onboarded,
@@ -874,10 +880,10 @@ export class App {
         ...(isPk(db.rk) ? { rk: db.rk } : {}),
       },
       gmsgs: db.gmsgs ?? {},
-      moved: (db.moved ?? []).filter((m: any) => m?.until > Date.now()),
+      moved,
       pics: Object.fromEntries(Object.entries(pics).map(([h, b]) => [h, 'data:image/webp;base64,' + b])),
       friends: (db.friends ?? []).filter((f: any) => isPk(f?.pk)),
-      groups: db.groups ?? [],
+      groups: initial,
       dms: db.dms ?? {},
       acts: db.acts ?? {},
       stickers: Array.isArray(db.stickers) ? db.stickers : [],
@@ -956,7 +962,7 @@ export class App {
     jt.onHidden(h => this.background(h));
     jt.onDnd(dnd => this.setProfile({ dnd }));
     window.addEventListener('focus', () => this.seen());
-    jt.setBackground({ tray: set.tray, ui: set.ui, dnd: this.state.me.dnd });
+    jt.setBackground({ tray: set.tray, askClose: set.askClose ?? set.tray, ui: set.ui, dnd: this.state.me.dnd });
     jt.autoUpdate(set.autoUpdate);
     jt.onLink(l => {
       jt.linkTaken();
@@ -1079,6 +1085,7 @@ export class App {
     if (JSON.stringify(c) === JSON.stringify(this.caps)) return;
     const had = this.caps.hear;
     this.caps = c;
+    this.clearWork();
     this.syncSelf();
     this.mesh?.sendAll(this.card());
     this.lend?.refresh();
@@ -1140,10 +1147,14 @@ export class App {
     this.syncSoon();
     if (p.dnd !== undefined) jt.setBackground({ dnd: p.dnd });
     this.announceSoon();
+    this.refreshProfile(!!p.hears);
+  }
+  private refreshProfile(languagesChanged: boolean) {
     this.syncSelf();
     this.mesh?.sendAll(this.card());
     this.loreSoon();
-    if (p.hears && this.state.call) {
+    if (languagesChanged && this.state.call) {
+      this.clearWork();
       this.lostSoon();
       this.ai.closeStream('self');
       this.openSelf();
@@ -1178,7 +1189,8 @@ export class App {
     const set = { ...this.state.set, ...p };
     this.up({ set });
     void jt.save('settings', set);
-    if (p.tray !== undefined || p.ui) jt.setBackground({ tray: set.tray, ui: set.ui });
+    if (p.tray !== undefined || p.askClose !== undefined || p.ui)
+      jt.setBackground({ tray: set.tray, askClose: set.askClose ?? set.tray, ui: set.ui });
     if (p.autoUpdate !== undefined) jt.autoUpdate(p.autoUpdate);
     const m = this.mixer,
       live = !!this.state.call;
@@ -2568,12 +2580,14 @@ export class App {
       void jt.save('gone', this.gone);
       const p = d.p;
       if (p && typeof p === 'object' && num(p.profileAt, 0, Date.now() + 6e4, 0) > this.profileAt) {
-        const fresh = readProfile(p);
+        const fresh = readProfile(p),
+          previous = this.state.me.hears.join();
         this.profileAt = num(p.profileAt, 0, Date.now() + 6e4, 0);
         this.up({ me: { ...this.state.me, ...fresh } });
         for (const k of Object.keys(fresh)) void jt.save(k, (fresh as any)[k] ?? null);
         void jt.save('profileAt', this.profileAt);
         this.announceSoon();
+        this.refreshProfile(previous !== this.state.me.hears.join());
       } else if (p && num(p.profileAt, 0, Date.now() + 6e4, 0) < this.profileAt) tellBack = true;
       const removedF = (f: Friend) => (this.gone.f[f.pk] ?? 0) > (f.added ?? 0),
         removedG = (g: Group) => (this.gone.g[g.secret] ?? 0) > (g.at ?? 0);
@@ -2598,7 +2612,10 @@ export class App {
           (g: any) => g && typeof g.secret === 'string' && parseInvite(g.secret) && typeof g.name === 'string',
         ),
         joinedG = mergeCard({ sk: 1, groups: this.state.groups }, { groups: theirG }, true).groups as Group[],
-        groups = joinedG.filter(g => !removedG(g)),
+        groups = activeGroups(
+          joinedG.filter(g => !removedG(g)),
+          this.state.moved,
+        ),
         had = new Set(this.state.groups.map(g => g.secret));
       if (JSON.stringify(groups) !== JSON.stringify(this.state.groups)) {
         for (const g of this.state.groups) if (removedG(g)) this.signal.exit(g.secret);
@@ -2983,13 +3000,17 @@ export class App {
         // the founder moved the group; in a group that had none, any member may have founded it anew
         const fromMember = old && !old.founder && old.members.some(m => m.pk === from);
         if (old && f && (old.founder?.pk === from || fromMember) && f.pk === from) {
-          if (!this.group(d.secret)) this.succeed(old, { ...old, secret: d.secret, founder: f, recs: [] });
+          if (this.currentGroup(d.secret) === d.secret && old.secret !== d.secret) {
+            const existing = this.group(d.secret);
+            this.succeed(old, existing ?? { ...old, secret: d.secret, founder: f, recs: [] });
+          }
           break;
         }
         if (
           isFriend &&
           typeof d.secret === 'string' &&
           parseInvite(d.secret) &&
+          this.currentGroup(d.secret) === d.secret &&
           !this.state.groups.some(g => g.secret === d.secret)
         ) {
           const label = str(d.label, 40) || 'Group';
@@ -3007,9 +3028,13 @@ export class App {
       }
     }
   }
+  // Boot hides pre-existing duplicates, not a migration. Preserve those records on ordinary saves,
+  // but never reactivate a retired membership when its successor is explicitly left.
+  private hiddenGroups: Group[] = [];
   private saveGroups(groups: Group[]) {
+    this.hiddenGroups = this.hiddenGroups.filter(g => successor(g.secret, groups, this.state.moved) !== g.secret);
     this.up({ groups });
-    void jt.save('groups', groups);
+    void jt.save('groups', [...groups, ...this.hiddenGroups]);
     this.syncSoon();
   }
   createGroup(name: string, pks: string[]) {
@@ -3026,13 +3051,18 @@ export class App {
     this.groupStat(g.secret, true);
     return g;
   }
+  private currentGroup(secret: string) {
+    return successor(secret, this.state.groups, this.state.moved);
+  }
   private addToGroups(g: Group) {
+    if (this.currentGroup(g.secret) !== g.secret || this.group(g.secret)) return;
     this.saveGroups([g, ...this.state.groups]);
     this.signal.enter(g.secret);
     setTimeout(() => this.beat(true, g.secret), 400);
   }
   /** An invitation to a place that stays: keep it, and go there. */
   keepGroup(secret: string, name: string) {
+    secret = this.currentGroup(secret);
     if (!this.state.groups.some(g => g.secret === secret))
       this.addToGroups({ secret, name: name || 'Group', members: [], at: Date.now() });
     this.up({ invite: undefined });
@@ -3913,20 +3943,7 @@ export class App {
     const demand = cloudDemand(all, me.id, !!jt.web?.cloud()?.auto);
     if (jt.web && !!c.cloudNeeded !== demand.full) this.patchCall({ cloudNeeded: demand.full });
     this.useCloud(demand);
-    // how many other people this computer translates for, so that its owner knows and can hold back
-    const serving = new Set(all.flatMap(s => duties(me.id, s, all).flatMap(d => d.to)).filter(id => id !== me.id)).size;
-    if (serving !== (c.serving ?? 0)) this.patchCall({ serving });
-    // and the other way round: whose computers translate for me
-    const via = [
-      ...new Set(
-        all
-          .flatMap(s => (s !== me && apart(s, me) ? [assignee(s, me, all)?.id] : []))
-          .filter((id): id is string => !!id && id !== me.id),
-      ),
-    ];
-    const why = via.length ? this.viaWhy() : undefined;
-    if (via.join() !== (c.via ?? []).join() || why?.k !== c.viaWhy)
-      this.patchCall({ via, viaWhy: why?.k, viaFix: why?.fix });
+    this.showWork();
     this.logPlan(all, me);
     if (lost !== !!c.lost || (!lost && c.asked)) this.patchCall({ lost, ...(lost ? {} : { asked: undefined }) });
     if (!lost || this.state.call?.asked || c.people.some(p => p.helper)) return;
@@ -3948,6 +3965,35 @@ export class App {
   private askLater?: any;
   /** Why another computer translates for me. In a real call (2026-12-18) two people on the desktop program saw only "translated by Hankawa's
    *  computer" and could not tell what to change (docs/research/17-shared-real.md). */
+  // A capability is a plan, not a completed job. Count only recent text accepted by
+  // the receiving interpreter or handed to an open data channel. No acknowledgement implied.
+  private workSeen = { in: new Map<string, number>(), out: new Map<string, number>() };
+  private workTimer?: ReturnType<typeof setTimeout>;
+  private clearWork(id?: string) {
+    for (const side of Object.values(this.workSeen))
+      if (id) side.delete(id);
+      else side.clear();
+    this.showWork();
+  }
+  private showWork() {
+    clearTimeout(this.workTimer);
+    const c = this.state.call,
+      t = this.talk;
+    if (!c || !t) return;
+    const now = Date.now();
+    let next = Infinity;
+    for (const side of Object.values(this.workSeen))
+      for (const [id, end] of side) {
+        if (end <= now || !t.members.get(id)?.connected) side.delete(id);
+        else next = Math.min(next, end);
+      }
+    const via = [...this.workSeen.in.keys()],
+      serving = this.workSeen.out.size,
+      why = via.length ? this.viaWhy() : undefined;
+    if (via.join() !== (c.via ?? []).join() || serving !== (c.serving ?? 0) || why?.k !== c.viaWhy)
+      this.patchCall({ via, serving, viaWhy: why?.k, viaFix: why?.fix });
+    if (Number.isFinite(next)) this.workTimer = setTimeout(() => this.showWork(), next - now + 1);
+  }
   private viaWhy(): { k: string; fix?: string } {
     if (jt.web) return { k: 'via.web' };
     const e = this.state.engine,
@@ -4168,7 +4214,11 @@ export class App {
     const g = this.group(secret),
       p = g && this.place(g),
       bl = this.state.set.blocked;
-    return (this.state.gmsgs[secret] ?? []).filter(
+    // A retired room's separately signed messages are local history, never inventory for the new room.
+    const history = this.state.moved
+      .filter(m => m.secret !== secret && this.currentGroup(m.secret) === secret)
+      .flatMap(m => this.state.gmsgs[m.secret] ?? []);
+    return withHistory(this.state.gmsgs[secret] ?? [], history).filter(
       m => (m.c ?? '') === ch && !bl.includes(m.who) && !(p?.hush.includes(m.who) && m.at > p.hushAt),
     );
   }
@@ -4335,15 +4385,29 @@ export class App {
       { [old.secret]: msgs = [], ...gmsgs } = s.gmsgs,
       c = s.call?.group === old.secret ? s.call : undefined,
       v = s.view;
+    if (old.secret === next.secret) return;
     if (c) this.hangup();
+    this.forget('g', old.secret);
+    if (!s.moved.some(m => m.secret === old.secret)) {
+      // This device received a verified move. It cannot forward the founder's invitation.
+      this.up({
+        moved: [...s.moved, { secret: old.secret, next: next.secret, until: Date.now() + 60 * 864e5, keep: [] }],
+      });
+      void jt.save('moved', this.state.moved);
+    }
     this.signal.exit(old.secret);
     this.signal.enter(next.secret);
     this.up({
-      gmsgs: { ...gmsgs, [next.secret]: msgs },
+      gmsgs: { ...gmsgs, [next.secret]: withHistory(gmsgs[next.secret] ?? [], msgs) },
       ...(v.k === 'group' && v.secret === old.secret ? { view: { ...v, secret: next.secret } } : {}),
     });
     void jt.save('gmsgs', this.state.gmsgs);
-    this.saveGroups(this.state.groups.map(g => (g.secret === old.secret ? next : g)));
+    this.saveGroups(
+      activeGroups(
+        this.state.groups.map(g => (g.secret === old.secret ? next : g)),
+        this.state.moved,
+      ),
+    );
     setTimeout(() => this.beat(true, next.secret), 400);
     if (c) void this.joinVoice(next.secret, c.ch);
   }
@@ -4368,6 +4432,7 @@ export class App {
   }
   /** `id`: the channel, or the room itself; both lead to the same voice */
   joinVoice(secret: string, id = '') {
+    secret = this.currentGroup(secret);
     const g = this.group(secret),
       ch = roomOf(id);
     if (!g) return;
@@ -4455,6 +4520,7 @@ export class App {
   /** Following an invitation: a room is joined as before; a channel makes me a member of its group and takes me there, into the voice if it is one. */
   acceptInvite(i = this.state.invite) {
     if (!i) return;
+    i = { ...i, secret: this.currentGroup(i.secret) };
     if (!i.ch) return void this.join(i.secret, i.name || this.t('room'), 'room');
     if (!this.state.groups.some(g => g.secret === i.secret))
       this.addToGroups({ secret: i.secret, name: i.name || 'Group', members: [], at: Date.now() });
@@ -4812,8 +4878,10 @@ export class App {
       play: (w, c, p) => this.mixer.play(w, c, p),
       backlog: w => this.mixer.backlog(w),
       original: (w, sec) => this.playLaugh(w, sec),
-      send: (to, m) => {
-        this.mesh?.send(to, m);
+      send: (to, m) => this.mesh?.send(to, m) ?? false,
+      delivered: (id, direction) => {
+        this.workSeen[direction].set(id, Date.now() + 12000);
+        this.showWork();
       },
       sendAudio: (to, h, p) => this.relayClip(to, h, p),
       metric: m => {
@@ -5359,6 +5427,7 @@ export class App {
     this.mesh = undefined;
     this.talk?.stop();
     this.talk = undefined;
+    this.clearWork();
     clearTimeout(this.knownTimer);
     this.clips = undefined;
     for (const p of c.people) this.mixer.remove(p.id);
@@ -5628,7 +5697,7 @@ export class App {
   }
   private syncSelf() {
     const m = this.state.me;
-    this.talk?.members.set(m.pk, {
+    this.talk?.update({
       id: m.pk,
       name: m.name,
       hears: m.hears,
@@ -5679,6 +5748,7 @@ export class App {
     this.research?.stop(id.slice(0, 8));
     this.trail({ ev: 'leave', who: id });
     this.talk?.leave(id);
+    this.clearWork(id);
     /* drops their voice from memory too */ if (this.listening.delete(id)) this.ai.closeStream(id);
     this.mixer.remove(id);
     this.own.delete(id);
@@ -5768,6 +5838,14 @@ export class App {
         else this.own.delete(id);
         if (m.mt) t.echo.add(id);
         else t.echo.delete(id);
+        if (
+          prev &&
+          (prev.hears.join() !== hears.join() ||
+            prev.caps.translate !== k.translate ||
+            prev.caps.hear !== k.hear ||
+            prev.caps.speak !== k.speak)
+        )
+          this.clearWork(id);
         if (prev && prev.hears.join() !== hears.join()) {
           // they changed their languages: shown as they now say, and heard here with them (research 33, 36); the stream opens again below
           this.lastLang.delete(id);
@@ -5938,16 +6016,19 @@ export class App {
           typeof m.s === 'string' &&
           (m.s === id || c.people.some(p => p.id === m.s))
         )
-          t.remote({
-            s: m.s,
-            u,
-            q,
-            lang: m.lang,
-            text: str(m.text, 1500),
-            fail: m.fail ? 1 : undefined,
-            src: str(m.src, 1200),
-            sl: m.sl,
-          });
+          t.remote(
+            {
+              s: m.s,
+              u,
+              q,
+              lang: m.lang,
+              text: str(m.text, 1500),
+              fail: m.fail ? 1 : undefined,
+              src: str(m.src, 1200),
+              sl: m.sl,
+            },
+            id,
+          );
         break;
       case 'chat': {
         const text = str(m.text, 4000),

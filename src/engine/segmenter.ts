@@ -423,6 +423,21 @@ export class Segmenter {
   }
   /** Adds settled text and, when a pass would hear too much, lets go of the oldest sound together with exactly the text that belongs to it. */
   private settle(text: string, at: number, quiet: boolean) {
+    // The recogniser continues in the language in its prompt, even when the text classifier
+    // rejected that language (e.g. a short borrowed word). Never force that guess on the
+    // next piece. At a pause let an undeclared switch prove itself anew on fresh audio.
+    if (
+      this.who &&
+      this.lang &&
+      (this.who.of(text.trim(), this.lang) !== this.lang ||
+        (quiet && this.lang !== this.who.main() && !this.who.has(this.lang)))
+    ) {
+      this.win = at;
+      this.done = this.raw = '';
+      this.marks = [];
+      this.lang = undefined;
+      return;
+    }
     this.done += text;
     this.raw = this.raw.startsWith(text) ? this.raw.slice(text.length) : '';
     this.marks.push({ at, len: this.done.length, quiet });

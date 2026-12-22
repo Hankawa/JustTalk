@@ -58,7 +58,9 @@ export interface Io {
   /** local playback; `done` closes the clip */ play(who: string, clip: string, pcm: Int16Array | null): void;
   backlog(who: string): number;
   original(who: string, sec: number): void;
-  send(to: string, m: any): void;
+  send(to: string, m: any): unknown;
+  /** Only accepted translations, never a prediction from the capability table. */
+  delivered?(peer: string, direction: 'in' | 'out'): void;
   sendAudio(to: string, head: { s: string; u: number; q: number }, pcm: Int16Array | null): void;
   metric?(m: { who: string; firstAudioMs: number; translateMs: number }): void;
   /** for a research recording: what this computer made for whom and when; `pcm`: the voice as it went out */
@@ -72,6 +74,7 @@ interface Job {
   audio: boolean;
   text: Promise<string>;
   at: number;
+  current: (id: string) => boolean;
   est: number;
   n: number;
 }
@@ -99,6 +102,11 @@ export class Interpreter {
   private n = 0;
   /** sentences somebody else translates for me, until they arrive */
   private owed = new Map<string, { by: string; p: WirePiece; at: number; tries: number; timer: any }>();
+  // A peer can leave and rejoin under the same key while a translation is in flight.
+  private generations = new Map<string, number>();
+  private bump(id: string) {
+    this.generations.set(id, (this.generations.get(id) ?? 0) + 1);
+  }
   private done = new Map<string, number>();
   /** lines being translated again together with their neighbours */
   private agains = new Map<string, { text: string; keys: string[]; timer: any; void?: boolean }>();
@@ -279,7 +287,7 @@ export class Interpreter {
   }
   /** Whoever was translating for me left or can no longer do it. */
   private reassign(by: string) {
-    for (const [k, o] of this.owed)
+    for (const [k, o] of [...this.owed])
       if (o.by === by) {
         const l = this.lines.get(k),
           s = l && this.members.get(l.who);
@@ -372,8 +380,21 @@ export class Interpreter {
   /** Capabilities changed in the middle of a call. */
   update(m: Member) {
     const old = this.members.get(m.id);
+    if (old && old.hears.join() !== m.hears.join()) {
+      for (const l of this.lines.values())
+        if ((m.id === this.me || l.who === m.id) && l.state === 'translating') {
+          l.state = 'skipped';
+          this.show(l);
+        }
+      this.bump(m.id);
+      for (const [key, o] of this.owed)
+        if (m.id === this.me || this.lines.get(key)?.who === m.id) {
+          clearTimeout(o.timer);
+          this.owed.delete(key);
+        }
+    }
     this.members.set(m.id, m);
-    if (old?.caps.translate && !m.caps.translate) this.reassign(m.id);
+    if (m.id !== this.me && old?.caps.translate && !m.caps.translate) this.reassign(m.id);
   }
   private work(s: Member, p: WirePiece, n: number, only?: string) {
     const who = s.id,
@@ -393,7 +414,9 @@ export class Interpreter {
         },
         () => {},
       );
+      const gen = new Map([who, ...to].map(id => [id, this.generations.get(id)]));
       const j: Job = {
+        current: id => this.members.has(id) && gen.get(id) === this.generations.get(id),
         who: s,
         p,
         lang: d.lang,
@@ -490,18 +513,27 @@ export class Interpreter {
   }
   private async run(j: Job, q: { jobs: Job[]; current?: string }) {
     const { p, who: s } = j,
-      me = j.to.includes(this.me),
-      others = j.to.filter(t => t !== this.me),
       l = this.line(s.id, p.uid, p.seq),
       loud = this.speakAloud && !this.plain.has(s.id),
       q2 = Math.min(999, p.seq + j.n * 100),
-      stale = () => (l.fixed ?? 0) !== j.n;
+      eligible = (id: string) => {
+        const m = this.members.get(id);
+        return j.current(id) && m?.connected && m.hears[0] === j.lang && needs(p.lang, m);
+      },
+      stale = () => !j.current(s.id) || (l.fixed ?? 0) !== j.n;
+    let me = false,
+      others: string[] = [];
+    const recipients = () => {
+      me = j.to.includes(this.me) && !!eligible(this.me);
+      others = j.to.filter(id => id !== this.me && eligible(id));
+      return me || others.length > 0;
+    };
     let text: string;
-    if (stale()) return;
+    if (stale() || !recipients()) return;
     try {
       text = await j.text;
     } catch {
-      if (stale()) return;
+      if (stale() || !recipients()) return;
       if (me) {
         l.state = 'failed';
         this.show(l);
@@ -511,12 +543,12 @@ export class Interpreter {
         this.io.send(o, { t: 'tr', s: s.id, u: p.uid, q: p.seq, lang: j.lang, fail: 1, src: p.text, sl: p.lang });
       return;
     }
-    if (stale()) return;
+    if (stale() || !recipients()) return;
     const tMs = performance.now() - j.at,
       key = { s: s.id, u: p.uid, q: p.seq, n: j.n, lang: j.lang };
     this.io.trace?.({ ev: 'tr', ...key, to: j.to, src: p.text, text, ms: Math.round(tMs), audio: j.audio });
-    for (const o of others)
-      this.io.send(o, {
+    for (const o of others) {
+      const sent = this.io.send(o, {
         t: 'tr',
         s: s.id,
         u: p.uid,
@@ -527,6 +559,8 @@ export class Interpreter {
         sl: p.lang,
         audio: j.audio && !l.quiet ? 1 : 0,
       });
+      if (sent === true && text) this.io.delivered?.(o, 'out');
+    }
     // how my words were read: kept when I translated them myself, sent back to a speaker who asked for it
     if (s.id === this.me) this.mirror(l, j.lang, text);
     else if (this.echo.has(s.id)) this.io.send(s.id, { t: 'mtr', u: p.uid, q: p.seq, n: j.n, lang: j.lang, text });
@@ -567,8 +601,9 @@ export class Interpreter {
             });
           }
           this.io.trace?.({ ev: 'pcm', ...key }, pcm);
-          if (playMe) this.io.play(s.id, clip, pcm);
-          for (const o of others) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
+          if (stale()) return;
+          if (playMe && eligible(this.me)) this.io.play(s.id, clip, pcm);
+          for (const o of others) if (eligible(o)) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
         },
       );
       // a voice learned in the call that came out nothing voiced, or twice in a row an octave away from the person: a generic one from now on
@@ -593,17 +628,26 @@ export class Interpreter {
     }
   }
   /** Result computed for us by the speaker or a helper. */
-  remote(m: {
-    s: string;
-    u: number;
-    q: number;
-    lang: Lang;
-    text?: string;
-    fail?: number;
-    src: string;
-    sl: Lang;
-    audio?: number;
-  }) {
+  remote(
+    m: {
+      s: string;
+      u: number;
+      q: number;
+      lang: Lang;
+      text?: string;
+      fail?: number;
+      src: string;
+      sl: Lang;
+      audio?: number;
+    },
+    by?: string,
+  ) {
+    if (!this.members.has(m.s) || !this.expects(m.s, m.sl) || m.lang !== this.self.hears[0]) return;
+    if (by && !this.members.get(by)?.connected) return;
+    if (!m.fail && !m.text) return;
+    const key = `${m.s}:${m.u}:${m.q}`;
+    const prior = this.lines.get(key);
+    if (prior?.fixed && prior.text !== m.src && this.agains.get(key)?.text !== m.src) return;
     const l = this.line(m.s, m.u, m.q),
       a = this.agains.get(l.key);
     if (a?.void && a.text === m.src && m.src !== l.text) return; // overtaken by a correction
@@ -615,6 +659,7 @@ export class Interpreter {
     l.outLang = m.lang;
     if (m.fail) l.state = this.agains.has(l.key) && l.out ? 'done' : 'failed';
     else {
+      if (by && m.text) this.io.delivered?.(by, 'in');
       l.out = m.text;
       l.state = 'done';
       this.joined(l, m.src);
@@ -624,10 +669,12 @@ export class Interpreter {
   /** Somebody's computer translated a sentence of mine and tells me how (`mtr`). One from before a correction is dropped. */
   mirrored(m: { u: number; q: number; n: number; lang: Lang; text: string }) {
     const l = this.lines.get(`${this.me}:${m.u}:${m.q}`);
-    if (l && m.text && (l.fixed ?? 0) === m.n) this.mirror(l, m.lang, m.text);
+    if (l && m.text && this.mirrorLangs(l.lang).includes(m.lang) && (l.fixed ?? 0) === m.n)
+      this.mirror(l, m.lang, m.text);
   }
   private mirror(l: Line, lang: Lang, text: string) {
-    if (!this.seeMine || l.who !== this.me || l.mirror?.[lang] === text) return;
+    if (!this.mirrorLangs(l.lang).includes(lang) || !this.seeMine || l.who !== this.me || l.mirror?.[lang] === text)
+      return;
     l.mirror = { ...l.mirror, [lang]: text };
     this.show(l);
   }
@@ -639,7 +686,9 @@ export class Interpreter {
   /** The languages the others read my line in. */
   mirrorLangs(lang: Lang | undefined): Lang[] {
     if (!lang) return [];
-    const l = this.all().flatMap(m => (m.id !== this.me && m.hears[0] && needs(lang, m) ? [m.hears[0]] : []));
+    const l = this.all().flatMap(m =>
+      m.connected && m.id !== this.me && m.hears[0] && needs(lang, m) ? [m.hears[0]] : [],
+    );
     return [...new Set(l)];
   }
   /** A language nobody tells me about (an earlier version translated it, or nobody did) is translated here once, only to be shown to me. Not with
@@ -648,14 +697,15 @@ export class Interpreter {
     clearTimeout(this.mirrorTimers.get(l.key));
     this.mirrorTimers.delete(l.key);
     if (!this.seeMine || l.nonverbal || !l.lang || !l.text) return;
+    const languages = this.mirrorLangs(l.lang);
     const n = l.fixed ?? 0,
       t = setTimeout(() => {
         this.mirrorTimers.delete(l.key);
         const me = this.self,
           src = l.lang;
-        if (!me?.caps.translate || me.caps.paid || !src || (l.fixed ?? 0) !== n || l.gone) return;
+        if (!this.seeMine || !me?.caps.translate || me.caps.paid || !src || (l.fixed ?? 0) !== n || l.gone) return;
         for (const lang of this.mirrorLangs(src))
-          if (!l.mirror?.[lang] && (!me.caps.writes || me.caps.writes.includes(lang)))
+          if (languages.includes(lang) && !l.mirror?.[lang] && (!me.caps.writes || me.caps.writes.includes(lang)))
             void this.ai.translate(l.text, lang, this.opts(this.me, l.uid, l.text, src)).then(
               x => (l.fixed ?? 0) === n && !l.mirror?.[lang] && x && this.mirror(l, lang, x),
               () => {},
@@ -669,6 +719,12 @@ export class Interpreter {
     return !!lang && !!this.self?.hears.length && who !== this.me && needs(lang, this.self);
   }
   leave(who: string) {
+    this.bump(who);
+    for (const [k, o] of this.owed)
+      if (this.lines.get(k)?.who === who) {
+        clearTimeout(o.timer);
+        this.owed.delete(k);
+      }
     this.dropLive(who);
     const gone = this.members.get(who);
     this.members.delete(who);

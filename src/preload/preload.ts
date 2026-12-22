@@ -75,5 +75,6 @@ contextBridge.exposeInMainWorld('jt', {
   onMax: on('win:max'),
   onHidden: on('win:hidden'),
   onDnd: on('app:dnd'),
+  onCloseRequest: on('win:ask-close'),
   onUpdate: on('update'),
 });

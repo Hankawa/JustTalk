@@ -154,6 +154,8 @@ export class Lend {
       case 'info': {
         const hears = langs(m.hears),
           name = str(m.name, 32) || '…';
+        const old = t.members.get(id);
+        if (old && old.hears.join() !== hears.join() && this.listening.delete(id)) this.ai.closeStream(LENT + id);
         t.update({
           id,
           name,
@@ -164,6 +166,8 @@ export class Lend {
           connected: true,
           from: region(m.from),
         });
+        if (m.mt) t.echo.add(id);
+        else t.echo.delete(id);
         if (m.own) this.own.add(id);
         else this.own.delete(id);
         if (!m.helper) this.people.set(id, name);

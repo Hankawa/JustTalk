@@ -51,6 +51,13 @@ try {
       j.lostSoon();
     }, translate);
   await peer(true);
+  await p.evaluate(() => {
+    const j = window.__jt;
+    j.lookAround();
+    if (j.state.call.via?.length) throw Error('idle plan reported as work');
+    const id = 'a'.repeat(64);
+    j.talk.remote({ s: id, u: 1, q: 0, sl: 'zh', lang: 'en', src: '测试', text: 'test' }, id);
+  });
   await p.waitForFunction(() => window.__jt.state.call.via?.length === 1);
   assert.ok(!requests.includes('warm'));
   await p.evaluate(() => {

@@ -350,6 +350,8 @@ ipcMain.on('win', (_e, a: string) => {
   if (a === 'min') win?.minimize();
   else if (a === 'max') win?.isMaximized() ? win.unmaximize() : win?.maximize();
   else if (a === 'close') win?.close();
+  else if (a === 'hide' && tray) win?.hide();
+  else if (a === 'quit' && _e.sender === win?.webContents) app.quit();
 });
 const modelsDir = () => {
   const d = arg('models') ?? process.env.JT_MODELS ?? store.db.modelsDir;
@@ -481,6 +483,11 @@ function open() {
     }
     if (quitting || !background.tray || !tray) return;
     e.preventDefault();
+    if (background.askClose && !w.webContents.isCrashed()) {
+      show();
+      w.webContents.send('win:ask-close');
+      return;
+    }
     w.hide();
     if (!store.db.trayTold && !E2E) {
       store.db.trayTold = true;
@@ -567,7 +574,7 @@ const WORDS = {
     still: 'Vẫn đang chạy để bạn nhận tin nhắn và cuộc gọi.',
   },
 };
-const background = { tray: true, ui: 'en' as keyof typeof WORDS, dnd: false };
+const background = { tray: true, askClose: false, ui: 'en' as keyof typeof WORDS, dnd: false };
 const words = () => WORDS[background.ui] ?? WORDS.en;
 let tray: Tray | undefined;
 ipcMain.handle('app:background', (_e, p: Partial<typeof background>) => {

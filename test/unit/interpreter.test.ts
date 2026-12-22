@@ -586,3 +586,41 @@ test('a language nobody tells me about is translated here once, only where this 
   assert.equal(w.log.lines.get('A:1:0').mirror, undefined, 'nothing to translate with');
   assert.equal(w.log.tr.length, 0);
 });
+
+test('same language: no speculative or final job, stale echoes do not invent a target', async () => {
+  const { x, log } = rig('B', [M('A', ['zh']), M('B', ['zh'])]);
+  x.seeMine = true;
+  x.tentative('B', { uid: 1, lang: 'zh', text: '月亮升起来了。' });
+  x.piece('B', P(1, '月亮升起来了。', 'zh'));
+  x.mirrorNow('B:1:0');
+  x.mirrored({ u: 1, q: 0, n: 0, lang: 'en', text: 'stale' });
+  x.remote({ s: 'A', u: 7, q: 0, sl: 'zh', lang: 'en', text: 'wrong', src: '测试' }, 'A');
+  await sleep(20);
+  assert.equal(log.tr.length, 0);
+  assert.equal(log.lines.get('B:1:0').mirror, undefined);
+  assert.ok(!log.lines.has('A:7:0'));
+  x.update(M('A', ['ja']));
+  x.piece('B', P(2, '又亮了一点。', 'zh'));
+  x.mirrorNow('B:2:0');
+  await sleep(25);
+  assert.equal(log.tr[0][1], 'ja');
+  x.stop();
+});
+test('old jobs cannot cross a target switch or a rejoin; only delivered text is activity', async () => {
+  for (const action of ['switch', 'rejoin', 'send', 'failure']) {
+    const { x, log } = rig('A', [M('A', ['zh']), M('B', ['en'], { caps: none })], { fail: action === 'failure' });
+    const done: string[] = [];
+    (x as any).io.send = () => true;
+    (x as any).io.delivered = (id: string) => done.push(id);
+    x.piece('A', P(1, '树上有只鸟。', 'zh'));
+    if (action === 'switch') x.update(M('B', ['zh'], { caps: none }));
+    if (action === 'rejoin') {
+      x.leave('B');
+      x.update(M('B', ['en'], { caps: none }));
+    }
+    await sleep(35);
+    assert.deepEqual(done, action === 'send' ? ['B'] : [], action);
+    assert.equal(log.speak.length, action === 'send' ? 1 : 0);
+    x.stop();
+  }
+});

@@ -53,7 +53,7 @@ const Unread = ({ ids, quiet }: { ids: string[]; quiet?: boolean }) => {
 function GroupItem({ g, t }: { g: Group; t: TFn }) {
   const s = useApp(),
     on = s.view.k === 'group' && s.view.secret === g.secret,
-    voice = app.inVoice(g.secret),
+    voice = [...new Set([...(s.call?.group === g.secret ? [s.me.pk] : []), ...app.inVoice(g.secret)])],
     m = s.gmsgs[g.secret]?.at(-1),
     o = m && app.outcomes({ k: 'g', secret: g.secret, ch: '' }).get(m.id),
     named = Object.keys(s.mentions).some(k => k === g.secret || k.startsWith(g.secret + ':')),

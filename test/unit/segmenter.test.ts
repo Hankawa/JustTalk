@@ -366,3 +366,28 @@ test('a translation that carries on with the previous answer is made again witho
     '对对。公交晚点的时候就会这样，还下雨。',
   );
 });
+
+test('a short borrowed word must not force the next Chinese sentence into English', async () => {
+  const { Tongues } = await import('../../src/engine/speech.ts');
+  const who = new Tongues(['zh']);
+  let t = 0;
+  const got: string[] = [];
+  const seg = new Segmenter(
+    () => {
+      t += 0.032;
+      return (t > 0.5 && t < 2) || (t > 2.7 && t < 5);
+    },
+    async (_, o = {}) =>
+      t < 2.6
+        ? H('Okay.', { lang: 'en' })
+        : o.lang === 'en'
+          ? H('The train has arrived.', { lang: 'en' })
+          : H('列车已经到站了。'),
+    { piece: p => got.push(`${p.lang}:${p.text}`) },
+    FAST,
+    0,
+    who,
+  );
+  await drive(seg, 7);
+  assert.deepEqual(got, ['zh:Okay.', 'zh:列车已经到站了。']);
+});

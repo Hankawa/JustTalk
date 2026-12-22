@@ -29,6 +29,12 @@ try {
   await a.wait(s => s.engine?.translate === 'ready' && s.engine?.hear === 'ready', 240000);
   for (const c of [a, b]) await c.page.evaluate(`window.__jt.join('viaviaviaviaviaviavi','x','room')`);
   await Promise.all([a, b].map(c => joined(c, 1)));
+  await b.wait(s => s.call?.people.some(x => x.ready), 30000);
+  ok('no activity from a plan alone', await b.state(s => !s.call.via?.length));
+  await a.page.evaluate(() => {
+    const j = window.__jt;
+    j.talk.piece(j.state.me.pk, { uid: 1, seq: 0, text: '明天我们去看海。', lang: 'zh', sec: 2, mood: 0 });
+  });
   await b.wait(s => s.call?.via?.length, 30000);
   const why = await b.page.locator('.seat .via.why').innerText({ timeout: 10000 });
   ok(

@@ -61,7 +61,7 @@ export function JoinRoom({ close }: { close: () => void }) {
           const i = parseInvite(v);
           if (!i) return setBad(true);
           close();
-          void app.join(i.secret, i.name || t('room'), 'room');
+          app.acceptInvite(i);
         }}
       >
         <label className="field">

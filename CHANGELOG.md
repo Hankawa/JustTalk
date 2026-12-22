@@ -2,6 +2,12 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.39 – 2026-12-23
+
+- Refresh in-call languages on profile sync, drop rejected language hints and stale translations, and show recent translation activity rather than planned assignments.
+- Resolve known group rotations in invitations and sync. Show existing histories together locally without migrating them. Preserve channel selection and count the local participant.
+- Simplify shared earbud setup and let desktop users choose and remember whether closing hides the window or quits.
+
 ## 0.6.38 – 2026-12-23
 
 - Recover from empty Vulkan enumeration on Windows by retrying and checking a unique registered NVIDIA driver. Only use devices confirmed by the inference runtime. Preserve explicit driver overrides.
