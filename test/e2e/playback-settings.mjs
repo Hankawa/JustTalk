@@ -48,7 +48,32 @@ try {
     const playing = [...m.playingLines()],
       gain = v.orig.gain.value;
     m.hush(id);
-    return { early, gain, playing, cleared: m.playingLines().size, normal: v.bedNow };
+    const interrupted = { cleared: m.playingLines().size, normal: v.bedNow };
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    m.setOwn(id, 0.8, 0.7);
+    m.play(id, 'sentence', pcm);
+    await wait(810);
+    const gap = v.orig.gain.value;
+    for (let i = 0; i < 4; i++) {
+      m.play(id, 'sentence', pcm);
+      await wait(80);
+    }
+    m.play(id, 'sentence', null);
+    m.play(id, 'next', pcm);
+    m.play(id, 'next', null);
+    const levels = [];
+    while (m.backlog(id) > 0) {
+      levels.push(v.orig.gain.value);
+      await wait(75);
+    }
+    await wait(820);
+    const restored = v.orig.gain.value;
+    m.play(id, 'lost-end', pcm);
+    await wait(1700);
+    const lost = v.orig.gain.value;
+    m.remove(id);
+    source.stop();
+    return { early, gain, playing, ...interrupted, gap, peak: Math.max(...levels), restored, lost };
   });
   console.log(r);
   assert.equal(r.early, 0.1);
@@ -56,6 +81,8 @@ try {
   assert.deepEqual(r.playing, ['speaker:1:1']);
   assert.equal(r.cleared, 0);
   assert.equal(r.normal, 1);
+  assert.ok(r.gap < 0.15 && r.peak < 0.15);
+  assert.ok(r.restored > 0.74 && r.lost > 0.74);
 } finally {
   await c?.close();
   await host.close();

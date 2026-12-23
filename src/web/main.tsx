@@ -2,7 +2,7 @@
 import './bridge.ts';
 import './web.css';
 import { createRoot } from 'react-dom/client';
-import { makeT, UI_LANGS } from '../renderer/i18n.ts';
+import { makeT, preferredUi } from '../renderer/i18n.ts';
 
 const LOCK = 'justtalk';
 function hold(steal: boolean): Promise<boolean> {
@@ -20,7 +20,7 @@ async function begin(steal = false) {
   await import('../renderer/ui.tsx');
 }
 function elsewhere() {
-  const ui = UI_LANGS.find(([c]) => navigator.language.toLowerCase().startsWith(c))?.[0] ?? 'en',
+  const ui = preferredUi(navigator.languages, navigator.language),
     t = makeT(ui);
   document.documentElement.lang = ui;
   document.documentElement.dataset.theme = 'system';

@@ -1,7 +1,7 @@
 // Lending this computer to a call its owner is not part of: friends on a phone or in a browser talk, and this computer listens along and translates.
 // It takes part like everybody else, silently and visibly, so nobody is listened to without seeing it, and older versions need not know about it.
 import type { EngineClient } from './engine-client.ts';
-import { ClipSender, type Mixer } from './audio.ts';
+import { ClipSenders, type Mixer } from './audio.ts';
 import { Interpreter } from '../net/interpreter.ts';
 import { Mesh } from '../net/mesh.ts';
 import { duties } from '../net/plan.ts';
@@ -47,8 +47,8 @@ export class Lend {
   private io: LendIo;
   private mesh: Mesh;
   private talk: Interpreter;
-  private senders = new Map<string, ClipSender>();
-  private listening = new Set<string>();
+  private senders = new ClipSenders();
+  private listening = new Map<string, object>();
   private own = new Set<string>();
   private names = new Map<string, LoreInput['people'][number]>();
   private notes: LoreInput['words'] = [];
@@ -228,8 +228,11 @@ export class Lend {
       const mine = !s.caps.hear && c.hear && duties(this.io.me, s, all).length > 0,
         on = this.listening.has(s.id);
       if (mine && !on) {
-        this.listening.add(s.id);
-        await this.ai.openStream(LENT + s.id, s.voiceShare !== 'none', s.hears).catch(() => {});
+        const request = {};
+        this.listening.set(s.id, request);
+        const ok = await this.ai.openStream(LENT + s.id, s.voiceShare !== 'none', s.hears).catch(() => false);
+        if (this.closed) return;
+        if (!ok && this.listening.get(s.id) === request) this.listening.delete(s.id);
       } else if (!mine && on) {
         this.listening.delete(s.id);
         this.ai.closeStream(LENT + s.id);
@@ -269,15 +272,13 @@ export class Lend {
     this.talk.piece(id, w);
   }
   private clip(to: string, h: { s: string; u: number; q: number }, pcm: Int16Array | null) {
-    const k = `${to}|${h.s}|${h.u}|${h.q}`;
-    let s = this.senders.get(k);
-    if (pcm) {
-      if (!s) this.senders.set(k, (s = new ClipSender(h, b => this.mesh.sendBulk(to, b))));
-      s.push(pcm);
-    } else if (s) {
-      this.senders.delete(k);
-      void s.end();
-    }
+    this.senders.push(
+      to,
+      h,
+      pcm,
+      () => this.talk.audioSession(h.s, to),
+      b => this.mesh.sendBulk(to, b),
+    );
   }
   close() {
     if (this.closed) return;
@@ -285,7 +286,8 @@ export class Lend {
     clearInterval(this.timer);
     this.mesh.close();
     this.talk.stop();
-    for (const id of this.listening) this.ai.closeStream(LENT + id);
+    this.senders.clear();
+    for (const id of this.listening.keys()) this.ai.closeStream(LENT + id);
     this.listening.clear();
     this.mixer.untap();
     this.io.done();

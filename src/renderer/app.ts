@@ -1,7 +1,7 @@
 import { activeGroups, successor, withHistory } from '../net/successor.ts';
 import { voiceRequest, type VoiceOp, type Slot } from '../net/voice-sync.ts';
 // Application state and behaviour. The UI only reads `state` and calls methods here.
-import { ClipReceiver, ClipSender, Mixer, speechTail } from './audio.ts';
+import { ClipReceiver, ClipSenders, Mixer, speechTail } from './audio.ts';
 import { Knowledge, narrow } from './knowledge.ts';
 import { explained, Lexicon, wanted, type Hit } from '../shared/lexicon.ts';
 import { EngineClient, jt, type CardInfo, type CloudState, type Source } from './engine-client.ts';
@@ -131,7 +131,7 @@ import { netCheck, type NetReport } from '../net/netcheck.ts';
 import { fromRecording, learn, milestone, voiceOf, type Learned } from '../shared/voicebank.ts';
 import type { Background, Caps, EngineStatus, LoreInput, VoiceProfile, Word } from '../shared/types.ts';
 import type { ModelState } from '../engine/models.ts';
-import { makeT, UI_LANGS, type UiLang } from './i18n.ts';
+import { makeT, preferredUi, type UiLang } from './i18n.ts';
 import type { UpdateState } from '../shared/update.ts';
 import type { CallRecord, RecLine, RecordHead } from '../shared/records.ts';
 import { isDeveloper, mayResearch, Research } from './research.ts';
@@ -666,7 +666,6 @@ const ZONE: 'cn' | 'x' = (() => {
 })();
 const STUN = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478', 'stun:stun.miwifi.com:3478'];
 const hueOf = (pk: string) => parseInt(pk.slice(0, 6), 16) % 360;
-const uiFrom = (l: string): UiLang => UI_LANGS.find(([c]) => l.toLowerCase().startsWith(c))?.[0] ?? 'en';
 
 /** The one stretch that differs between two versions of a sentence, if it looks like a word: "那个分明" -> "那个风评" gives "风评". */
 export function corrected(a: string, b: string): string | undefined {
@@ -732,13 +731,13 @@ export class App {
     this.syncSelf();
   }
   private clips?: ClipReceiver;
-  private senders = new Map<string, ClipSender>();
+  private senders = new ClipSenders();
   /** where each sentence lies in the replay buffer; `o` turns the engine's time into the buffer's, `p` holds its pieces */
   private marks = new Map<string, { a: number; b?: number; o?: number; p?: Record<number, [number, number]> }>();
   private lastLang = new Map<string, Lang>();
   /** a language somebody never named, heard in the last pieces in a row: one short piece of it does not change what is shown (research 36) */
   private langRun = new Map<string, { lang: Lang; n: number }>();
-  private listening = new Set<string>();
+  private listening = new Map<string, object>();
   private callVoiceOk = new Set<string>();
   private callVoiceBusy = new Set<string>();
   private pttDown = false;
@@ -836,7 +835,7 @@ export class App {
     this.revoked = new Set((Array.isArray(db.revoked) ? db.revoked : []).filter(isPk));
     const set: Settings = {
       ...DEF,
-      ui: uiFrom(info.locale),
+      ui: preferredUi(info.langs, info.locale),
       ...db.settings,
       // 0.7.0 persisted the default alongside unrelated preferences. Only opt in on a new choice.
       translationMode:
@@ -1159,6 +1158,8 @@ export class App {
     this.loreSoon();
     if (languagesChanged && this.state.call) {
       this.clearWork();
+      this.clips?.forget();
+      for (const p of this.state.call.people) this.mixer.hush(p.id);
       this.lostSoon();
       this.ai.closeStream('self');
       this.openSelf();
@@ -4910,6 +4911,7 @@ export class App {
       if (this.state.set.aloud && this.state.call?.people.some(x => x.id === h.s && !x.plain))
         this.mixer.play(h.s, `r${h.u}:${h.q}`, p, `${h.s}:${h.u}:${h.q}`);
     });
+    const clips = this.clips;
     this.mixer.setMuted(s.ptt);
     this.mixer.setTalking(false);
     let track: MediaStreamTrack | null = null;
@@ -4983,7 +4985,9 @@ export class App {
           if (this.state.call?.muted) this.mesh?.send(id, { t: 'mute', on: true });
         },
         message: (id, m) => this.onPeer(id, m),
-        bulk: (id, b) => this.clips?.push(id, b),
+        bulk: (id, b) => {
+          if (this.clips === clips && this.talk?.members.has(id)) clips.push(id, b);
+        },
         // when a connection came up and whether it needed a relay (net/ice.ts): the first thing to look at when somebody cannot be heard
         link: (id, x) => this.trail({ ev: 'link', who: id.slice(0, 8), ...x }),
         stats: (id, st) => {
@@ -5440,6 +5444,7 @@ export class App {
     this.talk = undefined;
     this.clearWork();
     clearTimeout(this.knownTimer);
+    this.clips?.forget();
     this.clips = undefined;
     for (const p of c.people) this.mixer.remove(p.id);
     this.mixer.closeMic();
@@ -5761,6 +5766,7 @@ export class App {
     this.trail({ ev: 'leave', who: id });
     this.talk?.leave(id);
     this.clearWork(id);
+    this.clips?.forget(id);
     /* drops their voice from memory too */ if (this.listening.delete(id)) this.ai.closeStream(id);
     this.mixer.remove(id);
     this.own.delete(id);
@@ -5862,10 +5868,15 @@ export class App {
           this.clearWork(id);
         if (prev && prev.hears.join() !== hears.join()) {
           // they changed their languages: shown as they now say, and heard here with them (research 33, 36); the stream opens again below
+          this.clips?.forget(id);
+          this.mixer.hush(id);
           this.lastLang.delete(id);
           this.langRun.delete(id);
           this.patchPerson(id, { speakingLang: undefined });
-          if (this.listening.delete(id)) this.ai.closeStream(id);
+          if (this.listening.delete(id)) {
+            this.mixer.listen(id);
+            this.ai.closeStream(id);
+          }
         }
         this.lostSoon();
         if (!m.helper)
@@ -6267,15 +6278,18 @@ export class App {
     this.patchCall({ lines: i >= 0 ? c.lines.map((x, k) => (k === i ? l : x)) : [...c.lines, l].slice(-200) });
   }
   private relayClip(to: string, h: { s: string; u: number; q: number }, pcm: Int16Array | null) {
-    const k = `${to}|${h.s}|${h.u}|${h.q}`;
-    let s = this.senders.get(k);
-    if (pcm) {
-      if (!s) this.senders.set(k, (s = new ClipSender(h, b => this.mesh?.sendBulk(to, b))));
-      s.push(pcm);
-    } else if (s) {
-      this.senders.delete(k);
-      void s.end();
-    }
+    const talk = this.talk,
+      mesh = this.mesh;
+    if (!talk || !mesh) return;
+    this.senders.push(
+      to,
+      h,
+      pcm,
+      () => talk.audioSession(h.s, to),
+      b => {
+        if (this.mesh === mesh) mesh.sendBulk(to, b);
+      },
+    );
   }
 
   // ---- showing a screen, see net/screens.ts ------------------------------------------------------------------------------------
@@ -6453,7 +6467,8 @@ export class App {
   private restartStreams() {
     this.ai.closeStream('self');
     this.openSelf();
-    for (const id of [...this.listening]) {
+    for (const id of this.listening.keys()) {
+      this.mixer.listen(id);
       this.ai.closeStream(id);
       this.listening.delete(id);
     }
@@ -6471,13 +6486,20 @@ export class App {
       const mine = !s.caps.hear && this.caps.hear && duties(this.state.me.pk, s, all).length > 0,
         on = this.listening.has(s.id);
       if (mine && !on) {
-        this.listening.add(s.id);
+        const request = {};
+        this.listening.set(s.id, request);
         const ok = await this.ai.openStream(s.id, s.voiceShare !== 'none', s.hears).catch(() => false);
-        if (!this.listening.has(s.id)) continue; // given up again while the stream was opening
+        if (this.talk !== t) return;
+        if (this.listening.get(s.id) !== request) continue;
+        if (!ok) {
+          this.listening.delete(s.id);
+          this.trail({ ev: 'listen-failed', who: s.id.slice(0, 8) });
+          continue;
+        }
         // whoever listened before may have gone mid-sentence: what is still being said is heard from its start. The old helper's
         // version of it translates for nobody any more (its duties are empty), so it is not translated twice.
         const r = this.mixer.ring(s.id),
-          tail = ok && r ? speechTail(r) : undefined;
+          tail = r ? speechTail(r) : undefined;
         if (tail) this.ai.push(s.id, tail);
         this.mixer.listen(s.id, x => this.ai.push(s.id, x)); // same tick: nothing between the tail and live sound
       } else if (!mine && on) {

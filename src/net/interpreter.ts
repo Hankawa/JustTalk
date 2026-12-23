@@ -97,6 +97,7 @@ interface Job {
   to: string[];
   audio: boolean;
   text: Promise<string>;
+  readyAt?: number;
   voiceOnly?: boolean;
   at: number;
   current: (id: string) => boolean;
@@ -128,6 +129,12 @@ export class Interpreter {
   private owed = new Map<string, { by: string; p: WirePiece; at: number; tries: number; timer: any }>();
   // A peer can leave and rejoin under the same key while a translation is in flight.
   private generations = new Map<string, number>();
+  /** A codec may still be flushing after the listener has left or changed languages. */
+  audioSession(speaker: string, listener: string) {
+    const a = this.generations.get(speaker),
+      b = this.generations.get(listener);
+    return () => this.generations.get(speaker) === a && this.generations.get(listener) === b;
+  }
   private bump(id: string) {
     for (const o of this.openings.values()) {
       if (o.line.who === id) o.cancel();
@@ -690,6 +697,13 @@ export class Interpreter {
       const k = `${who}>${d.lang}`;
       const q = this.queues.get(k) ?? { jobs: [], busy: false };
       this.queues.set(k, q);
+      if (this.io.trace)
+        void text.then(
+          () => {
+            j.readyAt = performance.now();
+          },
+          () => {},
+        );
       q.jobs.push(j);
       void this.pump(k, q);
     }
@@ -771,7 +785,7 @@ export class Interpreter {
           await this.run(j, q);
         } finally {
           const o = this.openings.get(j.who.id + ':' + j.p.uid + ':' + j.p.seq + '>' + j.lang);
-          if (o && j.to.some(id => o.listeners.has(id))) o.cancel();
+          if (o && j.current(j.who.id) && j.to.some(id => j.current(id) && o.listeners.has(id))) o.cancel();
         }
       }
     } finally {
@@ -795,6 +809,7 @@ export class Interpreter {
       others = j.to.filter(id => id !== this.me && eligible(id));
       return me || others.length > 0;
     };
+    const dequeued = performance.now();
     let text: string;
     if (stale() || !recipients()) return;
     try {
@@ -814,7 +829,17 @@ export class Interpreter {
     const tMs = performance.now() - j.at,
       key = { s: s.id, u: p.uid, q: p.seq, n: j.n, lang: j.lang };
     if (!j.voiceOnly) {
-      this.io.trace?.({ ev: 'tr', ...key, to: j.to, src: p.text, text, ms: Math.round(tMs), audio: j.audio });
+      this.io.trace?.({
+        ev: 'tr',
+        ...key,
+        to: j.to,
+        src: p.text,
+        text,
+        ms: Math.round(tMs),
+        queueMs: Math.round(dequeued - j.at),
+        mtRequestMs: Math.round((j.readyAt ?? performance.now()) - j.at),
+        audio: j.audio,
+      });
       for (const o of others) {
         const sent = this.io.send(o, {
           t: 'tr',
@@ -899,6 +924,7 @@ export class Interpreter {
     try {
       const cloud = s.voiceShare === 'none' ? undefined : s.cloud,
         seed = parseInt(s.id.slice(0, 6), 16) || 0;
+      const requested = performance.now();
       const said = await this.ai.speak(
         { id, text, lang: j.lang, voice, spk, spkSec: p.sec, mood: p.mood, cloud, seed },
         pcm => {
@@ -910,6 +936,7 @@ export class Interpreter {
               ...key,
               to: [...others, ...(playMe ? [this.me] : [])],
               ms: Math.round(first),
+              ttsFirstMs: Math.round(performance.now() - requested),
             });
           }
           this.io.trace?.({ ev: 'pcm', ...key }, pcm);
@@ -918,6 +945,7 @@ export class Interpreter {
           for (const o of others) if (eligible(o)) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
         },
       );
+      if (stale()) return;
       // a voice learned in the call that came out nothing voiced, or twice in a row an octave away from the person: a generic one from now on
       if (voice?.id === 'heard' && said.seconds > 1.5 && p.f0 !== undefined) {
         const far = said.f0 !== undefined && Math.abs(said.f0 - p.f0) > 7,
@@ -931,10 +959,11 @@ export class Interpreter {
     } catch {
       // the caption is there; only its voice is missing
     }
-    if (playMe) this.io.play(s.id, clip, null);
-    for (const o of others) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, null);
+    if (stale()) return;
+    if (playMe && eligible(this.me)) this.io.play(s.id, clip, null);
+    for (const o of others) if (eligible(o)) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, null);
     if (first) this.io.trace?.({ ev: 'voice-end', ...key, ms: Math.round(performance.now() - j.at) });
-    if (me && l.state === 'speaking') {
+    if (me && eligible(this.me) && l.state === 'speaking') {
       l.state = 'done';
       this.show(l);
     }

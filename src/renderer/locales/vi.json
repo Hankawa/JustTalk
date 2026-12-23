@@ -260,7 +260,7 @@
   "bed": "Giọng gốc",
   "bed.d": "Âm lượng giọng gốc khi đang phát bản dịch",
   "spatial": "Âm thanh không gian",
-  "spatial.d": "Đặt mọi người ở bên trái và phải để dễ phân biệt",
+  "spatial.d": "Khi gọi riêng, giọng gốc hơi lệch trái, lời dịch ở giữa. Khi gọi nhóm, giọng mỗi người ở một vị trí khác nhau.",
   "echo": "Khử tiếng vọng",
   "noise": "Khử tiếng ồn",
   "ptt": "Nhấn để nói",

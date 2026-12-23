@@ -10,6 +10,14 @@ import vi from './locales/vi.json' with { type: 'json' };
 export type Key = keyof typeof en;
 export const TEXTS = { zh, en, ja, ko, ru, id, th, vi } satisfies Record<string, Partial<Record<Key, string>>>;
 export type UiLang = keyof typeof TEXTS;
+export function preferredUi(languages: readonly string[] | undefined, locale: string): UiLang {
+  for (const tag of [...(languages ?? []), locale]) {
+    const base = tag.trim().toLowerCase().split(/[-_]/)[0];
+    const ui = UI_LANGS.find(([code]) => code === base)?.[0];
+    if (ui) return ui;
+  }
+  return 'en';
+}
 export const UI_LANGS: [UiLang, string][] = [
   ['zh', '简体中文'],
   ['en', 'English'],

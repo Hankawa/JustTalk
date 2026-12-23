@@ -260,7 +260,7 @@
   "bed": "Suara asli",
   "bed.d": "Volume suara asli saat terjemahan diputar",
   "spatial": "Audio spasial",
-  "spatial.d": "Menempatkan orang di kiri dan kanan agar lebih mudah dibedakan",
+  "spatial.d": "Saat berdua, suara asli terdengar agak ke kiri dan terjemahan di tengah. Dalam grup, posisi tiap orang berbeda.",
   "echo": "Peredam gema",
   "noise": "Peredam bising",
   "ptt": "Tekan untuk bicara",

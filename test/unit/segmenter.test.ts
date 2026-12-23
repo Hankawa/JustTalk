@@ -302,6 +302,70 @@ test('a slow recogniser loses nothing', async () => {
   await seg.flush();
   assert.equal(got.join(''), '第一句。第二句。');
 });
+test('flush publishes an in-flight final and ends the utterance while the stream stays open', async () => {
+  let finish!: (r: Heard) => void;
+  const result = new Promise<Heard>(r => (finish = r));
+  const events: string[] = [];
+  const seg = new Segmenter(
+    () => true,
+    () => result,
+    {
+      piece: p => events.push(p.text),
+      end: () => events.push('end'),
+    },
+    { ...FAST, partialMs: Infinity },
+  );
+  seg.push(new Float32Array(24000).fill(0.2));
+  const flushed = seg.flush();
+  await Promise.resolve();
+  assert.deepEqual(events, []);
+  finish(H('最后一句。'));
+  await flushed;
+  assert.deepEqual(events, ['最后一句。', 'end']);
+});
+
+test('closing suppresses both a pending final and an already queued final', async () => {
+  for (const fail of [false, true]) {
+    let finish!: (r: Heard) => void, reject!: (e: Error) => void;
+    const result = new Promise<Heard>((r, j) => {
+      finish = r;
+      reject = j;
+    });
+    const events: string[] = [];
+    let calls = 0,
+      signal: AbortSignal | undefined;
+    const seg = new Segmenter(
+      () => true,
+      (_audio, opts) => {
+        calls++;
+        signal = opts?.signal;
+        return result;
+      },
+      {
+        piece: p => events.push(p.text),
+        dropped: () => events.push('dropped'),
+        error: e => events.push(e.message),
+        end: () => events.push('end'),
+      },
+      { ...FAST, partialMs: Infinity },
+    );
+    const sound = new Float32Array(24000).fill(0.2);
+    seg.push(sound);
+    void seg.flush();
+    await new Promise(r => setImmediate(r));
+    assert.equal(calls, 1);
+    seg.push(sound);
+    const flushed = seg.flush();
+    seg.close();
+    if (fail) reject(new Error('late failure'));
+    else finish(H('最后一句。'));
+    await flushed;
+    assert.deepEqual(events, []);
+    assert.equal(calls, 1);
+    assert.equal(signal?.aborted, true);
+  }
+});
+
 test('when the language turns out to have changed, the piece is heard again from its start', async () => {
   let t = 0;
   const got: string[] = [];

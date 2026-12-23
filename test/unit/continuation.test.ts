@@ -57,6 +57,7 @@ function setup(remote = false, beforeAudio?: () => Promise<void>, draftText?: (s
       },
       speak: async (r, cb) => {
         voices.push(r.text);
+        if (beforeAudio) await beforeAudio();
         cb(new Int16Array([2]));
         return { seconds: 1 };
       },
@@ -96,6 +97,31 @@ function setup(remote = false, beforeAudio?: () => Promise<void>, draftText?: (s
     },
   };
 }
+test('sentence: old synthesis cannot finish a new session clip with the same number', async () => {
+  for (const remote of [false, true]) {
+    let resume!: () => void;
+    const f = setup(
+      remote,
+      () =>
+        new Promise<void>(r => {
+          resume = r;
+        }),
+    );
+    f.t.streaming = false;
+    await f.draft();
+    assert.deepEqual(f.voices, []);
+    f.t.piece('a', final);
+    await tick();
+    const who = remote ? 'b' : 'a',
+      m = f.t.members.get(who)!;
+    f.t.leave(who);
+    f.t.update(m);
+    resume();
+    await tick();
+    assert.deepEqual(remote ? f.sent : f.played, []);
+    f.t.stop();
+  }
+});
 test('streamed first clause only once, complete final caption; sentence mode still previews', async () => {
   for (const on of [true, false]) {
     const f = setup();

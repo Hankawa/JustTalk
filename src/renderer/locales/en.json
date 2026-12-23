@@ -260,7 +260,7 @@
   "bed": "Original voice",
   "bed.d": "Volume of the original while a translation is spoken",
   "spatial": "Spatial audio",
-  "spatial.d": "Places people left and right so they are easier to tell apart",
+  "spatial.d": "One to one, the original voice is on the left and the translation in the center. In groups, each person has a different position.",
   "echo": "Echo cancellation",
   "noise": "Noise suppression",
   "ptt": "Push to talk",

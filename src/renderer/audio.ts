@@ -66,6 +66,7 @@ interface Voice {
   bedNow?: number;
   /** ctx time until which the original was stepped back under a translation: what was said then may need replaying */
   duckedTo: number;
+  release?: ReturnType<typeof setTimeout>;
   /** the first samples of the clip now playing, for timing it (diagnostics) */
   first?: { clip: string; wall: number; got: number };
   onAudio?: (x: Float32Array) => void;
@@ -343,7 +344,12 @@ export class Mixer {
   private bedFor(id: string, v: Voice) {
     if (id.startsWith('~')) return;
     // A scheduled dub overrides predictions from language and helper availability.
-    const dub = v.nodes.size > 0 && this.ttsVol > 0 && (this.own.get(id)?.d ?? 1) > 0,
+    // Bridge a short underrun of an unfinished sentence, never wait for a missing end packet.
+    clearTimeout(v.release);
+    const remaining = v.duckedTo + 0.32 - this.ctx.currentTime;
+    const bridge = !v.nodes.size && !!v.clip && remaining > 0;
+    if (bridge) v.release = setTimeout(() => this.bedFor(id, v), Math.ceil(remaining * 1000));
+    const dub = (v.nodes.size > 0 || bridge) && this.ttsVol > 0 && (this.own.get(id)?.d ?? 1) > 0,
       want = (dub ? this.bed : v.foreign ? (this.meTalking ? 6.5 : 3.3) * this.bed : 1) * (this.own.get(id)?.o ?? 1),
       x = Math.min(1, want),
       t = this.ctx.currentTime;
@@ -467,9 +473,11 @@ export class Mixer {
       this.emit(v, v.st.end(), id);
       v.pace.end();
       v.clip = undefined;
+      if (!v.nodes.size) this.bedFor(id, v);
       v.line = undefined;
       v.first = undefined;
     };
+    if (!pcm && v.clip !== clip) return;
     if (v.clip && v.clip !== clip) finish();
     if (pcm) {
       if (v.clip !== clip) {
@@ -560,13 +568,63 @@ export class Mixer {
   }
 }
 // ---- Opus packets for translated speech computed on behalf of someone else (WebCodecs, ~28 kbit/s) --------------------------
-export class ClipSender {
+// Encoders run independently. The ordered channel must see the previous end before
+// the next packet for the same speaker and listener, even if flush finishes late.
+export class ClipSenders {
+  private live = new Map<string, ClipSender>();
+  private endings = new Map<string, Promise<void>>();
+  clear() {
+    for (const sender of this.live.values()) void sender.end();
+    this.live.clear();
+    this.endings.clear();
+  }
+  push(
+    to: string,
+    h: { s: string; u: number; q: number },
+    pcm: Int16Array | null,
+    session: () => () => boolean,
+    send: (b: ArrayBuffer) => void,
+  ) {
+    const lane = to + '|' + h.s,
+      key = lane + '|' + h.u + '|' + h.q;
+    for (const [k, v] of this.live)
+      if (!v.current()) {
+        this.live.delete(k);
+        void v.end();
+      }
+    let sender = this.live.get(key);
+    if (pcm) {
+      if (!sender) {
+        const before = this.endings.get(lane);
+        sender = new ClipSender(h, send, session(), before);
+        this.live.set(key, sender);
+      }
+      sender.push(pcm);
+    } else if (sender) {
+      this.live.delete(key);
+      const end = sender.end();
+      this.endings.set(lane, end);
+      void end.then(() => {
+        if (this.endings.get(lane) === end) this.endings.delete(lane);
+      });
+    }
+  }
+}
+class ClipSender {
+  private before?: Promise<void>;
   private enc: AudioEncoder;
-  private q: ((b: ArrayBuffer) => void)[] = [];
+  readonly current: () => boolean;
   private t = 0;
   private head: Uint8Array;
   private out: (b: ArrayBuffer) => void;
-  constructor(head: { s: string; u: number; q: number }, out: (b: ArrayBuffer) => void) {
+  constructor(
+    head: { s: string; u: number; q: number },
+    out: (b: ArrayBuffer) => void,
+    current: () => boolean,
+    before?: Promise<void>,
+  ) {
+    this.current = current;
+    this.before = before;
     this.out = out;
     this.head = new TextEncoder().encode(JSON.stringify(head));
     this.enc = new AudioEncoder({
@@ -578,7 +636,6 @@ export class ClipSender {
       error: () => {},
     });
     this.enc.configure({ codec: 'opus', sampleRate: 24000, numberOfChannels: 1, bitrate: 28000 });
-    void this.q;
   }
   private frame(kind: number, d: Uint8Array) {
     const b = new Uint8Array(3 + this.head.length + d.length);
@@ -586,7 +643,11 @@ export class ClipSender {
     new DataView(b.buffer).setUint16(1, this.head.length);
     b.set(this.head, 3);
     b.set(d, 3 + this.head.length);
-    this.out(b.buffer);
+    const send = () => {
+      if (this.current()) this.out(b.buffer);
+    };
+    if (this.before) void this.before.then(send);
+    else send();
   }
   push(p: Int16Array) {
     const a = new AudioData({
@@ -603,12 +664,56 @@ export class ClipSender {
   }
   async end() {
     await this.enc.flush().catch(() => {});
-    this.enc.close();
+    if (this.enc.state !== 'closed') this.enc.close();
+    if (this.before) await this.before;
+    this.before = undefined;
     this.frame(2, new Uint8Array(0));
   }
 }
 export class ClipReceiver {
   private dec = new Map<string, { d: AudioDecoder; t: number }>();
+  // A decoder can still deliver frames during flush, after leaving the map.
+  private active = new Map<
+    AudioDecoder,
+    {
+      from: string;
+      head: { s: string; u: number; q: number };
+      pending: Int16Array[];
+      done: boolean;
+      timer?: ReturnType<typeof setTimeout>;
+    }
+  >();
+  // WebCodecs delivers independent clips concurrently. Drain one speaker in first-packet order.
+  private drain(s: string) {
+    for (const [d, c] of this.active) {
+      if (c.head.s !== s) continue;
+      for (const pcm of c.pending) this.on(c.head, pcm);
+      c.pending.length = 0;
+      if (!c.done) return;
+      this.active.delete(d);
+      this.on(c.head, null);
+    }
+  }
+  private finish(d: AudioDecoder) {
+    const c = this.active.get(d);
+    if (!c) return;
+    clearTimeout(c.timer);
+    c.done = true;
+    if (d.state !== 'closed') d.close();
+    this.drain(c.head.s);
+  }
+  forget(id?: string) {
+    const affected = new Set<string>();
+    for (const [d, c] of this.active)
+      if (!id || c.from === id || c.head.s === id) {
+        this.active.delete(d);
+        clearTimeout(c.timer);
+        affected.add(c.head.s);
+        if (d.state !== 'closed') d.close();
+      }
+    for (const [k, e] of this.dec) if (!this.active.has(e.d)) this.dec.delete(k);
+    for (const s of affected) this.drain(s);
+  }
   private on: (head: { s: string; u: number; q: number }, pcm: Int16Array | null) => void;
   constructor(on: (head: { s: string; u: number; q: number }, pcm: Int16Array | null) => void) {
     this.on = on;
@@ -630,20 +735,38 @@ export class ClipReceiver {
       if (!e) {
         const d = new AudioDecoder({
           output: a => {
+            if (!this.active.has(d)) {
+              a.close();
+              return;
+            }
             const f = new Float32Array(a.numberOfFrames);
             a.copyTo(f, { planeIndex: 0, format: 'f32-planar' });
             const step = a.sampleRate / 24000,
               o = new Int16Array(Math.floor(f.length / step));
             for (let i = 0; i < o.length; i++) o[i] = Math.max(-1, Math.min(1, f[Math.floor(i * step)])) * 32767;
             a.close();
-            this.on(head, o);
+            this.active.get(d)!.pending.push(o);
+            this.drain(head.s);
           },
-          error: () => {},
+          error: () => {
+            this.finish(d);
+            if (this.dec.get(k)?.d === d) this.dec.delete(k);
+          },
         });
+        this.active.set(d, { from, head, pending: [], done: false });
         d.configure({ codec: 'opus', sampleRate: 24000, numberOfChannels: 1 });
         e = { d, t: 0 };
         this.dec.set(k, e);
       }
+      const c = this.active.get(e.d)!;
+      clearTimeout(c.timer);
+      const decoder = e.d;
+      c.timer = setTimeout(() => {
+        if (this.dec.get(k)?.d === decoder) {
+          this.dec.delete(k);
+          this.finish(decoder);
+        }
+      }, 3000);
       e.d.decode(new EncodedAudioChunk({ type: 'key', timestamp: e.t, data: u.slice(3 + n) }));
       e.t += 20000;
     } else if (u[0] === 2) {
@@ -652,11 +775,7 @@ export class ClipReceiver {
         void e.d
           .flush()
           .catch(() => {})
-          .then(() => {
-            e!.d.close();
-            this.on(head, null);
-          });
-      else this.on(head, null);
+          .then(() => this.finish(e!.d));
     }
   }
 }

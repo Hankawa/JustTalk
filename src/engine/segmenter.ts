@@ -174,6 +174,7 @@ export class Segmenter {
   private spec?: { turn: number; upTo: number; res: Promise<Timed> };
   private chain: Promise<void> = Promise.resolve();
   private closed = false;
+  private lifetime = new AbortController();
   private vad: (f: Float32Array) => boolean;
   private hear: Hear;
   private h: SegHandlers;
@@ -322,7 +323,9 @@ export class Segmenter {
       this.inUtt = false;
       const u = this.uid;
       this.h.speech?.(u, false);
-      this.chain = this.chain.then(() => this.h.end?.(u));
+      this.chain = this.chain.then(() => {
+        if (!this.closed) this.h.end?.(u);
+      });
     }
   }
   /** After a real break the next sentence starts fresh: old sound would only cost time. */
@@ -455,7 +458,7 @@ export class Segmenter {
     const uid = this.uid,
       seq = this.seq,
       turn = this.turn,
-      res = this.timed(Math.min(this.total, Math.round(upTo)));
+      res = this.timed(Math.min(this.total, Math.round(upTo)), this.from, this.lifetime.signal);
     const mine = (this.spec = { turn, upTo, res }),
       over = () => {
         if (this.judging === turn) this.judging = -1;
@@ -491,11 +494,14 @@ export class Segmenter {
     const audio = this.slice(from, end),
       run = async () => {
         try {
-          const r = await (ready ?? this.timed(end, from));
+          if (this.closed) return;
+          const r = await (ready ?? this.timed(end, from, this.lifetime.signal));
+          if (this.closed) return;
           if (r.lang) this.lang = r.lang;
           this.settle(r.text, end, true);
           this.emit(uid, seq, r, from, end, audio, true);
         } catch (e) {
+          if (this.closed) return;
           this.h.dropped?.(uid, seq);
           this.h.error?.(e as Error);
         } finally {
@@ -535,11 +541,15 @@ export class Segmenter {
       this.inUtt = false;
       const u = this.uid;
       this.h.speech?.(u, false);
-      this.chain = this.chain.then(() => this.h.end?.(u));
+      this.chain = this.chain.then(() => {
+        if (!this.closed) this.h.end?.(u);
+      });
     }
     return this.chain;
   }
   close() {
     this.closed = true;
+    this.lifetime.abort();
+    this.caption?.abort();
   }
 }

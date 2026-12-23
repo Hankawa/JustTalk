@@ -90,7 +90,11 @@ export class Engine extends EventEmitter {
   private inFlight = { first: 0, world: 0 };
   private paces = { first: [] as number[], world: [] as number[] };
   private again: Partial<Record<'first' | 'world', { timer: any; wait: number }>> = {};
-  private streams = new Map<string, { who: Tongues; seg: Segmenter; base: { f0: number; db: number; n: number } }>();
+  private lastUid = 0;
+  private streams = new Map<
+    string,
+    { drained: () => Promise<void>; who: Tongues; seg: Segmenter; base: { f0: number; db: number; n: number } }
+  >();
   private gpus: Gpu[] = [];
   private gpu?: Gpu;
   private gpuCheck?: GpuCheck;
@@ -686,11 +690,16 @@ export class Engine extends EventEmitter {
     const base = { f0: NaN, db: NaN, n: 0 };
     /** the voice of the current sentence, taken while it was still being decided whether it is over */
     let early: { key: string; spk: Promise<string> } | undefined;
-    const seg = new Segmenter(
+    // Extract voices in parallel, but deliver in ASR order. Receivers reject older sequence numbers.
+    let delivery = Promise.resolve();
+    const seg: Segmenter = new Segmenter(
       this.makeVad(),
       settled(this.hear, who),
       {
-        speech: (uid, active) => this.emit('speech', { stream: id, uid, active }),
+        speech: (uid, active) => {
+          this.lastUid = Math.max(this.lastUid, uid);
+          this.emit('speech', { stream: id, uid, active });
+        },
         partial: (uid, seq, text, lang) =>
           this.emit('partial', { stream: id, uid, seq, text: lang ? this.lore.unify(text, lang) : text, lang }),
         tentative: (uid, seq, text, lang, audio) => {
@@ -702,7 +711,11 @@ export class Engine extends EventEmitter {
         },
         finished: text =>
           this.mt && this.mind?.state === 'ready' ? this.mt.finished(text) : Promise.resolve(undefined),
-        end: uid => this.emit('utteranceEnd', { stream: id, uid }),
+        end: uid => {
+          delivery = delivery.then(() => {
+            if (this.streams.get(id)?.seg === seg) this.emit('utteranceEnd', { stream: id, uid });
+          });
+        },
         dropped: (uid, seq) => this.emit('dropped', { stream: id, uid, seq }),
         error: e => this.emit('fault', e.message),
         piece: p => {
@@ -735,23 +748,28 @@ export class Engine extends EventEmitter {
             ...(base.n >= 1 && Number.isFinite(base.f0) ? { f0: Math.round(base.f0 * 2) / 2 } : {}),
             paused: p.paused,
           };
-          if (o.expressive && this.tts && this.mouth?.state === 'ready' && !p.nonverbal && dur >= 0.8)
-            (early?.key === `${p.uid}:${p.seq}`
-              ? early.spk
-              : this.tts.extract(p.audio.slice(-RATE * 8), true).then(v => v.spk)
-            ).then(
-              spk => this.emit('piece', { ...out, spk }),
-              () => this.emit('piece', out),
-            );
-          else this.emit('piece', out);
+          const prepared =
+            o.expressive && this.tts && this.mouth?.state === 'ready' && !p.nonverbal && dur >= 0.8
+              ? (early?.key === `${p.uid}:${p.seq}`
+                  ? early.spk
+                  : this.tts.extract(p.audio.slice(-RATE * 8), true).then(v => v.spk)
+                ).then(
+                  spk => ({ ...out, spk }),
+                  () => out,
+                )
+              : out;
+          delivery = delivery.then(async () => {
+            const piece = await prepared;
+            if (this.streams.get(id)?.seg === seg) this.emit('piece', piece);
+          });
         },
       },
       this.gpu ? FAST : SLOW,
-      Math.floor(Date.now() / 1000) - 1_700_000_000,
+      Math.max(this.lastUid, Math.floor(Date.now() / 1000) - 1_700_000_000),
       who,
     ); // ids keep rising across restarts, so listeners never mistake new speech for a repeat
     seg.pace = this.speechPace;
-    this.streams.set(id, { who, seg, base });
+    this.streams.set(id, { who, seg, base, drained: () => delivery });
     return true;
   }
   private speechPace: Pace = 'auto';
@@ -763,7 +781,8 @@ export class Engine extends EventEmitter {
     this.streams.get(id)?.seg.push(pcm24k);
   }
   flushStream(id: string) {
-    return this.streams.get(id)?.seg.flush() ?? Promise.resolve();
+    const stream = this.streams.get(id);
+    return stream?.seg.flush().then(stream.drained) ?? Promise.resolve();
   }
   closeStream(id: string) {
     this.streams.get(id)?.seg.close();
