@@ -435,11 +435,9 @@ export class Segmenter {
       (this.who.of(text.trim(), this.lang) !== this.lang ||
         (quiet && this.lang !== this.who.main() && !this.who.has(this.lang)))
     ) {
-      this.win = at;
-      this.done = this.raw = '';
-      this.marks = [];
+      // Only the guess goes; the words stay. 0.6.39 dropped the settled text here as well, and with it whole stretches of what people
+      // said (long Japanese with many kanji, borrowed English words) that were never translated or spoken.
       this.lang = undefined;
-      return;
     }
     this.done += text;
     this.raw = this.raw.startsWith(text) ? this.raw.slice(text.length) : '';

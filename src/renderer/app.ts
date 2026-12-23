@@ -159,6 +159,8 @@ export interface Settings {
   turn: { url: string; user: string; pass: string };
   relayOnly: boolean;
   ui: UiLang;
+  /** the person picked the interface language themselves (0.7.2); otherwise a browser follows its own languages */
+  uiChosen?: boolean;
   theme: 'system' | 'light' | 'dark';
   replay: boolean;
   /** keep the transcript of every call, without asking each time (shared/records.ts) */ keepCalls: boolean;
@@ -731,6 +733,8 @@ export class App {
     this.syncSelf();
   }
   private clips?: ClipReceiver;
+  /** bytes last reported waiting on the data channels to each person (diagnostics) */
+  private backlogged = new Map<string, number>();
   private senders = new ClipSenders();
   /** where each sentence lies in the replay buffer; `o` turns the engine's time into the buffer's, `p` holds its pieces */
   private marks = new Map<string, { a: number; b?: number; o?: number; p?: Record<number, [number, number]> }>();
@@ -837,6 +841,9 @@ export class App {
       ...DEF,
       ui: preferredUi(info.langs, info.locale),
       ...db.settings,
+      // Saving any setting also saved the interface language that was only a default then, and that kept a browser in English although
+      // it asks for Chinese. In the browser, follow its languages unless the person picked one (0.7.2); the desktop keeps what it has.
+      ...(jt.web && db.settings?.uiChosen !== true ? { ui: preferredUi(info.langs, info.locale) } : {}),
       // 0.7.0 persisted the default alongside unrelated preferences. Only opt in on a new choice.
       translationMode:
         db.settings?.translationModeChosen === true && db.settings.translationMode === 'stream' ? 'stream' : 'sentence',
@@ -1193,6 +1200,7 @@ export class App {
     if (jt.web && p.cloud !== undefined && p.cloudCalls === undefined) p = { ...p, cloudCalls: p.cloud };
     const set = { ...this.state.set, ...p };
     if (p.translationMode !== undefined) set.translationModeChosen = true;
+    if (p.ui !== undefined) set.uiChosen = true;
     this.up({ set });
     void jt.save('settings', set);
     if (p.tray !== undefined || p.askClose !== undefined || p.ui)
@@ -4993,6 +5001,19 @@ export class App {
         stats: (id, st) => {
           this.patchPerson(id, { stats: st });
           this.logLink(id, st);
+          // a backed-up data channel to somebody: what made captions and voices arrive tens of seconds late in a real call (0.7.2)
+          const queued = Math.max(st.ctlQueued ?? 0, st.bulkQueued ?? 0),
+            was = this.backlogged.get(id) ?? 0;
+          if (queued >= 64e3 !== was >= 64e3 || (queued >= 64e3 && queued > was * 2)) {
+            this.backlogged.set(id, queued);
+            this.trail({
+              ev: 'queued',
+              who: id.slice(0, 8),
+              ctl: st.ctlQueued ?? 0,
+              bulk: st.bulkQueued ?? 0,
+              rtt: st.rttMs,
+            });
+          }
         },
         full: () => {
           if (!this.state.call?.full) this.patchCall({ full: true });

@@ -7,6 +7,9 @@ export interface PeerStats {
   state: LinkState;
   rttMs?: number;
   lossPct?: number;
+  /** bytes waiting on the control and audio data channels: a stalled channel holds captions back while voices still arrive (0.7.2) */
+  ctlQueued?: number;
+  bulkQueued?: number;
   upKbps?: number;
   downKbps?: number;
   lan?: boolean;
@@ -352,6 +355,8 @@ export class Mesh {
       const rtt = pair.currentRoundTripTime ?? rem?.roundTripTime;
       this.set(p, {
         state: relayed ? 'relayed' : 'direct',
+        ctlQueued: p.ctl?.bufferedAmount ?? 0,
+        bulkQueued: p.bulk?.bufferedAmount ?? 0,
         lan: !relayed && l?.candidateType === 'host' && m?.candidateType === 'host',
         rttMs: rtt === undefined ? undefined : Math.round(rtt * 1000),
         ...(o && t > o.t

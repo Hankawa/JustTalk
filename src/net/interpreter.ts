@@ -106,6 +106,8 @@ interface Job {
 }
 /** how long translations of my own words may take to come back before this computer makes its own, for my eyes only */
 const MIRROR_MS = 6000;
+/** How often one line's live draft may go to one listener. */
+const DRAFT_MS = 800;
 /** lines of one person this close together may be halves of one sentence */
 const AGAIN_MS = 10_000;
 export class Interpreter {
@@ -358,11 +360,15 @@ export class Interpreter {
       }
     return targets;
   }
+  private draftAt = new Map<string, number>();
   private async pumpPreview() {
     if (this.previewing || !this.ai.preview) return;
     this.previewing = true;
     try {
       for (const [key, { l, lang }] of this.pending) {
+        // Final translations come first: a preview never runs while one is queued or being made (in 0.6.31 speculation ran only
+        // when translation was slow). The latest draft stays pending and is made at the next chance.
+        if ([...this.queues.values()].some(q => q.busy || q.jobs.length)) break;
         this.pending.delete(key);
         const ids = this.targets(l).get(lang),
           src = l.text,
@@ -382,7 +388,16 @@ export class Interpreter {
         for (const id of this.targets(l).get(lang) ?? []) {
           if (!initial.has(id) || initial.get(id) !== this.generations.get(id)) continue;
           if (id === this.me) this.paint(l, lang, text);
-          else this.io.send(id, { t: 'draft', s: l.who, u: l.uid, q: l.seq, sl, lang, src, text });
+          else {
+            // drafts share the control channel with final captions and pieces: at most one per line and listener every 0.8 s
+            const k = `${l.key}>${id}`,
+              now = performance.now();
+            if (now - (this.draftAt.get(k) ?? -Infinity) >= DRAFT_MS) {
+              this.draftAt.set(k, now);
+              if (this.draftAt.size > 400) this.draftAt.delete(this.draftAt.keys().next().value!);
+              this.io.send(id, { t: 'draft', s: l.who, u: l.uid, q: l.seq, sl, lang, src, text });
+            }
+          }
           audience.push(id);
         }
         this.begin(l, audience, { src, from: sl, to: lang, text });
@@ -790,6 +805,8 @@ export class Interpreter {
       }
     } finally {
       q.busy = false;
+      // a draft that waited for final translations goes now
+      if (this.pending.size) void this.pumpPreview();
     }
   }
   private async run(j: Job, q: { jobs: Job[]; current?: string }) {
@@ -921,10 +938,15 @@ export class Interpreter {
         }
       }
     }
+    let played = false;
+    const sentTo = new Set<string>();
     try {
       const cloud = s.voiceShare === 'none' ? undefined : s.cloud,
         seed = parseInt(s.id.slice(0, 6), 16) || 0;
       const requested = performance.now();
+      // Who hears this clip is decided once, when it starts (as in 0.6.31): a clip is never cut in the middle because someone's connection or
+      // eligibility flickered. Only a correction, the speaker leaving, or the listener leaving or rejoining (a new session) stops it, and whoever
+      // got part of it in the same session always gets its end.
       const said = await this.ai.speak(
         { id, text, lang: j.lang, voice, spk, spkSec: p.sec, mood: p.mood, cloud, seed },
         pcm => {
@@ -941,11 +963,17 @@ export class Interpreter {
           }
           this.io.trace?.({ ev: 'pcm', ...key }, pcm);
           if (stale()) return;
-          if (playMe && eligible(this.me)) this.io.play(s.id, clip, pcm);
-          for (const o of others) if (eligible(o)) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
+          if (playMe) {
+            this.io.play(s.id, clip, pcm);
+            played = true;
+          }
+          for (const o of others)
+            if (j.current(o)) {
+              this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, pcm);
+              sentTo.add(o);
+            }
         },
       );
-      if (stale()) return;
       // a voice learned in the call that came out nothing voiced, or twice in a row an octave away from the person: a generic one from now on
       if (voice?.id === 'heard' && said.seconds > 1.5 && p.f0 !== undefined) {
         const far = said.f0 !== undefined && Math.abs(said.f0 - p.f0) > 7,
@@ -959,11 +987,11 @@ export class Interpreter {
     } catch {
       // the caption is there; only its voice is missing
     }
-    if (stale()) return;
-    if (playMe && eligible(this.me)) this.io.play(s.id, clip, null);
-    for (const o of others) if (eligible(o)) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, null);
+    if (played) this.io.play(s.id, clip, null);
+    // the end goes to everyone who got part of the clip and is still in the same session (a rejoin starts new clips)
+    for (const o of sentTo) if (j.current(o)) this.io.sendAudio(o, { s: s.id, u: p.uid, q: q2 }, null);
     if (first) this.io.trace?.({ ev: 'voice-end', ...key, ms: Math.round(performance.now() - j.at) });
-    if (me && eligible(this.me) && l.state === 'speaking') {
+    if (me && l.state === 'speaking') {
       l.state = 'done';
       this.show(l);
     }

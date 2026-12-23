@@ -101,6 +101,45 @@ test("weak listener is served by the speaker, in the speaker's own process", asy
   );
   assert.equal(log.play.length, 0);
 });
+test('a relayed clip is not cut in the middle when the listener flickers, and always gets its end (0.7.2)', async () => {
+  const ms = [M('A', ['zh']), M('B', ['ja'], { caps: none })];
+  const { x, log } = rig('A', ms);
+  const ai = (x as any).ai;
+  ai.speak = async (_r: any, on: (p: Int16Array) => void) => {
+    on(new Int16Array(240));
+    // the listener's state flickers between two chunks (0.6.39–0.7.1 stopped sending here and never sent the end)
+    ms[1].connected = false;
+    await sleep(5);
+    on(new Int16Array(240));
+    ms[1].connected = true;
+    return { seconds: 0.02 };
+  };
+  x.piece('A', P(1, '你好', 'zh'));
+  await sleep(60);
+  assert.deepEqual(
+    log.audio.map((a: any) => a[2]),
+    [240, 240, 'end'],
+  );
+});
+test('a listener who leaves and comes back gets no tail and no end of a clip from before', async () => {
+  const ms = [M('A', ['zh']), M('B', ['ja'], { caps: none })];
+  const { x, log } = rig('A', ms);
+  const ai = (x as any).ai;
+  ai.speak = async (_r: any, on: (p: Int16Array) => void) => {
+    on(new Int16Array(240));
+    x.leave('B');
+    x.members.set('B', ms[1]);
+    await sleep(5);
+    on(new Int16Array(240));
+    return { seconds: 0.02 };
+  };
+  x.piece('A', P(1, '你好', 'zh'));
+  await sleep(60);
+  assert.deepEqual(
+    log.audio.map((a: any) => a[2]),
+    [240],
+  );
+});
 test('two weak friends are helped by the strongest third member, deterministically', () => {
   const ms = [
     M('A', ['zh'], { caps: none }),
