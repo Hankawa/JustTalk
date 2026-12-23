@@ -146,7 +146,7 @@ try {
   await reloaded(c, s => s.onboarded);
   ok('the same identity', (await c.state(s => s.me.pk)) === pa);
   ok(
-    'with profile, friend, note, group, chat and voice',
+    'with profile, friend, note, group and chat, but not the voice: it moves only with voice sync (0.7.2)',
     await c.state(
       s =>
         s.me.name === '小林' &&
@@ -155,7 +155,7 @@ try {
         s.friends[0].note === '隔壁的朝音' &&
         s.groups[0]?.name === '周末小队' &&
         Object.values(s.dms)[0][0].text === '第一条消息' &&
-        !!s.voice,
+        !s.voice,
     ),
   );
   ok(

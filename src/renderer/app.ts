@@ -1,5 +1,5 @@
 import { activeGroups, successor, withHistory } from '../net/successor.ts';
-import { voiceRequest, type VoiceOp, type Slot } from '../net/voice-sync.ts';
+import { voiceRequest, storedAfter, type VoiceOp, type Slot } from '../net/voice-sync.ts';
 // Application state and behaviour. The UI only reads `state` and calls methods here.
 import { ClipReceiver, ClipSenders, Mixer, speechTail } from './audio.ts';
 import { Knowledge, narrow } from './knowledge.ts';
@@ -823,6 +823,7 @@ export class App {
     if (!db.sk) await jt.save('sk', bytesToHex(this.sk));
     const pk = getPublicKey(this.sk);
     this.voiceLocal = db.voiceLocal?.pk === pk ? db.voiceLocal : undefined;
+    this.voiceGone = Number.isFinite(db.voiceGone) ? db.voiceGone : 0;
     this.voice = db.voice?.v === 2 ? db.voice : undefined;
     // a voice recorded with an earlier version is where learning starts
     this.learned = db.learned ?? (this.voice ? fromRecording(this.voice.spk) : undefined);
@@ -1411,11 +1412,22 @@ export class App {
   private pendingEnrol?: { id?: string; rev: string };
   private voiceBusy = false;
   private slot?: Slot;
-  private voiceLocal?: { pk: string; rev?: string; id?: string; skip?: boolean; imported?: string };
+  private voiceLocal?: {
+    pk: string;
+    rev?: string;
+    id?: string;
+    skip?: boolean;
+    imported?: string;
+    /** the person deleted their voice and the synced copy is still to be erased (0.7.2) */ erase?: boolean;
+  };
+  /** when the person last deleted their voice: no copy stored before it comes back (0.7.2) */
+  private voiceGone = 0;
+  private eraseNext = false;
   async syncVoice(op: VoiceOp = 'read') {
     if (!this.state.onboarded || !this.mayAskHome) return;
     if (this.voiceBusy) {
       if (op === 'replace' && this.slot?.on) this.pendingEnrol = { id: this.voice?.id, rev: this.slot.rev };
+      if (op === 'erase') this.eraseNext = true;
       return;
     }
     const base = jt.web?.base ?? WEB_HOME,
@@ -1430,13 +1442,22 @@ export class App {
       if (!(await this.homeOffers()).voiceSync || !this.mayAskHome) return;
       if ((op === 'enable' || op === 'replace') && current !== this.voice) throw Error('changed');
       this.up({ voiceSync: { ...prev, busy: true } });
-      const { state, profile } = await voiceRequest(base, this.sk, op, prev, current);
+      const { state, profile, at } = await voiceRequest(base, this.sk, op, prev, current);
       if (pk !== getPublicKey(this.sk) || !this.mayAskHome) return;
       this.slot = state;
-      const local = this.voiceLocal;
+      const local = this.voiceLocal,
+        // a copy from before the person deleted their voice stays deleted; one stored afterwards is a new voice
+        afterGone = storedAfter(this.voiceGone, at);
+      if (local?.erase) {
+        if (op === 'erase' || !state.stored || afterGone) {
+          this.voiceLocal = { ...local, erase: undefined };
+          await jt.save('voiceLocal', this.voiceLocal);
+        } else this.eraseNext = true;
+      }
       // A restored profile never grants new permission to share it with peers.
       if (
         profile &&
+        afterGone &&
         this.voice === current &&
         !this.state.call &&
         ((!current && !local?.skip) ||
@@ -1462,7 +1483,7 @@ export class App {
         await jt.save('voiceLocal', this.voiceLocal);
       }
       this.up({ voiceSync: { ...state, error: state.on && !profile } });
-      if (op === 'erase') this.toast('vs.erased');
+      if (op === 'erase' && !local?.erase) this.toast('vs.erased'); // deleting the voice already said what happens
       if ((op === 'enable' || op === 'erase') && this.kept) void this.keepWrite(true);
     } catch {
       this.up({ voiceSync: { ...this.slot, error: true } });
@@ -1470,7 +1491,10 @@ export class App {
       this.voiceBusy = false;
       const pending = this.pendingEnrol;
       this.pendingEnrol = undefined;
-      if (
+      if (this.eraseNext) {
+        this.eraseNext = false;
+        if (this.slot?.stored) void this.syncVoice('erase');
+      } else if (
         pending &&
         pending.id === this.voice?.id &&
         pending.rev === this.slot?.rev &&
@@ -1529,15 +1553,27 @@ export class App {
     await this.ai.speak({ id: clip, text, lang, voice: this.voice }, p => this.mixer.play('~preview', clip, p));
     this.mixer.play('~preview', clip, null);
   }
+  /** Deletes my voice here and the synced copy, and stops learning it again without being asked (0.7.2). */
   async deleteVoice() {
+    clearTimeout(this.learnSave);
     this.voice = this.learned = undefined;
-    this.voiceLocal = { pk: getPublicKey(this.sk), skip: true };
-    await jt.save('voiceLocal', this.voiceLocal);
-    await Promise.all([jt.save('voice', null), jt.save('learned', null)]);
+    this.voiceGone = Date.now();
+    // the synced copy goes as well: now, or as soon as the server can be asked
+    const erase = !this.slot || this.slot.stored;
+    this.voiceLocal = { pk: getPublicKey(this.sk), skip: true, ...(erase ? { erase: true } : {}) };
+    await Promise.all([
+      jt.save('voiceLocal', this.voiceLocal),
+      jt.save('voiceGone', this.voiceGone),
+      jt.save('voice', null),
+      jt.save('learned', null),
+    ]);
     this.up({ voice: undefined });
-    this.setSetting({ voiceAsked: false }); // a new voice is a new question
+    // a new voice is a new question; learning starts again only when the person switches it on
+    this.setSetting({ voiceAsked: false, learnVoice: false, learnTold: true });
     this.syncSelf();
     this.shareVoice();
+    this.toast('voice.deleted');
+    if (erase) void this.syncVoice(this.slot ? 'erase' : 'read');
   }
   /** Sends my voice profile, or an explicit withdrawal that makes receivers erase it. */
   private shareVoice(to?: string) {

@@ -7,7 +7,7 @@ import { start } from '../../server/main.ts';
 import { Keep } from '../../server/keep.ts';
 import { pack, withoutVoice } from '../../src/shared/card.ts';
 import { pack as encode } from '../../src/shared/voicebank.ts';
-import { cleanVoice, voiceRequest } from '../../src/net/voice-sync.ts';
+import { cleanVoice, storedAfter, voiceRequest } from '../../src/net/voice-sync.ts';
 import { generateSecretKey } from '../../src/net/crypto.ts';
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'jt-test-voice-'));
@@ -28,7 +28,10 @@ test('a second device reads only a consented profile. A stale device cannot resu
     assert.equal(empty.stored, false);
     const { state: active } = await voiceRequest(url(), sk, 'enable', empty, fake);
     assert.equal(active.on, true);
-    assert.deepEqual((await voiceRequest(url(), second, 'read')).profile, fake);
+    const read = await voiceRequest(url(), second, 'read');
+    assert.deepEqual(read.profile, fake);
+    // when it was stored travels inside the box, so that a device where the voice was deleted can tell old from new
+    assert.ok(typeof read.at === 'number' && Math.abs(read.at - Date.now()) < 60000);
     assert.equal((await voiceRequest(url(), generateSecretKey(), 'read')).profile, undefined);
     const disk = fs.readFileSync(path.join(voiceDir, 'slots.db'));
     assert.ok(!disk.includes(fake.spk) && !disk.includes(fake.id) && !disk.includes(sk));
@@ -53,9 +56,9 @@ test('a second device reads only a consented profile. A stale device cannot resu
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-test('recovery omits learned candidates and voice, legacy snapshots are stripped on recovery', () => {
+test('cards, links and recovery omit learned candidates and voice, legacy snapshots are stripped', () => {
   const db = { voice: fake, learned: { hold: [fake] }, sk: 'test', settings: {} };
-  assert.deepEqual(pack(db, false, true), { sk: 'test', settings: {} });
+  assert.deepEqual(pack(db, false), { sk: 'test', settings: {} });
   assert.deepEqual(withoutVoice(pack(db, false)), { sk: 'test', settings: {} });
   assert.equal(db.voice, fake);
   assert.throws(() => cleanVoice({ ...fake, spk: encode(new Float32Array(1024).fill(NaN)) }));
@@ -74,4 +77,12 @@ test('recovery omits learned candidates and voice, legacy snapshots are stripped
     keep.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+test('after a voice was deleted, only a copy stored later comes back', () => {
+  assert.equal(storedAfter(0, undefined), true); // never deleted: as before
+  assert.equal(storedAfter(0, 5), true);
+  assert.equal(storedAfter(100, undefined), false); // stored before 0.7.2: age unknown
+  assert.equal(storedAfter(100, 99), false);
+  assert.equal(storedAfter(100, 100), false);
+  assert.equal(storedAfter(100, 101), true);
 });

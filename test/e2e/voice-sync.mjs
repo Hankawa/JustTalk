@@ -101,7 +101,46 @@ try {
   const d = await device(false);
   assert.equal(await d.evaluate(() => !!window.__jt.state.voice), false);
   assert.equal(await b.evaluate(() => window.__jt.state.voice?.id), voice.id);
-  console.log('OK: enable, restore without sharing, pause, erase, stale write, fresh device, local retention');
+  // ---- deleting my voice (0.7.2): the synced copy goes too, learning stops, and nothing brings it back
+  await b.evaluate(() => window.__jt.syncVoice());
+  await b.waitForFunction(() => !window.__jt.state.voiceSync.busy);
+  if (!(await sw(b).isChecked())) await sw(b).click();
+  await b.waitForFunction(() => window.__jt.state.voiceSync.on && window.__jt.state.voiceSync.stored);
+  await b.evaluate(() => window.__jt.setSetting({ learnVoice: true }));
+  await b.evaluate(() => window.__jt.deleteVoice());
+  await b.waitForFunction(() => !window.__jt.state.voiceSync.stored && !window.__jt.state.voiceSync.busy);
+  const after = await b.evaluate(async () => {
+    const d = await window.jt.load();
+    return { voice: d.voice, learned: d.learned, gone: d.voiceGone, learn: window.__jt.state.set.learnVoice };
+  });
+  assert.equal(after.voice ?? null, null);
+  assert.equal(after.learned ?? null, null);
+  assert.equal(typeof after.gone, 'number');
+  assert.equal(after.learn, false);
+  assert.equal(await b.evaluate(() => window.__jt.state.toast?.text), 'voice.deleted');
+  // a device that still has the voice cannot write the deleted copy back with what it knew before
+  await a.evaluate(() => window.__jt.syncVoice('replace'));
+  await a.waitForFunction(() => !window.__jt.state.voiceSync.busy);
+  await b.evaluate(() => window.__jt.syncVoice());
+  await b.waitForFunction(() => !window.__jt.state.voiceSync.busy);
+  assert.equal(await b.evaluate(() => !!window.__jt.state.voice), false);
+  // a card made now carries no voice, also not from the device that kept one
+  const png = await a.evaluate(
+    () =>
+      new Promise(r =>
+        Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).toBlob(x =>
+          x.arrayBuffer().then(y => r([...new Uint8Array(y)])),
+        ),
+      ),
+  );
+  const made = await a.evaluate(
+    p => window.jt.cardMake({ png: Uint8Array.from(p), password: 'correct horse battery', talks: true }),
+    png,
+  );
+  const opened = await openIdentityCard(new Uint8Array(Object.values(made)), 'correct horse battery');
+  assert.equal(opened.db.sk, sk);
+  assert.ok(!('voice' in opened.db) && !('learned' in opened.db));
+  console.log('OK: enable, restore without sharing, pause, erase, stale write, fresh device, local retention, delete');
 } finally {
   await browser?.close();
   await srv.close();

@@ -96,12 +96,12 @@ try {
     v: s.voice?.id,
   }));
   ok(
-    'friends, notes, messages, groups and the voice are there',
+    'friends, notes, messages and groups are there, the voice is not (it moves only with voice sync, 0.7.2)',
     got.pk === pk &&
       got.note === 'Maya from Lyon' &&
       got.dm === 'before the move' &&
       got.g === 'Weekend' &&
-      got.v === 'vtest1234',
+      got.v === undefined,
     J(got).slice(0, 160),
   );
   // since 0.4.1 both stay in use: they know of each other

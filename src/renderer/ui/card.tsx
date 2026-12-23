@@ -575,7 +575,6 @@ export function CardDialog({
               <b>{who.name}</b>
               <small>
                 {t('id.has', { a: who.friends, b: who.groups })}
-                {who.voice && ' · ' + t('set.voice')}
                 {who.talks && ' · ' + t('id.talks.short')}
               </small>
               <small>{new Date(info.at).toLocaleDateString(s.set.ui, { dateStyle: 'long' })}</small>

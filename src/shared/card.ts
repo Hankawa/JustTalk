@@ -202,6 +202,7 @@ export async function openIdentityCard(file: Uint8Array, password: string): Prom
   try {
     const j = JSON.parse(text(await through(plain, new DecompressionStream('gzip'), MAX_DATA)));
     if (typeof j?.db?.sk !== 'string' || !/^[0-9a-f]{64}$/.test(j.db.sk)) throw new Error('no identity');
+    withoutVoice(j.db); // a card made before 0.7.2 may still hold a voice
     return j;
   } catch {
     throw new CardError('damaged');
@@ -214,8 +215,8 @@ export const makeNameCard = (png: Uint8Array, code: string, name: string) =>
 /** Belongs to the person. Everything else (window size, microphone, models folder...) belongs to the computer and stays there. */
 const PERSONAL = [
   'sk',
-  'voice',
-  'learned',
+  // when the person last deleted their voice: no voice from before it comes back (0.7.2)
+  'voiceGone',
   'name',
   'hue',
   'face',
@@ -236,19 +237,21 @@ const PERSONAL = [
   'keep',
 ] as const;
 const TALKS = ['dms', 'gmsgs'] as const;
+/** Belongs to the person but never travels in a card or a sign-in link: a voice moves only through voice sync, which has its own consent,
+ * and what was learned may hold other people's voices (0.7.2). Before 0.7.2 cards carried both; opening one leaves them out. */
+const VOICE = ['voice', 'learned'] as const;
 const LOCAL_SETTINGS = ['mic', 'spk', 'device', 'micGain', 'volume'];
 type Db = Record<string, any>;
-/** Account recovery must never act as another voice sync channel, even with a pre-upgrade box. */
+/** Cards, sign-in links and account recovery must never act as another voice sync channel, even when made by an earlier version. */
 export function withoutVoice(db: Db) {
-  delete db.voice;
-  delete db.learned;
+  for (const k of VOICE) delete db[k];
   return db;
 }
-export function pack(db: Db, talks: boolean, recovery = false): Db {
+export function pack(db: Db, talks: boolean): Db {
   const o: Db = {};
   for (const k of [...PERSONAL, ...(talks ? TALKS : [])]) if (db[k] !== undefined) o[k] = db[k];
   o.settings = Object.fromEntries(Object.entries(db.settings ?? {}).filter(([k]) => !LOCAL_SETTINGS.includes(k)));
-  return recovery ? withoutVoice(o) : o;
+  return o;
 }
 /** Only the pictures of people and groups that are in the card. */
 export function usePictures(db: Db, all: Record<string, string>): Record<string, string> {
@@ -267,7 +270,6 @@ export const owner = (j: any, here: Db, pk: string) => ({
   friends: list(j.db.friends).length,
   groups: list(j.db.groups).length,
   talks: !!j.db.dms,
-  voice: !!j.db.voice,
   same: here.sk === j.db.sk,
   replaces: here.onboarded && here.sk !== j.db.sk ? String(here.name ?? '') : undefined,
 });
@@ -286,20 +288,25 @@ const rank = { friend: 2, out: 1, in: 0 } as Record<string, number>;
 /** The card comes to a computer that already has data. Another identity is replaced; the same one is joined, so that an old card never takes anything away. */
 export function merge(here: Db, card: Db, samePerson: boolean): Db {
   if (!samePerson || !here.sk) {
-    const keep = Object.fromEntries(Object.entries(here).filter(([k]) => ![...PERSONAL, ...TALKS].includes(k as any)));
-    return { ...keep, ...card, settings: { ...card.settings, ...pickLocal(here.settings) }, onboarded: true };
+    const keep = Object.fromEntries(
+      Object.entries(here).filter(([k]) => ![...PERSONAL, ...TALKS, ...VOICE].includes(k as any)),
+    );
+    return {
+      ...keep,
+      ...withoutVoice({ ...card }),
+      settings: { ...card.settings, ...pickLocal(here.settings) },
+      onboarded: true,
+    };
   }
   const o: Db = { ...here },
     later = (card.profileAt ?? 0) > (here.profileAt ?? 0);
   for (const k of ['name', 'hue', 'face', 'av', 'bio', 'learning', 'hears', 'aka', 'words'])
     if (card[k] !== undefined && (later || here[k] === undefined)) o[k] = card[k];
   if (later) o.profileAt = card.profileAt;
-  o.voice = here.voice ?? card.voice;
+  // the voice and what was learned stay as they are here: a card never brings one back
+  const gone = Math.max(+here.voiceGone || 0, +card.voiceGone || 0);
+  if (gone) o.voiceGone = gone;
   o.keep = here.keep ?? card.keep;
-  if ((card.learned?.n ?? 0) > (here.learned?.n ?? 0)) {
-    o.learned = card.learned;
-    o.voice = card.voice ?? o.voice;
-  }
   const F = new Map<string, any>();
   for (const f of list(card.friends)) F.set(f.pk, f);
   for (const f of list(here.friends)) {

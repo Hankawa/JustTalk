@@ -16,7 +16,6 @@ export interface CardOwner {
   friends: number;
   groups: number;
   talks: boolean;
-  voice: boolean;
   /** already the identity of this computer */ same: boolean;
   /** name of the identity that would be replaced */ replaces?: string;
 }

@@ -172,3 +172,67 @@ test('cards written by 0.2.2 can be read, and 0.2.2 can read ours', async () => 
   const back = JSON.parse(gunzipSync(Buffer.concat([d.update(raw.subarray(i + 17)), d.final()])).toString());
   assert.equal(back.db.name, '小林');
 });
+// ---- voices never travel in a card or a sign-in link (0.7.2) ------------------------------------------------------------------
+const VOICE = { v: 2, id: 'mine', spk: 'x' },
+  LEARNED = { n: 40, w: 3, hold: [{ spk: 'somebody else at the table' }] };
+test('a card carries the identity, friends, groups and settings, but no voice and nothing learned', async () => {
+  const full = {
+    ...db,
+    voice: VOICE,
+    learned: LEARNED,
+    voiceGone: 7,
+    groups: [{ secret: 'g', name: 'G', members: [] }],
+  };
+  for (const talks of [true, false]) {
+    const p = pack(full, talks);
+    assert.equal(p.voice, undefined);
+    assert.equal(p.learned, undefined);
+    assert.equal(p.voiceGone, 7);
+    assert.deepEqual(p.groups, full.groups);
+    assert.deepEqual(p.friends, full.friends);
+    assert.deepEqual(p.settings, { ui: 'zh' });
+  }
+  assert.equal(full.voice, VOICE); // what is here stays here
+  const back = await openIdentityCard(
+    await makeIdentityCard(png, { db: pack(full, true) }, 'correct horse'),
+    'correct horse',
+  );
+  assert.ok(!('voice' in back.db) && !('learned' in back.db));
+});
+test('a card made before 0.7.2 still opens, without the voice it carried', async () => {
+  const old = await makeIdentityCard(
+    png,
+    { db: { ...pack(db, true), voice: VOICE, learned: LEARNED } },
+    'correct horse',
+  );
+  const back = await openIdentityCard(old, 'correct horse');
+  assert.equal(back.db.sk, SK);
+  assert.equal(back.db.name, '小林');
+  assert.deepEqual(back.db.friends, db.friends);
+  assert.ok(!('voice' in back.db) && !('learned' in back.db));
+});
+test('restoring a card never revives a deleted voice, and a voice made afterwards stays', () => {
+  const card = { sk: SK, name: '小林', voice: VOICE, learned: LEARNED, settings: {} }; // as an old card would hold it
+  // the person deleted their voice here
+  const deleted = merge({ sk: SK, name: '小林', voiceGone: 100, settings: {} }, card, true);
+  assert.equal(deleted.voice, undefined);
+  assert.equal(deleted.learned, undefined);
+  assert.equal(deleted.voiceGone, 100);
+  // and recorded a new one afterwards
+  const again = merge(
+    { sk: SK, voice: { ...VOICE, id: 'new' }, learned: { n: 2 }, voiceGone: 100, settings: {} },
+    card,
+    true,
+  );
+  assert.equal(again.voice.id, 'new');
+  assert.equal(again.learned.n, 2);
+  // the deletion travels with a later card: the newest one counts
+  assert.equal(merge({ sk: SK, voiceGone: 50, settings: {} }, { ...card, voiceGone: 100 }, true).voiceGone, 100);
+  assert.equal(merge({ sk: SK, voiceGone: 150, settings: {} }, { ...card, voiceGone: 100 }, true).voiceGone, 150);
+  // on a new computer, or replacing somebody else: neither the card's voice nor the other identity's stays
+  const fresh = merge({ settings: {} }, { ...card, voiceGone: 100 }, false);
+  assert.ok(!('voice' in fresh) && !('learned' in fresh));
+  assert.equal(fresh.voiceGone, 100);
+  const other = merge({ sk: 'cd'.repeat(32), voice: VOICE, learned: LEARNED, voiceGone: 9, settings: {} }, card, false);
+  assert.ok(!('voice' in other) && !('learned' in other) && !('voiceGone' in other));
+});
