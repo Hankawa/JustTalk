@@ -166,6 +166,8 @@ export class Lend {
           connected: true,
           from: region(m.from),
         });
+        if (m.streamVoice === 1) t.streamPeers.add(id);
+        else t.streamPeers.delete(id);
         if (m.mt) t.echo.add(id);
         else t.echo.delete(id);
         if (m.own) this.own.add(id);

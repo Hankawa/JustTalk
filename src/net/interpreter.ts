@@ -1,4 +1,5 @@
 // The heart of a room: turns recognised pieces into what each listener hears and reads. Pure logic; audio, network and AI are injected.
+import { ClauseHistory, nextSpan, followsHead, type Revision } from './continuation.ts';
 import { assignee, canSpeak, duties, needs, type Member } from './plan.ts';
 import { LANG, speechUnits, type Lang } from '../shared/langs.ts';
 import { DROP_BACKLOG_SEC } from '../shared/playout.ts';
@@ -48,6 +49,7 @@ export interface Line {
 export interface Ai {
   /** Must not follow a switch to a paid service. */
   preview?: Ai['translate'];
+  speakLocal?: Ai['speak'];
   translate(
     text: string,
     to: Lang,
@@ -70,6 +72,19 @@ export interface Io {
   /** for a research recording: what this computer made for whom and when; `pcm`: the voice as it went out */
   trace?(e: Record<string, unknown>, pcm?: Int16Array): void;
 }
+interface Opening {
+  line: Line;
+  listeners: Set<string>;
+  head: string;
+  ends: number[];
+  voice?: VoiceProfile;
+  sent: boolean;
+  task: Promise<boolean>;
+  advance: (prior: Revision | undefined, next: Revision) => void;
+  prune: (gone?: string) => void;
+  cancel: () => void;
+  close: () => void;
+}
 interface Job {
   who: Member;
   p: WirePiece;
@@ -77,6 +92,7 @@ interface Job {
   to: string[];
   audio: boolean;
   text: Promise<string>;
+  voiceOnly?: boolean;
   at: number;
   current: (id: string) => boolean;
   est: number;
@@ -108,6 +124,10 @@ export class Interpreter {
   // A peer can leave and rejoin under the same key while a translation is in flight.
   private generations = new Map<string, number>();
   private bump(id: string) {
+    for (const o of this.openings.values()) {
+      if (o.line.who === id) o.cancel();
+      else o.prune(id);
+    }
     this.generations.set(id, (this.generations.get(id) ?? 0) + 1);
   }
   private done = new Map<string, number>();
@@ -167,6 +187,142 @@ export class Interpreter {
   // revisions instead of accumulating work in front of real sentences.
   private pending = new Map<string, { l: Line; lang: Lang }>();
   private previewing = false;
+  streaming = true;
+  readonly streamPeers = new Set<string>();
+  private revisions = new WeakMap<Line, Map<Lang, ClauseHistory>>();
+  private openings = new Map<string, Opening>();
+  private discard(l: Line, unsentOnly = false) {
+    for (const o of this.openings.values()) if (o.line === l && (!unsentOnly || !o.sent)) o.cancel();
+  }
+  // Share synthesis, not playback history. Each language may have a different
+  // audience; listeners joining later must receive the entire utterance.
+  private begin(l: Line, ids: string[], r: Revision) {
+    const s = this.members.get(l.who),
+      key = l.key + '>' + r.to;
+    if (!this.ai.speakLocal || !s || this.self.caps.paid) return;
+    const enabled = (id: string) =>
+      id === this.me ? this.streaming && this.speakAloud && !this.plain.has(s.id) : this.streamPeers.has(id);
+    const valid = (id: string) => {
+      const speaker = this.members.get(s.id),
+        target = this.members.get(id);
+      if (
+        !speaker?.connected ||
+        !target?.connected ||
+        this.self?.caps.paid ||
+        target.hears[0] !== r.to ||
+        !needs(r.from, target) ||
+        l.lang !== r.from ||
+        speaker.voiceShare !== s.voiceShare
+      )
+        return false;
+      const a = assignee(speaker, target, this.all());
+      return a?.id === this.me && a.audio;
+    };
+    const listeners = new Set(ids.filter(id => enabled(id) && valid(id)));
+    if (!listeners.size) return;
+    const revisions = this.revisions.get(l) ?? new Map<Lang, ClauseHistory>();
+    this.revisions.set(l, revisions);
+    const history = revisions.get(r.to) ?? new ClauseHistory();
+    revisions.set(r.to, history);
+    const prior = history.observe(r);
+    if (r.src !== l.text || this.queues.get(s.id + '>' + r.to)?.busy) return;
+    const existing = this.openings.get(key);
+    if (existing) return existing.advance(prior, r);
+    const initial = nextSpan(prior, r);
+    if (!initial) return;
+    if (listeners.has(this.me) && this.io.backlog(s.id) > 0.25) listeners.delete(this.me);
+    if (!listeners.size) return;
+    let id = '',
+      source = '',
+      ready = false;
+    const voice = this.steady(s, {} as WirePiece).voice;
+    const emit = (to: string, p: Int16Array | null) =>
+      to === this.me ? this.io.play(s.id, id, p) : this.io.sendAudio(to, { s: s.id, u: l.uid, q: l.seq }, p);
+    const closed = new Set<string>();
+    const end = (to: string) => {
+      if (o.sent && !closed.has(to)) {
+        closed.add(to);
+        emit(to, null);
+      }
+    };
+    let abort!: () => void;
+    const interrupted = new Promise<boolean>(resolve => {
+      abort = () => resolve(false);
+    });
+    const o: Opening = {
+      line: l,
+      listeners,
+      head: '',
+      ends: [],
+      advance: (before, next) => {
+        if (
+          !ready ||
+          !l.live ||
+          [...listeners].some(to => !enabled(to)) ||
+          (listeners.has(this.me) && this.io.backlog(s.id) > 0.25)
+        )
+          return;
+        const span = nextSpan(before, next, source, o.head);
+        if (span) play(span);
+      },
+      voice,
+      sent: false,
+      task: interrupted,
+      close: () => listeners.forEach(end),
+      cancel: () => {
+        if (this.openings.get(key) !== o) return;
+        this.openings.delete(key);
+        abort();
+        this.ai.cancelSpeak(id);
+        o.close();
+      },
+      prune: gone => {
+        for (const to of listeners) {
+          if (
+            to === gone ||
+            !valid(to) ||
+            (!o.sent && !enabled(to)) ||
+            (to === this.me && (!this.speakAloud || this.plain.has(s.id)))
+          ) {
+            end(to);
+            listeners.delete(to);
+          }
+        }
+        if (!listeners.size) o.cancel();
+      },
+    };
+    this.openings.set(key, o);
+    const play = (span: NonNullable<ReturnType<typeof nextSpan>>) => {
+      ready = false;
+      const clip = (id = 'open-' + ++this.n);
+      let began = false;
+      const render = async () => {
+        const result = await this.ai.speakLocal!(
+          { id: clip, text: span.head, lang: r.to, voice, seed: parseInt(s.id.slice(0, 6), 16) || 0 },
+          p => {
+            if (this.openings.get(key) !== o || id !== clip || !p.length) return;
+            o.prune();
+            if (!listeners.size || (!began && !l.live)) return;
+            if (!began) {
+              began = o.sent = true;
+              source = span.source;
+              o.head = span.spoken;
+              o.ends.push(o.head.length);
+              closed.delete(this.me);
+            }
+            for (const to of listeners) emit(to, p);
+          },
+        );
+        return began ? !result.mute : o.sent;
+      };
+      o.task = Promise.race([interrupted, render().catch(() => !began && o.sent)]).then(ok => {
+        if (began && listeners.has(this.me)) end(this.me);
+        ready = ok;
+        return ok;
+      });
+    };
+    play(initial);
+  }
   private targets(l: Line) {
     const s = this.members.get(l.who),
       all = this.all(),
@@ -209,11 +365,14 @@ export class Interpreter {
         }
         if (!text || l.lang !== sl || generation !== this.generations.get(l.who) || !this.extends(l.text, src))
           continue;
+        const audience: string[] = [];
         for (const id of this.targets(l).get(lang) ?? []) {
           if (!initial.has(id) || initial.get(id) !== this.generations.get(id)) continue;
           if (id === this.me) this.paint(l, lang, text);
           else this.io.send(id, { t: 'draft', s: l.who, u: l.uid, q: l.seq, sl, lang, src, text });
+          audience.push(id);
         }
+        this.begin(l, audience, { src, from: sl, to: lang, text });
       }
     } finally {
       this.previewing = false;
@@ -230,7 +389,12 @@ export class Interpreter {
     );
   }
   private revise(l: Line, p: { text: string; lang?: Lang }) {
-    if (l.preview && ((p.lang && p.lang !== l.lang) || !this.extends(p.text, l.text))) l.preview = undefined;
+    if ((p.lang && p.lang !== l.lang) || !this.extends(p.text, l.text)) {
+      this.discard(l, true);
+      if (p.lang && p.lang !== l.lang) this.revisions.delete(l);
+      else this.revisions.get(l)?.forEach(history => history.invalidate());
+      l.preview = undefined;
+    }
   }
   private paint(l: Line, lang: Lang, text: string) {
     if (l.preview?.text === text && l.preview.lang === lang) return;
@@ -260,6 +424,7 @@ export class Interpreter {
     const k = `${who}:${uid}:${seq}`,
       l = this.lines.get(k);
     if (l?.live) {
+      this.discard(l);
       this.lines.delete(k);
       this.io.lines({ ...l, gone: true });
     }
@@ -300,6 +465,7 @@ export class Interpreter {
     this.done.set(who, order); // relays and reconnects may repeat a piece
     this.listenVoice(s, p);
     const l = this.line(who, p.uid, p.seq);
+    this.discard(l, !p.nonverbal && p.lang === l.lang);
     this.revise(l, p);
     Object.assign(l, {
       text: p.text,
@@ -487,6 +653,7 @@ export class Interpreter {
         }
     }
     this.members.set(m.id, m);
+    for (const o of this.openings.values()) o.prune();
     if (m.id !== this.me && old?.caps.translate && !m.caps.translate) this.reassign(m.id);
   }
   private work(s: Member, p: WirePiece, n: number, only?: string) {
@@ -593,7 +760,14 @@ export class Interpreter {
     if (q.busy) return;
     q.busy = true;
     try {
-      for (let j; (j = q.jobs.shift());) await this.run(j, q);
+      for (let j; (j = q.jobs.shift());) {
+        try {
+          await this.run(j, q);
+        } finally {
+          const o = this.openings.get(j.who.id + ':' + j.p.uid + ':' + j.p.seq + '>' + j.lang);
+          if (o && j.to.some(id => o.listeners.has(id))) o.cancel();
+        }
+      }
     } finally {
       q.busy = false;
     }
@@ -633,34 +807,55 @@ export class Interpreter {
     if (stale() || !recipients()) return;
     const tMs = performance.now() - j.at,
       key = { s: s.id, u: p.uid, q: p.seq, n: j.n, lang: j.lang };
-    this.io.trace?.({ ev: 'tr', ...key, to: j.to, src: p.text, text, ms: Math.round(tMs), audio: j.audio });
-    for (const o of others) {
-      const sent = this.io.send(o, {
-        t: 'tr',
-        s: s.id,
-        u: p.uid,
-        q: p.seq,
-        lang: j.lang,
-        text,
-        src: p.text,
-        sl: p.lang,
-        audio: j.audio && !l.quiet ? 1 : 0,
-      });
-      if (sent === true && text) this.io.delivered?.(o, 'out');
+    if (!j.voiceOnly) {
+      this.io.trace?.({ ev: 'tr', ...key, to: j.to, src: p.text, text, ms: Math.round(tMs), audio: j.audio });
+      for (const o of others) {
+        const sent = this.io.send(o, {
+          t: 'tr',
+          s: s.id,
+          u: p.uid,
+          q: p.seq,
+          lang: j.lang,
+          text,
+          src: p.text,
+          sl: p.lang,
+          audio: j.audio && !l.quiet ? 1 : 0,
+        });
+        if (sent === true && text) this.io.delivered?.(o, 'out');
+      }
+      // how my words were read: kept when I translated them myself, sent back to a speaker who asked for it
+      if (s.id === this.me) this.mirror(l, j.lang, text);
+      else if (this.echo.has(s.id)) this.io.send(s.id, { t: 'mtr', u: p.uid, q: p.seq, n: j.n, lang: j.lang, text });
+      if (me) {
+        l.out = text;
+        l.state = j.audio && loud && !l.quiet ? 'speaking' : 'done';
+        this.joined(l, p.text);
+        this.show(l);
+      }
     }
-    // how my words were read: kept when I translated them myself, sent back to a speaker who asked for it
-    if (s.id === this.me) this.mirror(l, j.lang, text);
-    else if (this.echo.has(s.id)) this.io.send(s.id, { t: 'mtr', u: p.uid, q: p.seq, n: j.n, lang: j.lang, text });
-    if (me) {
-      l.out = text;
-      l.state = j.audio && loud && !l.quiet ? 'speaking' : 'done';
-      this.joined(l, p.text);
-      this.show(l);
+    // Publish one complete caption to everyone before either voice waits on TTS.
+    const openingKey = l.key + '>' + j.lang,
+      opening = this.openings.get(openingKey);
+    // A later revision can invalidate the last span without changing earlier ones.
+    let matched = 0;
+    if (opening)
+      for (const end of opening.ends) {
+        if (followsHead(text, opening.head.slice(0, end))) matched = end;
+      }
+    if (opening && j.audio && !l.quiet && !j.n && matched) {
+      const early = j.to.filter(id => opening.listeners.has(id) && eligible(id));
+      const whole = j.to.filter(id => !opening.listeners.has(id) && eligible(id));
+      if (early.length && whole.length) {
+        q.jobs.unshift({ ...j, to: whole, voiceOnly: true });
+        j = { ...j, to: early };
+        recipients();
+      }
     }
     const aloud = j.audio && !l.quiet && (others.length > 0 || (me && loud));
     if (!aloud) return;
-    const waiting = this.io.backlog(s.id) + q.jobs.reduce((n, x) => n + x.est, 0);
-    if (me && waiting > DROP_BACKLOG_SEC && q.jobs.length) {
+    const pendingVoice = q.jobs.filter(x => !x.voiceOnly);
+    const waiting = this.io.backlog(s.id) + pendingVoice.reduce((n, x) => n + x.est, 0);
+    if (me && waiting > DROP_BACKLOG_SEC && pendingVoice.length) {
       l.state = 'skipped';
       this.show(l);
       if (!others.length) return;
@@ -670,7 +865,36 @@ export class Interpreter {
     q.current = id;
     let first = 0;
     const playMe = me && loud && l.state !== 'skipped';
-    const { voice, spk } = this.steady(s, p);
+    let { voice, spk } = this.steady(s, p);
+    if (opening && j.to.some(id => opening.listeners.has(id) && eligible(id))) {
+      const timeout = setTimeout(opening.cancel, 2500);
+      const ok = await opening.task;
+      clearTimeout(timeout);
+      if (stale() || !recipients()) return;
+      if (this.openings.get(openingKey) === opening) {
+        this.openings.delete(openingKey);
+        if (
+          ok &&
+          j.to.every(id => !eligible(id) || opening.listeners.has(id)) &&
+          !j.n &&
+          matched &&
+          (matched === opening.head.length || text.slice(matched).trim())
+        ) {
+          text = text.slice(matched).trimStart();
+          voice = opening.voice;
+          spk = undefined;
+          if (!text) {
+            opening.close();
+            q.current = undefined;
+            if (me) {
+              l.state = 'done';
+              this.show(l);
+            }
+            return;
+          }
+        }
+      }
+    }
     try {
       const cloud = s.voiceShare === 'none' ? undefined : s.cloud,
         seed = parseInt(s.id.slice(0, 6), 16) || 0;
@@ -825,12 +1049,14 @@ export class Interpreter {
     this.members.delete(who);
     this.plain.delete(who);
     this.echo.delete(who);
+    this.streamPeers.delete(who);
     this.callVoices.delete(who);
     this.heardVoice.delete(who);
     this.done.delete(who);
   }
   /** A participant rejoined with a fresh session: their counters restart. */
   reset(who: string) {
+    this.streamPeers.delete(who);
     this.bump(who);
     this.dropLive(who);
     this.done.delete(who);

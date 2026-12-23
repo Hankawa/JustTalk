@@ -326,6 +326,10 @@ export class EngineClient {
   translate(text: string, to: Lang, o: any) {
     return this.call<string>('translate', { text: forTranslation(text), to, o });
   }
+  speakLocal(r: SpeakRequest, f: (p: Int16Array) => void) {
+    if (jt.web || this.onCloud || !this.port) return Promise.reject(new Error('local-only'));
+    return this.post<{ seconds: number; mute?: boolean }>('speak', r, f);
+  }
   speak(r: SpeakRequest, f: (p: Int16Array) => void) {
     return this.call<{ seconds: number }>('speak', r, f);
   }

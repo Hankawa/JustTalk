@@ -2,6 +2,11 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.7.0 – 2026-12-23
+
+- Streaming translation is on by default. Local computers can speak stable parts before the final caption, including for browser listeners and in groups. Share synthesis per language while respecting each listener’s mode. The optional `streamVoice` card field leaves older receivers on final audio.
+- Choose sentence mode in language settings to keep 0.6.40 voice timing. Both modes retain revisable captions. Cloud-only and Vietnamese directions keep final audio. Early speech can pause or repeat when the translation changes.
+
 ## 0.6.40 – 2026-12-23
 
 - Show revisable translations in calls and the desktop overlay before recognition finishes. The assigned computer coalesces partial updates and can send disposable captions to web listeners. No additional paid requests, settings or models. Only final translations drive speech and activity indicators.

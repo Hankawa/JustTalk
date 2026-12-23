@@ -28,6 +28,11 @@ try {
   await p.goto(host.url);
   await p.locator('main.start form .btn.main').click();
   await p.waitForFunction(() => window.__jt.state.onboarded);
+  assert.equal(await p.evaluate(() => window.__jt.state.set.translationMode), 'stream');
+  await p.evaluate(() => window.__jt.setSetting({ translationMode: 'sentence' }));
+  await p.reload();
+  await p.waitForFunction(() => window.__jt?.state.onboarded);
+  assert.equal(await p.evaluate(() => window.__jt.state.set.translationMode), 'sentence');
   await p.evaluate(() => {
     const j = window.__jt;
     j.setSetting({ sounds: false, cloud: true, meaningTold: true, learnTold: true });
@@ -36,6 +41,12 @@ try {
   await p.waitForFunction(() => window.__jt.state.cloud?.up);
   await p.evaluate(() => window.__jt.newRoom('Lab'));
   await p.waitForFunction(() => window.__jt.talk?.members.size);
+  await p.evaluate(() => {
+    const j = window.__jt;
+    if (j.talk.streaming || j.card().streamVoice !== 0) throw Error('sentence preference was lost');
+    j.setSetting({ translationMode: 'stream' });
+    if (!j.talk.streaming || j.card().streamVoice !== 1) throw Error('stream preference not applied');
+  });
   const peer = translate =>
     p.evaluate(translate => {
       const j = window.__jt,

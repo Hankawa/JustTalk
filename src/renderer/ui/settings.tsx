@@ -134,6 +134,16 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
         <RegionPick />
         <hr />
         <Seg
+          label={t('translation.mode')}
+          v={x.translationMode}
+          set={v => put({ translationMode: v })}
+          o={[
+            ['stream', t('translation.mode.stream')],
+            ['sentence', t('translation.mode.sentence')],
+          ]}
+        />
+        <p className="sub">{t('translation.mode.d')}</p>
+        <Seg
           label={t('tone')}
           v={x.tone}
           set={v => put({ tone: v })}

@@ -194,6 +194,7 @@ export interface Settings {
   showMode: ScreenMode;
   showSound: boolean;
   /** what was said shows among the written messages of a voice channel */ spoken: boolean;
+  translationMode: 'stream' | 'sentence';
   /** under my own lines in a call: how the others read them (`mt`, PROTOCOL.md) */ seeMine: boolean;
   /** how I hear somebody, whatever the call: `o` their own voice, `d` the translation, `m` not at all */
   tune: Record<string, { o?: number; d?: number; m?: 1 }>;
@@ -595,6 +596,7 @@ const DEF: Settings = {
   showMode: 'motion',
   showSound: true,
   spoken: true,
+  translationMode: 'stream',
   seeMine: false,
   tune: {},
   blocked: [],
@@ -1204,8 +1206,9 @@ export class App {
       this.talk.tone = set.tone;
       this.talk.speakAloud = set.aloud;
       this.talk.seeMine = set.seeMine;
+      this.talk.streaming = set.translationMode !== 'sentence';
     }
-    if (p.seeMine !== undefined && live) this.mesh?.sendAll(this.card());
+    if ((p.seeMine !== undefined || p.translationMode !== undefined) && live) this.mesh?.sendAll(this.card());
     if (p.aloud !== undefined)
       for (const x of this.state.call?.people ?? []) {
         if (!p.aloud) m.hush(x.id);
@@ -4893,6 +4896,7 @@ export class App {
     this.talk.tone = s.tone;
     this.talk.speakAloud = s.aloud;
     this.talk.seeMine = s.seeMine;
+    this.talk.streaming = s.translationMode !== 'sentence';
     this.syncSelf();
     this.clips = new ClipReceiver((h, p) => {
       this.rxVoice(h.s, h.u, h.q);
@@ -5673,6 +5677,7 @@ export class App {
       ...(generic(s.genVoice) ? { gv: s.genVoice } : {}),
       // whoever listens for me is asked to send back what they understood
       ...(this.caps.hear ? {} : { own: 1 }),
+      streamVoice: s.translationMode === 'sentence' ? 0 : 1,
       ...(s.seeMine ? { mt: 1 } : {}), // send me how you translated my words (0.6.28; earlier versions ignore it)
       // so that everybody here knows (0.4.8; earlier versions ignore it, and are named to the one who keeps it)
       ...(this.state.call?.rec ? { rec: 1 } : {}),
@@ -5836,6 +5841,8 @@ export class App {
         });
         if (m.own) this.own.add(id);
         else this.own.delete(id);
+        if (m.streamVoice === 1) t.streamPeers.add(id);
+        else t.streamPeers.delete(id);
         if (m.mt) t.echo.add(id);
         else t.echo.delete(id);
         if (
