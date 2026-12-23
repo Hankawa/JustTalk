@@ -2,6 +2,21 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.7.2 – 2026-12-24
+
+Patch. Compatible both ways; cards and sign-in links no longer carry `voice` and `learned` (older clients reading a new card simply find no voice). Research: `docs/research/42-sentence-0.7.2.md`.
+
+- Whole-sentence translation as reliable as 0.6.31: a clip's listeners are decided when it starts (0.6.39 re-checked eligibility on every audio chunk, cut the voice mid-sentence and never sent its end); only a correction, the speaker leaving or the listener leaving or rejoining stops it, and everyone who got part of it in the same session gets its end
+- Segmenter: a rejected language guess no longer drops the settled text (0.6.39 lost stretches of long Japanese and of speech with borrowed words)
+- Live-caption previews never run while a final translation is queued or being made; drafts to a listener at most every 0.8 s per line
+- Relayed voice in order: a new clip waits for the previous clip's end on the same listener; the receiver drains one speaker's clips in first-packet order and closes a clip after 3 s without packets; ends for clips that are not current are ignored; results of closed recognition streams are dropped; pieces are delivered in recognition order (adopted from the previous agent's unfinished work after review)
+- Mixer: the original stays down across short underruns of an unfinished clip
+- Second voice model: its reference recording is capped at 8 s. The first model now and then reads the 5 s sample for 15 s or more, and VoxCPM2 then refused every request for that person ("sample capacity exceeded"), so their Indonesian or Vietnamese voice stayed silent; an intermittent fault since 0.4, caught by the regression
+- Voice privacy: identity cards, sign-in links and kept accounts never carry the voice or learned data; "Delete my voice" erases the synced copy, turns learning off and records `voiceGone`, so neither an old card nor an old synced copy brings it back; synced boxes carry `at`
+- Browser interface language follows the browser unless the person picked one (`uiChosen`)
+- Diagnostics: bytes waiting on each data channel (`queued`)
+- Verified: same-material comparison with v0.6.31 and v0.7.1 on real models (20 runs: Japanese, fast English, mixed Chinese–English, first join and rejoin, control messages delayed up to 2.5 s): no difference beyond run-to-run noise; unit tests 301; `scripts/verify.mjs` against 0.7.1 and 0.6.40 (OLD updated from 0.4.0/0.3.1): 21 of 25 groups pass, the other 4 (screen, lore, voice, people) fail identically with 0.7.1 and are not caused by this release. Not verified: a real call over a real network
+
 ## 0.7.1 – 2026-12-24
 
 - Desktop caption capture protection stays on by default. You can disable it if it interferes with screen recording.

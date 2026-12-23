@@ -158,6 +158,8 @@ export class Halve {
 }
 /** The second voice model (VoxCPM2). It needs a short recording of the voice instead of a voice profile, so one is made once from the profile with the
  *  first model: people do not have to record anything again, and nobody's real recording is ever passed on. */
+/** longest recording handed to the second model as the voice to follow */
+const REF_SEC = 8;
 export class WorldSpeaker {
   private refs = new Map<string, Promise<string>>();
   private base: () => string;
@@ -173,7 +175,14 @@ export class WorldSpeaker {
     const p = (async () => {
       const t = this.first();
       if (!t) throw new Error('voice-unavailable');
-      return wav16(await t.speakAll({ text: LANG.en.sample, lang: 'en', spk }), RATE).toString('base64');
+      let ref = await t.speakAll({ text: LANG.en.sample, lang: 'en', spk });
+      // The sample takes about 5 s to read. Now and then the first model does not stop, and VoxCPM2 then refuses the whole recording
+      // ("sample capacity exceeded"), so every voice in these languages for that person stays silent (seen in the mixed regression, 0.7.2).
+      if (ref.length > RATE * REF_SEC) {
+        console.warn(`world voice: reference ${(ref.length / RATE).toFixed(1)} s, kept ${REF_SEC} s`);
+        ref = ref.subarray(0, RATE * REF_SEC);
+      }
+      return wav16(ref, RATE).toString('base64');
     })();
     this.refs.set(k, p);
     p.catch(() => this.refs.delete(k));
