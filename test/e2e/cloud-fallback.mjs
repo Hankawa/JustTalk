@@ -56,8 +56,34 @@ try {
     j.lookAround();
     if (j.state.call.via?.length) throw Error('idle plan reported as work');
     const id = 'a'.repeat(64);
-    j.talk.remote({ s: id, u: 1, q: 0, sl: 'zh', lang: 'en', src: '测试', text: 'test' }, id);
+    const send = m => j.onPeer(id, { u: 1, q: 0, ...m });
+    j.mesh.ev.join(id);
+    j.talk.update({
+      id,
+      connected: true,
+      name: 'Peer',
+      hears: ['zh'],
+      voiceShare: 'all',
+      caps: { localFirst: true, power: 3, hear: true, translate: true, speak: false },
+    });
+    send({ t: 'part', lang: 'zh', text: '试试' });
+    send({ t: 'draft', s: id, sl: 'zh', lang: 'en', src: '试试', text: 'Try it' });
   });
+  await p.locator('.said.live .bub p').filter({ hasText: 'Try it' }).waitFor();
+  await p.evaluate(() => {
+    const j = window.__jt,
+      id = 'a'.repeat(64);
+    if (j.state.call.via?.length) throw Error('preview reported as work');
+    j.onPeer(id, { t: 'part', u: 1, q: 0, lang: 'zh', text: '试试看' });
+    j.onPeer(id, { t: 'draft', s: id, u: 1, q: 0, sl: 'zh', lang: 'en', src: '试试看', text: 'Give it a try' });
+  });
+  await p.locator('.said.live .bub p').filter({ hasText: 'Give it a try' }).waitFor();
+  await p.evaluate(() => {
+    const j = window.__jt,
+      id = 'a'.repeat(64);
+    j.talk.remote({ s: id, u: 1, q: 0, sl: 'zh', lang: 'en', src: '试试看', text: 'Try it out' }, id);
+  });
+  await p.locator('.said:not(.live) .bub p').filter({ hasText: 'Try it out' }).waitFor();
   await p.waitForFunction(() => window.__jt.state.call.via?.length === 1);
   assert.ok(!requests.includes('warm'));
   await p.evaluate(() => {

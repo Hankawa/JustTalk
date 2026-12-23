@@ -2,6 +2,10 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.6.40 – 2026-12-23
+
+- Show revisable translations in calls and the desktop overlay before recognition finishes. The assigned computer coalesces partial updates and can send disposable captions to web listeners. No additional paid requests, settings or models. Only final translations drive speech and activity indicators.
+
 ## 0.6.39 – 2026-12-23
 
 - Refresh in-call languages on profile sync, drop rejected language hints and stale translations, and show recent translation activity rather than planned assignments.

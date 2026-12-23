@@ -5278,7 +5278,7 @@ export class App {
       });
       this.keepCall(true);
       this.patchCall({ research: true });
-      for (const l of c.lines) this.research.event({ ev: 'line', ...l, before: true });
+      for (const l of c.lines) this.research.event({ ev: 'line', ...l, preview: undefined, before: true });
       this.researchTracks();
     } else {
       const r = this.research;
@@ -6009,6 +6009,10 @@ export class App {
         if (isLang(m.lang) && str(m.text, 1500))
           t.mirrored({ u, q, n: num(m.n, 0, 99, 0), lang: m.lang, text: str(m.text, 1500) });
         break;
+      case 'draft':
+        if (isLang(m.lang) && isLang(m.sl) && typeof m.s === 'string')
+          t.draft(id, { s: m.s, u, q, lang: m.lang, sl: m.sl, text: str(m.text, 1500), src: str(m.src, 600) });
+        break;
       case 'tr':
         if (
           isLang(m.lang) &&
@@ -6243,7 +6247,7 @@ export class App {
     this.statLine(l);
     this.rxTrack(l);
     this.recLine(l);
-    this.trail({ ev: 'line', ...l });
+    this.trail({ ev: 'line', ...l, preview: undefined });
     if (l.gone) return this.patchCall({ lines: c.lines.filter(x => x.key !== l.key) });
     const i = c.lines.findIndex(x => x.key === l.key);
     this.patchCall({ lines: i >= 0 ? c.lines.map((x, k) => (k === i ? l : x)) : [...c.lines, l].slice(-200) });

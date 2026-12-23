@@ -57,7 +57,7 @@ export class Tail {
     for (const l of lines.slice(-12)) {
       const old = this.seen.get(l.key);
       const text = l.text.trim(),
-        out = l.out?.trim();
+        out = (l.out ?? l.preview?.text)?.trim();
       const duration = Math.min(12000, 4500 + Math.max(text.length, out?.length ?? 0) * 75);
       const until =
         old && old.text === text && old.out === out && old.live === l.live ? old.until : (old ? now : l.at) + duration;

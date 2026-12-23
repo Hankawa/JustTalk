@@ -146,6 +146,7 @@ Held back (`hush`) and asked to leave (`kick`) work because every program holds 
 | `voice` | description of a voice, or its withdrawal | |
 | `cvoice` | permission to use a voice stored with a paid service | 0.3.0 |
 | `talk` `part` `tent` `piece` `void` | speech being recognised; `f0` in `piece`: how high the speaker usually speaks, in semitones, only when their voice may be used: chooses a generic voice of about that height (0.4.12, ignored before) | |
+| `draft` | replaceable caption `{s,u,q,sl,lang,src,text}` from the assigned computer to an existing listener, only for a matching live `part`. No voice, completion or acknowledgement. Older clients ignore it; `piece` and `tr` are unchanged. | 0.6.40 |
 | `tr` `redo` | translation for somebody; please take over a sentence | |
 | `heard` | to the speaker: this is what was understood | 0.3.0 |
 | `mtr` | to a speaker who sent `mt`: how their sentence `u`/`q` (after `n` corrections) came out in `lang`, `text`. Sent by whichever computer made that translation (the listener for itself, a helper); nothing to anybody who did not ask. Display only: the speaker's computer translates a language nobody sent within 6 s itself, where it can (not with a paid service). Earlier versions neither ask nor send | 0.6.28 |

@@ -375,7 +375,7 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
   );
   return (
     <div
-      className={`msg said ${mine ? 'mine' : ''} ${first ? 'first' : ''} ${last ? 'last' : ''} ${l.live ? 'live' : ''} ${l.state ?? ''}`}
+      className={`msg said ${mine ? 'mine' : ''} ${first ? 'first' : ''} ${last ? 'last' : ''} ${l.live || l.preview ? 'live' : ''} ${l.state ?? ''}`}
       style={hue(who.hue)}
     >
       <div className="line">
@@ -409,11 +409,11 @@ function Said({ l, c, first, last }: { l: Line; c: Call; first: boolean; last: b
             </form>
           ) : (
             <div className="bub">
-              <p lang={l.out ? l.outLang : l.lang} dir="auto">
-                <Named text={l.out ?? l.text} />
+              <p lang={l.out ? l.outLang : (l.preview?.lang ?? l.lang)} dir="auto">
+                <Named text={l.out ?? l.preview?.text ?? l.text} />
                 {l.state === 'speaking' && <I n="speak" s={15} />}
               </p>
-              {l.out && (
+              {(l.out || l.preview) && (
                 <small lang={l.lang} dir="auto">
                   <Named text={l.text} />
                 </small>

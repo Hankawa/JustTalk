@@ -319,6 +319,10 @@ export class EngineClient {
     return this.call<ProbeResult>('probe');
   }
   /** Everything this client has translated passes here, for itself and for others; spoken versions and decimals go as digits (shared/spoken.ts). */
+  preview(text: string, to: Lang, o: any) {
+    if (jt.web || this.onCloud || !this.port) return Promise.reject(new Error('local-only'));
+    return this.post<string>('translate', { text: forTranslation(text), to, o });
+  }
   translate(text: string, to: Lang, o: any) {
     return this.call<string>('translate', { text: forTranslation(text), to, o });
   }

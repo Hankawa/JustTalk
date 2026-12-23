@@ -28,6 +28,8 @@ export interface Line {
   lang?: Lang;
   live: boolean;
   out?: string;
+  /** A disposable subtitle, never a result for history, speech, replies or receipts. */
+  preview?: { text: string; lang: Lang };
   outLang?: Lang;
   state?: 'translating' | 'speaking' | 'done' | 'skipped' | 'failed';
   nonverbal?: boolean;
@@ -44,6 +46,8 @@ export interface Line {
   mirror?: Partial<Record<Lang, string>>;
 }
 export interface Ai {
+  /** Must not follow a switch to a paid service. */
+  preview?: Ai['translate'];
   translate(
     text: string,
     to: Lang,
@@ -78,7 +82,6 @@ interface Job {
   est: number;
   n: number;
 }
-const SLOW_MS = 120;
 /** how long translations of my own words may take to come back before this computer makes its own, for my eyes only */
 const MIRROR_MS = 6000;
 /** lines of one person this close together may be halves of one sentence */
@@ -141,32 +144,116 @@ export class Interpreter {
     return l;
   }
   private show(l: Line) {
+    if (l.preview && !l.live && (l.state !== 'translating' || l.out || l.preview.lang !== l.outLang || l.nonverbal))
+      l.preview = undefined;
     this.io.lines({ ...l });
   }
   partial(who: string, p: { uid: number; seq: number; text: string; lang?: Lang }) {
     const l = this.line(who, p.uid, p.seq);
     if (!l.live) return;
+    if (p.text === l.text && (!p.lang || p.lang === l.lang)) return;
+    this.revise(l, p);
     l.text = p.text;
     l.lang = p.lang ?? l.lang;
     this.show(l);
-    this.ahead(who, p.uid, p.text, l.lang);
+    if (this.ai.preview && l.lang && p.text.trim() && this.self && !this.self.caps.paid) {
+      for (const lang of this.targets(l).keys()) {
+        this.pending.set(`${who}:${lang}`, { l, lang });
+      }
+      this.pumpPreview();
+    }
   }
-  /** milliseconds a translation takes at the moment */
-  private cost = 0;
-  private early = false;
-  /** Beside a game every word of a translation waits for a frame. Then it pays to translate what has been said so far: the whole sentence is later checked
-   *  against it in a few steps instead of being written from the beginning. With a free graphics card this would only cost, so it is not done. */
-  private ahead(who: string, uid: number, text: string, lang?: Lang) {
-    const s = this.members.get(who);
-    if (this.self?.caps.paid) return; // a service starts from the beginning every time, so this would only cost
-    if (!s || !lang || this.cost < SLOW_MS || this.early || speechUnits(text) < 5) return;
-    const d = duties(this.me, s, this.all()).find(d => needsAny(lang, d.to, this.members));
-    if (!d) return;
-    this.early = true;
-    void this.ai
-      .translate(text, d.lang, this.opts(who, uid, text, lang))
-      .catch(() => {})
-      .finally(() => (this.early = false));
+  // Only one speculative translation at a time. A busy computer skips intermediate
+  // revisions instead of accumulating work in front of real sentences.
+  private pending = new Map<string, { l: Line; lang: Lang }>();
+  private previewing = false;
+  private targets(l: Line) {
+    const s = this.members.get(l.who),
+      all = this.all(),
+      targets = new Map<Lang, string[]>();
+    if (
+      !s ||
+      !l.lang ||
+      !this.self ||
+      this.self.caps.paid ||
+      !l.live ||
+      this.lines.get(l.key) !== l ||
+      (!s.connected && s.id !== this.me)
+    )
+      return targets;
+    for (const d of duties(this.me, s, all))
+      for (const id of d.to) {
+        if (!needs(l.lang, this.members.get(id)!)) continue;
+        if (!targets.has(d.lang)) targets.set(d.lang, []);
+        targets.get(d.lang)!.push(id);
+      }
+    return targets;
+  }
+  private async pumpPreview() {
+    if (this.previewing || !this.ai.preview) return;
+    this.previewing = true;
+    try {
+      for (const [key, { l, lang }] of this.pending) {
+        this.pending.delete(key);
+        const ids = this.targets(l).get(lang),
+          src = l.text,
+          sl = l.lang;
+        if (!ids || !src.trim() || !sl) continue;
+        const generation = this.generations.get(l.who),
+          initial = new Map(ids.map(id => [id, this.generations.get(id)]));
+        let text: string;
+        try {
+          text = (await this.ai.preview(src, lang, this.opts(l.who, l.uid, src, sl))).trim();
+        } catch {
+          continue;
+        }
+        if (!text || l.lang !== sl || generation !== this.generations.get(l.who) || !this.extends(l.text, src))
+          continue;
+        for (const id of this.targets(l).get(lang) ?? []) {
+          if (!initial.has(id) || initial.get(id) !== this.generations.get(id)) continue;
+          if (id === this.me) this.paint(l, lang, text);
+          else this.io.send(id, { t: 'draft', s: l.who, u: l.uid, q: l.seq, sl, lang, src, text });
+        }
+      }
+    } finally {
+      this.previewing = false;
+    }
+  }
+  private extends(current: string, src: string) {
+    const stem = src.replace(/[。！？.!?]+$/u, '').trim();
+    if (current === src) return true;
+    if (!stem || !current.startsWith(stem)) return false;
+    // A longer word or number can reverse a guess (can → cannot, 1 → 10).
+    return !(
+      /[\p{Script=Latin}\p{Script=Cyrillic}\d]$/u.test(stem) &&
+      /^[\p{Script=Latin}\p{Script=Cyrillic}\d'’]/u.test(current.slice(stem.length))
+    );
+  }
+  private revise(l: Line, p: { text: string; lang?: Lang }) {
+    if (l.preview && ((p.lang && p.lang !== l.lang) || !this.extends(p.text, l.text))) l.preview = undefined;
+  }
+  private paint(l: Line, lang: Lang, text: string) {
+    if (l.preview?.text === text && l.preview.lang === lang) return;
+    l.preview = { lang, text };
+    this.show(l);
+  }
+  draft(by: string, m: { s: string; u: number; q: number; sl: Lang; lang: Lang; src: string; text: string }) {
+    const s = this.members.get(m.s),
+      l = this.lines.get(`${m.s}:${m.u}:${m.q}`);
+    if (
+      !s?.connected ||
+      !l?.live ||
+      !this.self ||
+      !this.expects(m.s, m.sl) ||
+      l.lang !== m.sl ||
+      m.lang !== this.self.hears[0] ||
+      !m.text.trim() ||
+      !m.src.trim() ||
+      !this.extends(l.text, m.src)
+    )
+      return;
+    if (by === this.me || !this.members.get(by)?.connected || assignee(s, this.self, this.all())?.id !== by) return;
+    this.paint(l, m.lang, m.text);
   }
   /** Captions appeared but the piece turned out to be nothing (a cough, "um"). */
   drop(who: string, uid: number, seq: number) {
@@ -213,6 +300,7 @@ export class Interpreter {
     this.done.set(who, order); // relays and reconnects may repeat a piece
     this.listenVoice(s, p);
     const l = this.line(who, p.uid, p.seq);
+    this.revise(l, p);
     Object.assign(l, {
       text: p.text,
       lang: p.lang,
@@ -386,6 +474,11 @@ export class Interpreter {
           l.state = 'skipped';
           this.show(l);
         }
+      for (const l of this.lines.values())
+        if (l.preview && (m.id === this.me || l.who === m.id)) {
+          l.preview = undefined;
+          this.show(l);
+        }
       this.bump(m.id);
       for (const [key, o] of this.owed)
         if (m.id === this.me || this.lines.get(key)?.who === m.id) {
@@ -405,15 +498,9 @@ export class Interpreter {
     for (const d of todo) {
       const to = d.to.filter(id => needs(p.lang, this.members.get(id)!));
       if (!to.length) continue;
-      const t0 = performance.now(),
-        text = this.ai.translate(p.text, d.lang, this.opts(who, p.uid, p.text, p.lang));
-      text.then(
-        () => {
-          const ms = performance.now() - t0;
-          if (ms > 8) this.cost = this.cost ? this.cost * 0.7 + ms * 0.3 : ms; // shorter means it was ready already
-        },
-        () => {},
-      );
+      const text = this.ai.translate(p.text, d.lang, this.opts(who, p.uid, p.text, p.lang));
+      // It may wait behind earlier audio before run() awaits it.
+      void text.catch(() => {});
       const gen = new Map([who, ...to].map(id => [id, this.generations.get(id)]));
       const j: Job = {
         current: id => this.members.has(id) && gen.get(id) === this.generations.get(id),
@@ -744,6 +831,8 @@ export class Interpreter {
   }
   /** A participant rejoined with a fresh session: their counters restart. */
   reset(who: string) {
+    this.bump(who);
+    this.dropLive(who);
     this.done.delete(who);
   }
   stop() {
