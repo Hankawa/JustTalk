@@ -2654,8 +2654,66 @@ dialog.big {
 .settings {
   display: grid;
   grid-template-columns: 212px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
+}
+.settings-search {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 22px 10px;
+  padding-inline: 10px 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sunk);
+  color: var(--dim);
+}
+.settings-search:focus-within {
+  outline: 2px solid var(--dim);
+  outline-offset: 1px;
+}
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+}
+.settings-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.settings-pane[hidden] {
+  display: none;
+}
+.settings-results h2 {
+  margin-bottom: 10px;
+}
+.settings-results ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.settings-results li + li {
+  border-top: 1px solid var(--line);
+}
+.settings-results li button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.settings-results li button:hover {
+  background: var(--sunk);
+}
+.settings-results small {
+  color: var(--dim);
 }
 .settings nav {
   padding: 4px 10px 14px 14px;

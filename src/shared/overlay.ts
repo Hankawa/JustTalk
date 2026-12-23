@@ -50,7 +50,9 @@ export class Tail {
     style: Overlay,
     now: number,
     person: (id: string) => { name: string; hue: number } | undefined,
+    playing?: ReadonlySet<string>,
   ) {
+    let anchor: Caption | undefined;
     const next: typeof this.seen = new Map(),
       rows: Caption[] = [];
     let wake = Infinity;
@@ -62,7 +64,8 @@ export class Tail {
       const until =
         old && old.text === text && old.out === out && old.live === l.live ? old.until : (old ? now : l.at) + duration;
       next.set(l.key, { text, out, live: l.live, until });
-      if (until <= now || !text || l.gone || l.nonverbal) continue;
+      const current = playing?.has(l.key) || l.parts?.some(x => playing?.has(`${l.who}:${x.uid}:${x.seq}`));
+      if ((!current && until <= now) || !text || l.gone || l.nonverbal) continue;
       const speaker = person(l.who);
       if (!speaker) continue;
       const main = style.mode === 'source' ? text : out || (style.mode === 'target' ? '' : text);
@@ -73,9 +76,12 @@ export class Tail {
         main,
         sub: style.mode === 'both' && out && out !== text ? text : '',
       });
-      wake = Math.min(wake, until);
+      if (current) anchor = rows.at(-1);
+      if (until > now) wake = Math.min(wake, until);
     }
     this.seen = next;
-    return { rows: rows.slice(-2), wake };
+    const visible = rows.slice(-2);
+    if (anchor && !visible.includes(anchor)) visible[0] = anchor;
+    return { rows: visible, wake };
   }
 }

@@ -1,6 +1,6 @@
 import { engineVerdict } from '../../shared/engine-verdict.ts';
 import { WEB_HOME } from '../../net/crypto.ts';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { reportText, type NetReport } from '../../net/netcheck.ts';
 import { app, type Settings } from '../app.ts';
 import { jt } from '../engine-client.ts';
@@ -10,7 +10,22 @@ import type { Lang } from '../../shared/langs.ts';
 import { REGIONS, speaksThere, variantName } from '../../shared/regions.ts';
 import { notesFor } from '../../shared/update.ts';
 import { filesFor, type Stage } from '../../shared/catalog.ts';
-import { bytes, CopyBtn, Dialog, EAGER, GB, I, Range, Seg, Spin, Switch, useApp, useT, VOICES } from './common.tsx';
+import {
+  bytes,
+  CopyBtn,
+  Dialog,
+  EAGER,
+  GB,
+  I,
+  IconBtn,
+  Range,
+  Seg,
+  Spin,
+  Switch,
+  useApp,
+  useT,
+  VOICES,
+} from './common.tsx';
 import { ProfileEditor } from './profile.tsx';
 import { LangMany, LangOne, langName } from './langs.tsx';
 import { Devices, VoiceLab } from './audio.tsx';
@@ -113,13 +128,192 @@ const TABS = [
   ['about', 'info'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+type SearchEntry = string | readonly [label: string, ...related: string[]];
+const searchWords = (text: string) =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();
+
+// Index translated setting names and useful related terms, not the pane DOM (which can contain personal data).
+// Inactive panes stay unmounted, so searching never starts a device preview or opens a service.
+function searchEntries(s: ReturnType<typeof useApp>): Record<Tab, (SearchEntry | false)[]> {
+  const web = !!jt.web;
+  return {
+    me: ['pic.upload', 'pic.color', 'p.name', 'p.bio', 'p.aka', 'p.words', 'p.learning'],
+    id: [
+      ['ho.go', 'id.d'],
+      ['card.identity', 'id.save', 'id.restore', 'id.one'],
+      'dev.list',
+      ['card.name', 'card.name.d', 'f.mycode'],
+      ['rc.t', 'rc.d'],
+      ['id.renew', 'id.renew.d'],
+      web && app.keepOffered() && ['keep.t', 'keep.d'],
+    ],
+    lang: [
+      ['lang.hear', 'lang.hear.d'],
+      ['lang.also', 'lang.also.d'],
+      !!REGIONS[s.me.hears[0]] && ['lang.from.d', 'lang.from.ask'],
+      [
+        'translation.mode',
+        'translation.mode.stream',
+        'translation.mode.sentence',
+        'translation.mode.d',
+        'translation.mode.search',
+      ],
+      ['tone', 'tone.casual', 'tone.polite'],
+      !web && ['pace', 'pace.quick', 'pace.whole', 'pace.d', 'pace.search'],
+      ['mirror.set', 'mirror.set.d'],
+      'uilang',
+      !!jt.overlay && ['cc', 'cc.d', 'cc.name', 'cc.screen', 'cc.size', 'cc.shade', 'cc.x', 'cc.y'],
+    ],
+    voice: [
+      !web && ['voice.rec', 'voice.d'],
+      ['voice.learn', 'voice.learn.d'],
+      ['voice.who', ...VOICES.flatMap(k => ['voice.' + k, `voice.${k}.d`])],
+      ['voice.call', 'voice.call.d'],
+      ['gv.t', 'gv.d', 'gv.d.none'],
+    ],
+    audio: [
+      'mic',
+      'speaker',
+      'mic.gain',
+      'volume.out',
+      ['dub', 'dub.d'],
+      ['bed', 'bed.d'],
+      ['duck', 'duck.d'],
+      ['spatial', 'spatial.d'],
+      'echo',
+      'noise',
+      EAGER && ['ptt', 'ptt.d'],
+    ],
+    general: [
+      ['theme', 'theme.light', 'theme.dark'],
+      'Notification' in window && ['notify', 'notify.d'],
+      !!jt.web && jt.web.canPush() !== 'no' && ['push', 'push.d', 'push.install'],
+      ['sounds', 'sounds.d'],
+      ['dnd', 'dnd.d'],
+      !web && ['exit.action', 'exit.ask', 'exit.hide', 'exit.quit'],
+    ],
+    ai: web
+      ? [['who.friends', 'who.d'], !!jt.web?.cloud() && ['cloud', 'cloud.use', 'cloud.calls', 'cloud.use.d']]
+      : [
+          !s.set.cloudSelf && ['ai.device', 'ai.cpu', 'ai.lean'],
+          !s.set.cloudSelf && ['give', 'give.d'],
+          !s.set.cloudSelf && ['lend', 'lend.d'],
+          !s.set.cloudSelf && ['serve.set', 'serve.set.d'],
+          !s.set.cloudSelf && 'ai.folder',
+          !s.set.cloudSelf && 'ai.import',
+          !s.set.cloudSelf && ['st.translate', 'st.hear', 'st.speak', 'pack.full', 'pack.captions'],
+          !s.set.cloudSelf &&
+            app.stageReady('hear') &&
+            app.stageReady('translate') &&
+            app.stageReady('speak') &&
+            'ai.test',
+          ['cloud.self.t', 'cloud.self', 'cloud.self.d'],
+        ],
+    net: [
+      ['net.signal', 'net.signal.d'],
+      ['net.public', 'net.public.d'],
+      ['nc', 'nc.d'],
+      'net.own',
+      ['net.turn', 'net.turn.d'],
+      'net.addr',
+      'net.user',
+      'net.pass',
+      !!s.set.turn.url && ['net.only', 'net.only.d'],
+    ],
+    priv: [
+      !!s.voiceSync && s.voiceSync.rev !== undefined && !!(s.voiceSync.stored || s.voice) && ['vs.title', 'vs.hint'],
+      ['priv.replay', 'priv.replay.d'],
+      ['rec.auto', 'rec.auto.d'],
+      ['diag.set', 'diag.set.d'],
+      ['diag.let', 'diag.let.d'],
+      ['diag.study', 'diag.study.d'],
+      s.set.diag && 'diag.clear',
+      app.mayResearch && ['res.set', 'res.set.d', 'res.folder'],
+      'rec.all',
+      !web && 'priv.folder',
+    ],
+    about: [
+      !web && ['up.auto', 'up.auto.d'],
+      !web && 'up.check',
+      ['fb.title', 'fb.about'],
+      web && 'about.download',
+      !web && 'about.logs',
+      ['sup.t', 'sup.d'],
+    ],
+  };
+}
+
 export function SettingsView({ tab: first, close }: { tab: string; close: () => void }) {
   const s = useApp(),
     t = useT(),
-    [tab, setTab] = useState<Tab>(first as Tab),
+    [tab, setTab] = useState<Tab>(TABS.find(([k]) => k === first)?.[0] ?? 'me'),
+    [query, setQuery] = useState(''),
+    [destination, setDestination] = useState<{ label: string }>(),
+    search = useRef<HTMLInputElement>(null),
+    pane = useRef<HTMLDivElement>(null),
+    resultsPane = useRef<HTMLDivElement>(null),
     x = s.set,
     voiceSelected = !(s.voice?.synced && !x.voiceAsked && x.voiceShare === 'all'),
     put = (p: Partial<Settings>) => app.setSetting(p);
+  const term = searchWords(query),
+    words = term ? term.split(' ') : [],
+    index = term ? searchEntries(s) : undefined,
+    results = index
+      ? TABS.flatMap(([k]) => {
+          const section = t('set.' + k);
+          return [['set.' + k] as SearchEntry, ...index[k]].flatMap(entry => {
+            if (!entry) return [];
+            const [key, ...related] = typeof entry === 'string' ? [entry] : entry;
+            const label = t(key, key === 'lang.from.ask' ? { a: langName(s.me.hears[0], x.ui) } : undefined),
+              primary = searchWords(label),
+              secondary = searchWords(related.map(key => t(key)).join(' ')),
+              rank =
+                primary === term
+                  ? 0
+                  : primary.startsWith(term)
+                    ? 1
+                    : words.every(w => primary.includes(w))
+                      ? 2
+                      : words.every(w => (primary + ' ' + secondary).includes(w))
+                        ? 3
+                        : -1;
+            return rank < 0 ? [] : [{ tab: k, key, label, section, rank }];
+          });
+        }).sort((a, b) => a.rank - b.rank)
+      : [];
+  const searching = !!query.trim();
+  const openResult = (result: (typeof results)[number]) => {
+    setTab(result.tab);
+    setQuery('');
+    setDestination({ label: result.label });
+  };
+  useLayoutEffect(() => {
+    if (resultsPane.current) resultsPane.current.scrollTop = 0;
+  }, [query]);
+  useLayoutEffect(() => {
+    if (!destination || !pane.current) return;
+    const root = pane.current;
+    // Reuse the existing labels as landmarks, even for controls in shared components.
+    const target = Array.from(
+      root.querySelectorAll<HTMLElement>('h2, h3, button, [aria-label], .field > span, .row b, .stages b'),
+    ).find(
+      el =>
+        el.getClientRects().length &&
+        (el.getAttribute('aria-label') === destination.label || el.textContent?.trim() === destination.label),
+    );
+    const row = target?.closest<HTMLElement>('.row, .field, .stages li') ?? target ?? root.querySelector('h2');
+    if (!row) return;
+    const controlSelector =
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
+    const focus = row.matches(controlSelector) ? row : (row.querySelector<HTMLElement>(controlSelector) ?? row);
+    if (focus === row && !row.matches(controlSelector)) row.tabIndex = -1;
+    focus.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }, [destination]);
   useEffect(() => {
     if (tab === 'priv') void app.syncVoice();
   }, [tab]);
@@ -138,11 +332,28 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           v={x.translationMode}
           set={v => put({ translationMode: v })}
           o={[
-            ['stream', t('translation.mode.stream')],
             ['sentence', t('translation.mode.sentence')],
+            ['stream', t('translation.mode.stream')],
           ]}
         />
         <p className="sub">{t('translation.mode.d')}</p>
+        {!jt.web && (
+          <>
+            <hr />
+            <Seg
+              label={t('pace')}
+              v={x.pace}
+              set={v => put({ pace: v })}
+              o={[
+                ['quick', t('pace.quick')],
+                ['auto', t('auto')],
+                ['whole', t('pace.whole')],
+              ]}
+            />
+            <p className="sub">{t('pace.d')}</p>
+          </>
+        )}
+        <hr />
         <Seg
           label={t('tone')}
           v={x.tone}
@@ -153,19 +364,6 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
             ['polite', t('tone.polite')],
           ]}
         />
-        {!jt.web && (
-          <Seg
-            label={t('pace')}
-            v={x.pace}
-            set={v => put({ pace: v })}
-            o={[
-              ['quick', t('pace.quick')],
-              ['auto', t('auto')],
-              ['whole', t('pace.whole')],
-            ]}
-          />
-        )}
-        {!jt.web && <p className="sub">{t('pace.d')}</p>}
         <Switch label={t('mirror.set')} hint={t('mirror.set.d')} on={x.seeMine} set={v => put({ seeMine: v })} />
         <div className="row">
           <b>{t('uilang')}</b>
@@ -386,20 +584,90 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
   const fresh = !jt.web && ['available', 'ready'].includes(s.update.state);
   return (
     <Dialog title={t('settings')} onClose={close} kind="big">
-      <div className="settings">
+      <div
+        className="settings"
+        onKeyDown={event => {
+          if (
+            event.key !== 'Escape' ||
+            event.nativeEvent.isComposing ||
+            !query ||
+            (event.target instanceof HTMLElement && !event.target.closest('.settings-search, .settings-results'))
+          )
+            return;
+          event.preventDefault();
+          setQuery('');
+          search.current?.focus();
+        }}
+      >
+        <form
+          className="settings-search"
+          role="search"
+          aria-label={t('settings.search')}
+          onSubmit={event => {
+            event.preventDefault();
+            if (results[0]) openResult(results[0]);
+          }}
+        >
+          <I n="search" s={17} />
+          <input
+            ref={search}
+            type="search"
+            aria-label={t('settings.search')}
+            placeholder={t('settings.search')}
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+          />
+          {!!query && (
+            <IconBtn
+              n="x"
+              label={t('settings.search.clear')}
+              onClick={() => {
+                setQuery('');
+                search.current?.focus();
+              }}
+            />
+          )}
+        </form>
         <nav>
           {TABS.map(([k, icon]) => (
-            <button key={k} className={k === tab ? 'on' : ''} aria-current={k === tab} onClick={() => setTab(k)}>
+            <button
+              key={k}
+              className={k === tab ? 'on' : ''}
+              aria-label={t('set.' + k)}
+              aria-current={k === tab}
+              onClick={() => {
+                setTab(k);
+                setQuery('');
+              }}
+            >
               <I n={icon} s={18} />
               <span>{t('set.' + k)}</span>
               {k === 'about' && fresh && <i className="pip" />}
             </button>
           ))}
         </nav>
-        <div className="pane stack" key={tab}>
+        <div className="pane stack settings-pane" key={tab} ref={pane} hidden={searching}>
           <h2>{t('set.' + tab)}</h2>
           {tabs[tab]()}
         </div>
+        {searching && (
+          <div className="pane settings-results" ref={resultsPane}>
+            <h2>{t('settings.search.results')}</h2>
+            <div role="status">{!results.length && <p className="sub">{t('settings.search.empty')}</p>}</div>
+            {!!results.length && (
+              <ul>
+                {results.map(result => (
+                  <li key={`${result.tab}:${result.key}`}>
+                    <button type="button" onClick={() => openResult(result)}>
+                      <b>{result.label}</b>
+                      {result.label !== result.section && <small>{result.section}</small>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
     </Dialog>
   );

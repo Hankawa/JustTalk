@@ -50,10 +50,16 @@ export function useOverlay(s: State) {
       return;
     }
     let timer: ReturnType<typeof setTimeout>;
+    let playing = app.mixer.playingLines();
     function paint() {
+      clearTimeout(timer);
       const now = Date.now();
-      const { rows, wake } = tail.update(lines ?? [], p, now, id =>
-        id === s.me.pk || app.blocked(id) || hush?.includes(id) ? undefined : app.look(id),
+      const { rows, wake } = tail.update(
+        lines ?? [],
+        p,
+        now,
+        id => (id === s.me.pk || app.blocked(id) || hush?.includes(id) ? undefined : app.look(id)),
+        playing,
       );
       if (!rows.length && feedback > now) {
         api!.show({ style: p, rows: [{ main: (p.on ? '✓ ' : '× ') + title, name: '', hue: 0, sub: '' }] });
@@ -64,7 +70,19 @@ export function useOverlay(s: State) {
       if (isFinite(wake)) timer = setTimeout(paint, Math.max(1, wake - now));
     }
     paint();
-    return () => clearTimeout(timer);
+    const watch =
+      p.on &&
+      setInterval(() => {
+        const current = app.mixer.playingLines();
+        if (current.size !== playing.size || [...current].some(k => !playing.has(k))) {
+          playing = current;
+          paint();
+        }
+      }, 100);
+    return () => {
+      clearTimeout(timer);
+      if (watch) clearInterval(watch);
+    };
   }, [api, title, tail, feedback, c?.since, lines, p, s.me.pk, s.set.blocked, hush?.join()]);
 }
 

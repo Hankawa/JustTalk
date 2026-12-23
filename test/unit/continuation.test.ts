@@ -109,6 +109,17 @@ test('streamed first clause only once, complete final caption; sentence mode sti
     assert.deepEqual(f.played, on ? [1, 0, 2, 0] : [2, 0]);
   }
 });
+test('a final sentence break does not replay a spoken clause, but a question still needs correction', async () => {
+  for (const mark of ['。', '？', '']) {
+    const f = setup();
+    await f.draft();
+    const final = head.slice(0, -1) + mark + (mark ? tail : '');
+    f.change(final);
+    await f.finish();
+    assert.deepEqual(f.voices, mark === '？' ? [head, final] : mark ? [head, tail] : [head]);
+    assert.equal(f.lines.at(-1)?.out, final);
+  }
+});
 test('browser opts in; older peers receive normal audio and remote speech never loops back', async () => {
   for (const on of [true, false]) {
     const f = setup(true);

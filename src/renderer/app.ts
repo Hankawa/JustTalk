@@ -195,6 +195,7 @@ export interface Settings {
   showSound: boolean;
   /** what was said shows among the written messages of a voice channel */ spoken: boolean;
   translationMode: 'stream' | 'sentence';
+  translationModeChosen?: boolean;
   /** under my own lines in a call: how the others read them (`mt`, PROTOCOL.md) */ seeMine: boolean;
   /** how I hear somebody, whatever the call: `o` their own voice, `d` the translation, `m` not at all */
   tune: Record<string, { o?: number; d?: number; m?: 1 }>;
@@ -596,7 +597,7 @@ const DEF: Settings = {
   showMode: 'motion',
   showSound: true,
   spoken: true,
-  translationMode: 'stream',
+  translationMode: 'sentence',
   seeMine: false,
   tune: {},
   blocked: [],
@@ -837,6 +838,9 @@ export class App {
       ...DEF,
       ui: uiFrom(info.locale),
       ...db.settings,
+      // 0.7.0 persisted the default alongside unrelated preferences. Only opt in on a new choice.
+      translationMode:
+        db.settings?.translationModeChosen === true && db.settings.translationMode === 'stream' ? 'stream' : 'sentence',
       turn: { ...DEF.turn, ...db.settings?.turn },
     };
     this.mixer = new Mixer();
@@ -926,8 +930,6 @@ export class App {
     this.signal = new Signal(this.sk, this.relayUrls(), { uncounted: this.uncounted, about: this.hello });
     setTimeout(() => void this.syncVoice(), 5500);
     setTimeout(() => this.sendStats(), 20e3);
-    // whether our server can explain pictures; the page's own settings arrive a moment after it opens
-    setTimeout(() => void this.homeOffers().then(o => ((this.picOffered = !!o.pic), this.up({}))), 4000);
     // announcements: soon after starting, then every half hour while it is open
     setTimeout(() => void this.fetchNews(), 5000);
     setInterval(() => void this.fetchNews(), 30 * 60e3);
@@ -1189,6 +1191,7 @@ export class App {
   setSetting(p: Partial<Settings>) {
     if (jt.web && p.cloud !== undefined && p.cloudCalls === undefined) p = { ...p, cloudCalls: p.cloud };
     const set = { ...this.state.set, ...p };
+    if (p.translationMode !== undefined) set.translationModeChosen = true;
     this.up({ set });
     void jt.save('settings', set);
     if (p.tray !== undefined || p.askClose !== undefined || p.ui)
@@ -1206,7 +1209,7 @@ export class App {
       this.talk.tone = set.tone;
       this.talk.speakAloud = set.aloud;
       this.talk.seeMine = set.seeMine;
-      this.talk.streaming = set.translationMode !== 'sentence';
+      this.talk.streaming = set.translationMode === 'stream';
     }
     if ((p.seeMine !== undefined || p.translationMode !== undefined) && live) this.mesh?.sendAll(this.card());
     if (p.aloud !== undefined)
@@ -3450,7 +3453,11 @@ export class App {
   }
   // ---- "什么意思？" (pictures since 0.6.7, messages since 0.6.13; server/cloud/picture.ts) -----------------------------------------------
   /** our server explains messages and pictures, and this program may ask our server at all */
-  picOffered = false;
+  get picOffered() {
+    // A transient bootstrap failure must not hide the command for the entire session.
+    // Self-hosted sites advertise their own capabilities; offline desktops never call home.
+    return jt.web ? jt.web.base === WEB_HOME || !!jt.web.home().pic : !!this.mayAskHome;
+  }
   /** the community's Google Lens searches left this month, as last asked (null: no visual search) */
   lensLeft?: { left: number; of: number } | null;
   async lensNow() {
@@ -4878,7 +4885,7 @@ export class App {
     this.statTimer = setInterval(() => this.tickCall(), 60e3);
     this.talk = new Interpreter(me, this.ai, {
       lines: l => this.putLine(l),
-      play: (w, c, p) => this.mixer.play(w, c, p),
+      play: (w, c, p, line) => this.mixer.play(w, c, p, line),
       backlog: w => this.mixer.backlog(w),
       original: (w, sec) => this.playLaugh(w, sec),
       send: (to, m) => this.mesh?.send(to, m) ?? false,
@@ -4896,12 +4903,12 @@ export class App {
     this.talk.tone = s.tone;
     this.talk.speakAloud = s.aloud;
     this.talk.seeMine = s.seeMine;
-    this.talk.streaming = s.translationMode !== 'sentence';
+    this.talk.streaming = s.translationMode === 'stream';
     this.syncSelf();
     this.clips = new ClipReceiver((h, p) => {
       this.rxVoice(h.s, h.u, h.q);
       if (this.state.set.aloud && this.state.call?.people.some(x => x.id === h.s && !x.plain))
-        this.mixer.play(h.s, `r${h.u}:${h.q}`, p);
+        this.mixer.play(h.s, `r${h.u}:${h.q}`, p, `${h.s}:${h.u}:${h.q}`);
     });
     this.mixer.setMuted(s.ptt);
     this.mixer.setTalking(false);
@@ -5677,7 +5684,7 @@ export class App {
       ...(generic(s.genVoice) ? { gv: s.genVoice } : {}),
       // whoever listens for me is asked to send back what they understood
       ...(this.caps.hear ? {} : { own: 1 }),
-      streamVoice: s.translationMode === 'sentence' ? 0 : 1,
+      streamVoice: s.translationMode === 'stream' ? 1 : 0,
       ...(s.seeMine ? { mt: 1 } : {}), // send me how you translated my words (0.6.28; earlier versions ignore it)
       // so that everybody here knows (0.4.8; earlier versions ignore it, and are named to the one who keeps it)
       ...(this.state.call?.rec ? { rec: 1 } : {}),

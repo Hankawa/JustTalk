@@ -74,6 +74,19 @@ export interface Revision {
 export function followsHead(text: string, head: string) {
   return text.startsWith(head) && !(/\p{L}$/u.test(head) && /^[\p{L}\p{M}\p{N}]/u.test(text.slice(head.length)));
 }
+// A declarative break can change when the translator sees the whole line.
+// Match at a real break on both sides, never across changed words or a question.
+export function spokenOffset(text: string, head: string) {
+  if (followsHead(text, head)) return head.length;
+  const separator = /[，,;；。.]$/u;
+  if (!separator.test(head) || /[.\p{N}]$/u.test(head.slice(0, -1))) return 0;
+  const body = head.slice(0, -1);
+  if (!text.startsWith(body)) return 0;
+  const rest = text.slice(body.length);
+  if (!rest) return body.length;
+  if (!separator.test(rest[0]) || /^[.](?!\s|$)|^.[.!?！？…\p{N}]/u.test(rest)) return 0;
+  return head.length;
+}
 // Once a clause has actually gone out, align later revisions only after
 // the two confirmed boundaries. Never synthesize an overlapping span.
 export function nextSpan(a: Revision | undefined, b: Revision, source = '', spoken = '') {

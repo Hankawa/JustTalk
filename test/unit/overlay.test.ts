@@ -4,6 +4,15 @@ import { Tail, defaultOverlay } from '../../src/shared/overlay.ts';
 import type { Line } from '../../src/net/interpreter.ts';
 const line: Line = { key: '1', uid: 1, seq: 1, sec: 1, text: 'hi', live: true, at: 100, who: 'a' };
 const person = (id: string) => (id === 'blocked' ? undefined : { name: id, hue: 90 });
+test('pin actual playback alongside the latest draft without reviving the old row afterwards', () => {
+  const t = new Tail();
+  const lines = ['a', 'b', 'c'].map((key, i) => ({ ...line, key, text: key, at: i ? 9000 : 100 }));
+  const read = (keys: string[]) => t.update(lines, defaultOverlay, 9500, person, new Set(keys)).rows.map(r => r.main);
+  assert.deepEqual(read(['a']), ['a', 'c']);
+  assert.deepEqual(read([]), ['b', 'c']);
+  lines[0].who = 'blocked';
+  assert.deepEqual(read(['a']), ['b', 'c']);
+});
 test('partial and translation replace one another, playback does not extend reading time', () => {
   const t = new Tail(),
     p = defaultOverlay;

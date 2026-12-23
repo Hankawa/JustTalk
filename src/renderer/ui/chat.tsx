@@ -1,6 +1,17 @@
 // Written conversations: with one friend, and in a group.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { app, placeKey, spot, type FeedbackKind, type Friend, type Group, type Sticker, type Where } from '../app.ts';
+import { AUTO_BYTES } from '../filebox.ts';
+import {
+  app,
+  STICKER_BYTES,
+  placeKey,
+  spot,
+  type FeedbackKind,
+  type Friend,
+  type Group,
+  type Sticker,
+  type Where,
+} from '../app.ts';
 import type { FileRef } from '../../net/files.ts';
 import type { Extra, Outcome } from '../../net/acts.ts';
 import type { Explained } from '../../net/groupchat.ts';
@@ -312,6 +323,13 @@ export function MsgRow({
     sticker = !!m.x?.s && isImage(m.f),
     media = (isImage(m.f) || isVideo(m.f)) && !m.x?.v,
     get = () => m.f && void app.getFile(m.f, m.who, g?.secret);
+  // History can outlive the local file cache. Only recover visible small images,
+  // once per mount, under the same limits as incoming messages.
+  useEffect(() => {
+    const f = m.f;
+    if (!f || !w || mine || m.o?.gone || !isImage(f) || app.hasFile(f.h)) return;
+    if (f.s <= (g ? (sticker ? STICKER_BYTES : AUTO_BYTES / 8) : AUTO_BYTES)) get();
+  }, [m.f?.h, m.o?.gone, m.who, g?.secret, sticker, mine, !!w]);
   if (m.o?.gone)
     return (
       <div className="msg gone" data-mid={m.id}>

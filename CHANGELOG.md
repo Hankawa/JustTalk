@@ -2,6 +2,11 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.7.1 – 2026-12-24
+
+- Default to sentence playback on install and upgrade. Keep live captions and optional streaming speech. Follow actual playout for mixing and desktop captions and avoid replay on punctuation changes.
+- Search settings in every interface language. Restore missing small chat images and keep message explanations available despite a startup network error.
+
 ## 0.7.0 – 2026-12-23
 
 - Streaming translation is on by default. Local computers can speak stable parts before the final caption, including for browser listeners and in groups. Share synthesis per language while respecting each listener’s mode. The optional `streamVoice` card field leaves older receivers on final audio.

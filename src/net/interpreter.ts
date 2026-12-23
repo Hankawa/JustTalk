@@ -1,5 +1,5 @@
 // The heart of a room: turns recognised pieces into what each listener hears and reads. Pure logic; audio, network and AI are injected.
-import { ClauseHistory, nextSpan, followsHead, type Revision } from './continuation.ts';
+import { ClauseHistory, nextSpan, spokenOffset, type Revision } from './continuation.ts';
 import { assignee, canSpeak, duties, needs, type Member } from './plan.ts';
 import { LANG, speechUnits, type Lang } from '../shared/langs.ts';
 import { DROP_BACKLOG_SEC } from '../shared/playout.ts';
@@ -61,7 +61,12 @@ export interface Ai {
 }
 export interface Io {
   lines(l: Line): void;
-  /** local playback; `done` closes the clip */ play(who: string, clip: string, pcm: Int16Array | null): void;
+  /** local playback; `done` closes the clip */ play(
+    who: string,
+    clip: string,
+    pcm: Int16Array | null,
+    line?: string,
+  ): void;
   backlog(who: string): number;
   original(who: string, sec: number): void;
   send(to: string, m: any): unknown;
@@ -237,7 +242,7 @@ export class Interpreter {
       ready = false;
     const voice = this.steady(s, {} as WirePiece).voice;
     const emit = (to: string, p: Int16Array | null) =>
-      to === this.me ? this.io.play(s.id, id, p) : this.io.sendAudio(to, { s: s.id, u: l.uid, q: l.seq }, p);
+      to === this.me ? this.io.play(s.id, id, p, l.key) : this.io.sendAudio(to, { s: s.id, u: l.uid, q: l.seq }, p);
     const closed = new Set<string>();
     const end = (to: string) => {
       if (o.sent && !closed.has(to)) {
@@ -308,6 +313,7 @@ export class Interpreter {
               source = span.source;
               o.head = span.spoken;
               o.ends.push(o.head.length);
+              this.io.trace?.({ ev: 'opening', s: s.id, u: l.uid, q: l.seq, lang: r.to, clip, part: o.ends.length });
               closed.delete(this.me);
             }
             for (const to of listeners) emit(to, p);
@@ -840,7 +846,8 @@ export class Interpreter {
     let matched = 0;
     if (opening)
       for (const end of opening.ends) {
-        if (followsHead(text, opening.head.slice(0, end))) matched = end;
+        const offset = spokenOffset(text, opening.head.slice(0, end));
+        if (offset && (end === opening.head.length || text.slice(offset).trim())) matched = offset;
       }
     if (opening && j.audio && !l.quiet && !j.n && matched) {
       const early = j.to.filter(id => opening.listeners.has(id) && eligible(id));
@@ -873,13 +880,7 @@ export class Interpreter {
       if (stale() || !recipients()) return;
       if (this.openings.get(openingKey) === opening) {
         this.openings.delete(openingKey);
-        if (
-          ok &&
-          j.to.every(id => !eligible(id) || opening.listeners.has(id)) &&
-          !j.n &&
-          matched &&
-          (matched === opening.head.length || text.slice(matched).trim())
-        ) {
+        if (ok && j.to.every(id => !eligible(id) || opening.listeners.has(id)) && !j.n && matched) {
           text = text.slice(matched).trimStart();
           voice = opening.voice;
           spk = undefined;

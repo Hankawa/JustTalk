@@ -28,6 +28,10 @@ try {
   await p.goto(host.url);
   await p.locator('main.start form .btn.main').click();
   await p.waitForFunction(() => window.__jt.state.onboarded);
+  assert.equal(await p.evaluate(() => window.__jt.state.set.translationMode), 'sentence');
+  await p.evaluate(() => window.__jt.setSetting({ translationMode: 'stream' }));
+  await p.reload();
+  await p.waitForFunction(() => window.__jt?.state.onboarded);
   assert.equal(await p.evaluate(() => window.__jt.state.set.translationMode), 'stream');
   await p.evaluate(() => window.__jt.setSetting({ translationMode: 'sentence' }));
   await p.reload();

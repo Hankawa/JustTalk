@@ -305,7 +305,13 @@
   }
   .web .settings {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .web .settings-search {
+    margin-inline: 14px;
+  }
+  .web .settings-search input {
+    font-size: 16px;
   }
   .web .settings nav {
     display: flex;

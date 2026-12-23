@@ -59,8 +59,9 @@ interface Voice {
   pace: Pacer;
   clip?: string;
   pend: Float32Array;
-  nodes: Set<AudioBufferSourceNode>;
+  nodes: Map<AudioBufferSourceNode, { start: number; end: number; line?: string }>;
   foreign: boolean;
+  line?: string;
   /** the original's level now, so it is only set when it changes */
   bedNow?: number;
   /** ctx time until which the original was stepped back under a translation: what was said then may need replaying */
@@ -225,9 +226,9 @@ export class Mixer {
         st: new Stretcher(),
         pace: new Pacer(),
         pend: new Float32Array(0),
-        nodes: new Set(),
+        nodes: new Map(),
         foreign: false,
-        duckedTo: 0,
+        duckedTo: -Infinity,
       };
       this.voices.set(id, v);
       this.seat();
@@ -341,20 +342,21 @@ export class Mixer {
   }
   private bedFor(id: string, v: Voice) {
     if (id.startsWith('~')) return;
-    const dub = v.nodes.size > 0,
-      want = (v.foreign ? (dub ? 1 : this.meTalking ? 6.5 : 3.3) * this.bed : 1) * (this.own.get(id)?.o ?? 1),
+    // A scheduled dub overrides predictions from language and helper availability.
+    const dub = v.nodes.size > 0 && this.ttsVol > 0 && (this.own.get(id)?.d ?? 1) > 0,
+      want = (dub ? this.bed : v.foreign ? (this.meTalking ? 6.5 : 3.3) * this.bed : 1) * (this.own.get(id)?.o ?? 1),
       x = Math.min(1, want),
       t = this.ctx.currentTime;
-    if (v.foreign && dub) v.duckedTo = Math.max(v.duckedTo, v.next);
+    if (dub) v.duckedTo = Math.max(v.duckedTo, v.next);
     if (v.bedNow === x) return;
     // stepping back is quick so a translation never starts over the original; coming back is a little softer
-    v.orig.gain.setTargetAtTime(x, t, v.bedNow !== undefined && x < v.bedNow ? 0.03 : 0.08);
+    v.orig.gain.setTargetAtTime(x, t, x < (v.bedNow ?? 1) ? 0.03 : !dub && t - v.duckedTo < 0.1 ? 0.24 : 0.08);
     v.bedNow = x;
   }
   /** Was somebody's original stepped back under a translation during the last `sec` seconds? Then it was not really heard. */
   masked(id: string, sec: number) {
     const v = this.voices.get(id);
-    return !!v && v.foreign && v.duckedTo > this.ctx.currentTime - sec;
+    return !!v && v.duckedTo > this.ctx.currentTime - sec;
   }
   /** When the first sound of a clip was scheduled, against when its first samples came (diagnostics: where the gap goes). */
   onFirst?: (id: string, clip: string, x: Record<string, number>) => void;
@@ -373,8 +375,10 @@ export class Mixer {
   /** How loud translated voices are, apart from everything else. */
   setDub(x: number) {
     this.ttsVol = x;
-    for (const [id, v] of this.voices)
+    for (const [id, v] of this.voices) {
       v.tts.gain.setTargetAtTime(x * (this.own.get(id)?.d ?? 1), this.ctx.currentTime, 0.03);
+      this.bedFor(id, v);
+    }
   }
   /** Is a translated voice speaking at the moment? */
   get dubbing() {
@@ -391,6 +395,15 @@ export class Mixer {
     const v = this.voices.get(id);
     return !!v && v.nodes.size > 0;
   }
+  playingLines() {
+    const lines = new Set<string>(),
+      now = this.ctx.currentTime;
+    for (const [id, v] of this.voices) {
+      if (id.startsWith('~') || !this.ttsVol || !(this.own.get(id)?.d ?? 1)) continue;
+      for (const b of v.nodes.values()) if (b.line && b.start <= now && now < b.end) lines.add(b.line);
+    }
+    return lines;
+  }
   backlog(id: string) {
     const v = this.voices.get(id);
     return v ? Math.max(0, v.next - this.ctx.currentTime) : 0;
@@ -405,7 +418,7 @@ export class Mixer {
     const t = Math.max(v.next, this.ctx.currentTime + 0.05);
     n.start(t);
     v.next = t + x.length / 24000;
-    v.nodes.add(n);
+    v.nodes.set(n, { start: t, end: v.next, line: v.line });
     if (id) {
       const f = v.first;
       if (f && f.clip === v.clip) {
@@ -419,7 +432,7 @@ export class Mixer {
           outMs: Math.round((c.outputLatency ?? 0) * 1000),
         });
       }
-      if (v.nodes.size === 1) this.bedFor(id, v);
+      this.bedFor(id, v);
     }
     n.onended = () => {
       v.nodes.delete(n);
@@ -429,7 +442,7 @@ export class Mixer {
     };
   }
   /** Streams one translated clip; `null` ends it. Clips from the same person never overlap. */
-  play(id: string, clip: string, pcm: Int16Array | null) {
+  play(id: string, clip: string, pcm: Int16Array | null, line = clip) {
     const v = this.voice(id);
     const put = (x: Float32Array, last = false) => {
       if (x.length) {
@@ -454,6 +467,7 @@ export class Mixer {
       this.emit(v, v.st.end(), id);
       v.pace.end();
       v.clip = undefined;
+      v.line = undefined;
       v.first = undefined;
     };
     if (v.clip && v.clip !== clip) finish();
@@ -464,6 +478,7 @@ export class Mixer {
       }
       v.pace.add(pcm.length, performance.now());
       v.clip = clip;
+      v.line = line;
       if (v.first) v.first.got += pcm.length;
       const f = new Float32Array(pcm.length);
       for (let i = 0; i < f.length; i++) f[i] = pcm[i] / 32768;
@@ -516,7 +531,7 @@ export class Mixer {
   hush(id: string) {
     const v = this.voices.get(id);
     if (!v) return;
-    for (const n of v.nodes) {
+    for (const n of v.nodes.keys()) {
       n.onended = null;
       try {
         n.stop();
@@ -525,6 +540,8 @@ export class Mixer {
       }
     }
     v.nodes.clear();
+    v.line = undefined;
+    v.duckedTo = -Infinity;
     v.next = 0;
     v.pend = new Float32Array(0);
     v.gate = new SilenceGate();

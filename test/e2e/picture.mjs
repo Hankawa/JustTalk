@@ -165,6 +165,43 @@ try {
   await a.wait(s => s.friends.filter(f => f.state === 'in').length === 2, 20000);
   const pks = await a.state(s => s.friends.map(f => f.pk));
   for (const pk of pks) await a.page.evaluate(`window.__jt.accept('${pk}')`);
+  // A new profile, no opt-in. Simulate a missing historical file by withholding
+  // its first automatic download. Reopening the DM must fetch it without a resend.
+  const sender = await a.state(s => s.me.pk),
+    recipient = await b.state(s => s.me.pk);
+  await b.page.evaluate(() => {
+    const j = window.__jt;
+    const get = j.getFile.bind(j);
+    j.getFile = () => {
+      j.getFile = get;
+      return Promise.resolve(false);
+    };
+  });
+  await a.page.evaluate(async pk => {
+    const j = window.__jt;
+    j.sendDm(pk, 'What a day!');
+    const canvas = document.createElement('canvas');
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    await j.sendFile({ k: 'd', pk }, blob, '', undefined, false, { s: 1 });
+  }, recipient);
+  await b.wait(
+    s =>
+      Object.values(s.dms)
+        .flat()
+        .some(m => m.f),
+    10000,
+  );
+  await b.page.evaluate(pk => window.__jt.go({ k: 'dm', pk }), sender);
+  await b.page.locator('.msg .media img').first().waitFor({ timeout: 15000 });
+  ok(
+    'a historical sticker recovers and both DM messages offer explanations',
+    await until(() =>
+      b.page
+        .locator('.msg .askq')
+        .count()
+        .then(n => n >= 2),
+    ),
+  );
   await a.page.evaluate(`window.__jt.createGroup('Weekend', ${JSON.stringify(pks)})`);
   for (const x of [b, c]) await x.wait(s => s.groups.length === 1, 20000);
   const g = await a.state(s => s.groups[0].secret);
