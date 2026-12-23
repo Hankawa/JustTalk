@@ -166,6 +166,7 @@ function searchEntries(s: ReturnType<typeof useApp>): Record<Tab, (SearchEntry |
       !web && ['pace', 'pace.quick', 'pace.whole', 'pace.d', 'pace.search'],
       ['mirror.set', 'mirror.set.d'],
       'uilang',
+      !!jt.overlay && ['cc.protect', 'cc.protect.d'],
       !!jt.overlay && ['cc', 'cc.d', 'cc.name', 'cc.screen', 'cc.size', 'cc.shade', 'cc.x', 'cc.y'],
     ],
     voice: [

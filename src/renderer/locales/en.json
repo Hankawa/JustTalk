@@ -60,6 +60,8 @@
   "chat": "Chat",
   "cc": "Desktop captions",
   "cc.d": "See others’ speech in calls. Clicks pass through. Use borderless mode for games",
+  "cc.protect": "Protect desktop captions from capture",
+  "cc.protect.d": "Some recorders may stop while protection is on. If you turn it off, recordings and screen shares may include captions and names.",
   "cc.busy": "Shortcut unavailable. Toggle desktop captions in the call instead.",
   "cc.target": "Translation",
   "cc.both": "Both",

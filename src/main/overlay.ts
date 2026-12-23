@@ -37,7 +37,7 @@ export function installOverlay(owner: BrowserWindow) {
       }));
       panel.setIgnoreMouseEvents(true);
       panel.setAlwaysOnTop(true, 'screen-saver');
-      panel.setContentProtection(true);
+      panel.setContentProtection(frame.style.protect !== false);
       panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       panel.webContents.on('will-navigate', e => e.preventDefault());
       panel.on('closed', () => {
@@ -55,6 +55,8 @@ export function installOverlay(owner: BrowserWindow) {
       void panel.loadFile(path.join(__dirname, 'overlay.html'));
     }
     if (!ready) return;
+    const protect = frame.style.protect !== false;
+    if (w.isContentProtected() !== protect) w.setContentProtection(protect);
     if (!frame.rows.length) {
       w.hide();
       w.webContents.send('paint', frame);

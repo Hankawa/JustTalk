@@ -10,9 +10,11 @@ export interface Overlay {
   x: number;
   y: number;
   display?: number;
+  protect?: boolean;
 }
 export const defaultOverlay: Overlay = {
   on: false,
+  protect: true,
   mode: 'both',
   names: true,
   size: 26,

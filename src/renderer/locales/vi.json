@@ -60,6 +60,8 @@
   "chat": "Trò chuyện",
   "cc": "Phụ đề nổi",
   "cc.d": "Hiện lời của người khác khi gọi. Có thể nhấp xuyên qua. Nên chơi ở chế độ cửa sổ không viền",
+  "cc.protect": "Bảo vệ phụ đề nổi khi quay màn hình",
+  "cc.protect.d": "Một số ứng dụng có thể ngừng quay. Nếu tắt bảo vệ, phụ đề và tên có thể xuất hiện trong video hoặc khi chia sẻ màn hình.",
   "cc.busy": "Phím tắt đang bận. Hãy bật phụ đề trong cuộc gọi",
   "cc.target": "Bản dịch",
   "cc.both": "Cả hai",

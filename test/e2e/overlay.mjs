@@ -31,6 +31,20 @@ try {
   await p.getByText('预览字幕', { exact: true }).click();
   const sample = await preview;
   assert.match(await sample.innerText('body'), /准备好了吗/);
+  const protectedWindow = () =>
+    c.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find(b => b.getTitle() === 'JustChat CC')
+        ?.isContentProtected(),
+    );
+  const protection = p.locator('.switch').filter({ hasText: '悬浮字幕录屏保护' });
+  assert.equal(await protectedWindow(), true);
+  for (const value of [false, true]) {
+    await protection.click();
+    await sample.waitForFunction(() => !!document.body.innerText);
+    for (let i = 0; i < 20 && (await protectedWindow()) !== value; i++) await sleep(50);
+    assert.equal(await protectedWindow(), value);
+  }
   assert.equal(await registered(), false);
   const size = p.locator('.range').filter({ hasText: '字号' }).locator('input');
   await size.press('ArrowRight');

@@ -60,6 +60,8 @@
   "chat": "Obrolan",
   "cc": "Teks melayang",
   "cc.d": "Lihat ucapan teman saat menelepon. Klik diteruskan ke bawahnya. Gunakan mode tanpa bingkai saat bermain",
+  "cc.protect": "Lindungi teks mengambang dari perekaman layar",
+  "cc.protect.d": "Beberapa aplikasi mungkin berhenti merekam. Jika dinonaktifkan, teks dan nama dapat terlihat dalam rekaman atau saat berbagi layar.",
   "cc.busy": "Pintasan tidak tersedia. Aktifkan teks lewat layar panggilan",
   "cc.target": "Terjemahan",
   "cc.both": "Keduanya",

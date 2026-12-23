@@ -4,6 +4,7 @@ Release notes for users, in several languages, are in [release-notes](release-no
 
 ## 0.7.1 – 2026-12-24
 
+- Desktop caption capture protection stays on by default. You can disable it if it interferes with screen recording.
 - Default to sentence playback on install and upgrade. Keep live captions and optional streaming speech. Follow actual playout for mixing and desktop captions and avoid replay on punctuation changes.
 - Search settings in every interface language. Restore missing small chat images and keep message explanations available despite a startup network error.
 

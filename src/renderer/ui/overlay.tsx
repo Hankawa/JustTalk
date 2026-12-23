@@ -143,6 +143,12 @@ export function OverlaySettings() {
     <>
       <hr />
       <Switch label={t('cc')} hint={t('cc.d') + ' · ' + keys} on={p.on} set={on => put({ on })} />
+      <Switch
+        label={t('cc.protect')}
+        hint={t('cc.protect.d')}
+        on={p.protect !== false}
+        set={protect => put({ protect })}
+      />
       {p.on && (
         <>
           {screens.length > 1 ? (
