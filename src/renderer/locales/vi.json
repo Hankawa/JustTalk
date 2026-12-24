@@ -793,7 +793,7 @@
   "translation.mode.sentence": "Sau mỗi câu",
   "translation.mode.d": "Mặc định, bản dịch được đọc sau khi dịch xong từng câu. Ở chế độ phát trực tiếp, bạn có thể nghe bản dịch khi người kia vẫn đang nói. Cả hai chế độ đều có phụ đề theo thời gian thực.",
   "live": "Độ trễ thấp (thử nghiệm)",
-  "live.d": "Google Gemini Live Translate dịch ngay khi người kia đang nói, bằng giọng gần giống họ, chậm khoảng 1–2 giây. Không bảo đảm: tùy ngôn ngữ và mạng.",
+  "live.d": "Google Gemini Live Translate dịch ngay khi người kia đang nói, bằng giọng được chọn cho hợp với họ, chậm khoảng 1–2 giây. Không bảo đảm: tùy ngôn ngữ và mạng.",
   "live.terms": "Dùng khóa Google API của chính bạn, chỉ lưu trên thiết bị này. Ở gói miễn phí, Google có thể dùng âm thanh để cải thiện sản phẩm của họ; gói trả phí thì không. Trước khi gửi giọng của ai, luôn hỏi người đó trước.",
   "live.key": "Khóa Google API",
   "live.key.saved": "Đã lưu trên máy tính này",

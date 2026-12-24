@@ -6635,6 +6635,8 @@ export class App {
         if (why !== 'net') this.setSetting({ live: false });
       },
     });
+    // their pitch from what they said earlier in the call picks the preset voice, so the first session need not wait for it
+    lt.heard(this.mixer.recent(id, 30));
     this.lives.set(id, lt);
     this.talk?.cloud.add(id);
     this.mixer.listenLive(id, x => lt.push(x));

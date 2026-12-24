@@ -793,7 +793,7 @@
   "translation.mode.sentence": "한 문장씩 재생",
   "translation.mode.d": "기본적으로 한 문장의 번역이 끝나면 재생합니다. 스트리밍을 선택하면 상대방이 말하는 도중에 재생이 시작될 수 있습니다. 두 모드 모두 실시간 자막을 제공합니다.",
   "live": "저지연 (실험 기능)",
-  "live.d": "Google Gemini Live Translate가 상대가 말하는 동안 본인과 비슷한 목소리로 바로 통역합니다. 약 1~2초 늦습니다. 언어와 네트워크에 따라 달라지며 보장되지 않습니다.",
+  "live.d": "Google Gemini Live Translate가 상대가 말하는 동안 상대에 맞춰 고른 목소리로 바로 통역합니다. 약 1~2초 늦습니다. 언어와 네트워크에 따라 달라지며 보장되지 않습니다.",
   "live.terms": "본인의 Google API 키를 사용하며, 키는 이 기기에만 저장됩니다. Google 무료 등급에서는 음성이 Google 제품 개선에 쓰일 수 있고, 유료 등급에서는 쓰이지 않습니다. 누군가의 목소리를 보내기 전에 반드시 본인에게 묻습니다.",
   "live.key": "Google API 키",
   "live.key.saved": "이 컴퓨터에 저장됨",

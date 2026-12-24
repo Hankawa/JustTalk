@@ -214,7 +214,7 @@ JustChat 自己的引擎（同一份 `src/engine`）跑在 Modal 租用的显卡
 
 ## 低延迟（实验性，0.7.3）
 
-两个版本相同：用使用者自己的 Google API 密钥直连 Gemini Live Translate（`src/renderer/live-translate.ts`，WebSocket），不经过我们的服务器。浏览器里密钥用浏览器生成的不可导出 AES-GCM 密钥加密后存进 IndexedDB（`src/web/db.ts` 的 `SEALED`），电脑版用系统加密（`src/main/store.ts`）。浏览器发言者不发"正在说话"的消息，所以会话按收到的声音音量打开。实测和条件见 [research/44](research/44-gemini-live.md)。
+两个版本相同：用使用者自己的 Google API 密钥直连 Gemini Live Translate（`src/renderer/live-translate.ts`，WebSocket），不经过我们的服务器。浏览器里密钥用浏览器生成的不可导出 AES-GCM 密钥加密后存进 IndexedDB（`src/web/db.ts` 的 `SEALED`），电脑版用系统加密（`src/main/store.ts`）。浏览器发言者不发"正在说话"的消息，所以会话按收到的声音音量打开。0.7.4 起译音是按说话人音高挑选的预设声音，两个版本相同（音高在本机从收到的声音里算）。实测和条件见 [research/44](research/44-gemini-live.md)。
 
 ## 与电脑版的差别
 

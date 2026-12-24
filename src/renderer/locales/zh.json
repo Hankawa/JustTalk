@@ -793,7 +793,7 @@
   "translation.mode.sentence": "整句播放",
   "translation.mode.d": "默认在整句译完后播放。选择流式翻译时，对方还在说话就可能听到译音。两种模式都有实时字幕。",
   "live": "低延迟（实验性）",
-  "live.d": "用 Google Gemini Live Translate 在对方说话时同步翻译，声音接近对方本人，大约落后 1–2 秒。效果取决于语言和网络，不作保证。",
+  "live.d": "用 Google Gemini Live Translate 在对方说话时同步翻译，选用与对方相配的声音，大约落后 1–2 秒。效果取决于语言和网络，不作保证。",
   "live.terms": "使用你自己的 Google API 密钥，只保存在这台设备上。使用 Google 免费层时，Google 可能用这些语音改进其产品；付费层不会。发送任何人的声音前都会先征得本人同意。",
   "live.key": "Google API 密钥",
   "live.key.saved": "已保存在这台电脑上",

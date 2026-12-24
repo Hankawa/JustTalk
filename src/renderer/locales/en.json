@@ -793,7 +793,7 @@
   "translation.mode.sentence": "After each sentence",
   "translation.mode.d": "By default, speech plays after each sentence is translated. Streaming can start while the other person is speaking. Both modes show live captions.",
   "live": "Low latency (experimental)",
-  "live.d": "Google Gemini Live Translate translates people while they speak, in their voice, about 1–2 s behind. Not guaranteed: it depends on the language and the network.",
+  "live.d": "Google Gemini Live Translate translates people while they speak, in a voice picked to match theirs, about 1–2 s behind. Not guaranteed: it depends on the language and the network.",
   "live.terms": "Uses your own Google API key, kept only on this device. On Google's free tier, Google may use the audio to improve its products; on the paid tier it doesn't. Each person is asked before their voice is sent.",
   "live.key": "Google API key",
   "live.key.saved": "Saved on this computer",

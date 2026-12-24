@@ -793,7 +793,7 @@
   "translation.mode.sentence": "Setelah tiap kalimat",
   "translation.mode.d": "Secara default, suara diputar setelah satu kalimat selesai diterjemahkan. Dalam mode streaming, suara bisa mulai diputar saat lawan bicara masih berbicara. Teks tetap diperbarui secara langsung di kedua mode.",
   "live": "Latensi rendah (eksperimental)",
-  "live.d": "Google Gemini Live Translate menerjemahkan saat lawan bicara masih berbicara, dengan suara yang mirip dengannya, tertinggal sekitar 1–2 detik. Tidak dijamin: tergantung bahasa dan jaringan.",
+  "live.d": "Google Gemini Live Translate menerjemahkan saat lawan bicara masih berbicara, dengan suara yang dipilih agar cocok dengannya, tertinggal sekitar 1–2 detik. Tidak dijamin: tergantung bahasa dan jaringan.",
   "live.terms": "Memakai kunci Google API milik Anda sendiri, yang hanya disimpan di perangkat ini. Di tingkat gratis, Google dapat memakai audionya untuk meningkatkan produknya; di tingkat berbayar tidak. Sebelum suara seseorang dikirim, orang itu selalu ditanya dulu.",
   "live.key": "Kunci Google API",
   "live.key.saved": "Tersimpan di komputer ini",

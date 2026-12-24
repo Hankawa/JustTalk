@@ -2,6 +2,16 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.7.4 – 2026-12-24
+
+Patch. Compatible both ways: only the listener's own session changes. Research: `docs/research/44-gemini-live.md` (second review).
+
+- Low latency: the translated voice is one of Google's preset voices picked to match the speaker (`LIVE_VOICES`: per target language a man's lower and higher voice and a woman's lower and higher voice, from Google's labelled list) instead of Gemini imitating the speaker. In the owner's listening a matched preset was clearly clearer and more natural than imitation, which also drifted within a session; asking Gemini to copy a voice from a sample (`replicatedVoiceConfig`) gave the wrong gender for 2 of 4 speakers
+- The choice: their pitch heard here (`Pitch`, YIN at 12 kHz, voiced frames; the 25th percentile, because sentences start higher), including what they said earlier in the call (`Mixer.recent`, up to 30 s from the ring), so the first session normally need not wait; otherwise the setup waits for 0.8 s of their voice, at most 1 s. Chosen once per person and call; a later session corrects a first guess of the wrong gender. Gender from pitch comes out right about 9 times in 10 (91–94 %) on public recordings of known gender; more voice hardly helps. Nothing about the voice leaves this computer
+- The 24 → 16 kHz conversion of what is sent to Google is a 64-tap windowed-sinc filter (`Down16`; 46 dB SNR against a reference resampler on speech, 28 dB before; the old one-pole filter let 9–11 kHz fold into 5–7 kHz at −7 to −9 dB)
+- Settings text: "in a voice picked to match theirs" instead of "in their voice", in all eight languages
+- Verified: unit tests (resampler response and aliasing, pitch of synthetic voices within 5 %, the voice table, waiting and correction); the class against the real service for four public speakers (English and Chinese, men and women): each got a preset of their gender, first voice as before when their earlier speech was available; every preset in the table accepted and speaking in its language (69 voices). Not verified: real people over a real network, languages other than Chinese and English by ear
+
 ## 0.7.3 – 2026-12-24
 
 Patch. Compatible both ways: older clients ignore `live` and never answer it, so their voice is never sent. Research: `docs/research/43-latency-and-stalls.md`, `docs/research/44-gemini-live.md`.

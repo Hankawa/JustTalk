@@ -310,6 +310,11 @@ export class Mixer {
   listenLive(id: string, f?: (x: Float32Array) => void) {
     this.voice(id).onLive = f;
   }
+  /** the last `sec` seconds of somebody's voice as heard here (24 kHz) */
+  recent(id: string, sec: number) {
+    const r = this.voices.get(id)?.ring;
+    return r ? r.get(r.total - 24000 * sec, r.total) : new Float32Array(0);
+  }
   remove(id: string) {
     const v = this.voices.get(id);
     if (!v) return;
