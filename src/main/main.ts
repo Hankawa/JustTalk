@@ -44,6 +44,9 @@ const DEV = !app.isPackaged;
 const E2E = arg('e2e') === '1';
 const profile = arg('profile');
 const dataDir = arg('data-dir');
+/** Release check (scripts/check-package.mjs): start the packaged program with its own data folder, write smoke.json there once the
+ *  window has loaded, and quit. A program that cannot start (0.7.3 and 0.7.4 lacked electron-updater's dependencies) never writes it. */
+const SMOKE = arg('smoke') === '1' && !!dataDir;
 // The product was called JustTalk; its data stays where it always was, whatever the program is called now.
 app.setPath('userData', path.join(app.getPath('appData'), app.getName().replace('JustChat', 'JustTalk')));
 if (profile && /^[\w-]{1,30}$/.test(profile))
@@ -523,6 +526,21 @@ function open() {
       : { action: 'deny' },
   );
   w.webContents.on('will-navigate', e => e.preventDefault());
+  if (SMOKE) {
+    const errors: string[] = [];
+    w.webContents.on('console-message', e => {
+      if (e.level === 'error') errors.push(String(e.message).slice(0, 300));
+    });
+    w.webContents.once('did-finish-load', () =>
+      setTimeout(() => {
+        fs.writeFileSync(
+          path.join(app.getPath('userData'), 'smoke.json'),
+          JSON.stringify({ version: app.getVersion(), packaged: app.isPackaged, loaded: true, errors }),
+        );
+        app.exit(0);
+      }, 3000),
+    );
+  }
   void w.loadFile(path.join(__dirname, 'index.html'));
 }
 function show() {

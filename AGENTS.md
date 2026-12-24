@@ -117,10 +117,10 @@ No `Co-Authored-By` lines for AI tools. Every commit message ends with this line
 
 1. Set the version in `package.json`. Patch for anything compatible; minor when peers on the previous version lose a function.
 2. Write `release-notes/<version>.md`, one `##` section per language, and update `CHANGELOG.md`.
-3. `npm run check`, `node scripts/dist.mjs --lab`, and the tests that matter for this change ("How work goes"); `node scripts/verify.mjs` when compatibility is at stake.
+3. `npm run check`, `node scripts/dist.mjs --lab`, and the tests that matter for this change ("How work goes"); `node scripts/verify.mjs` when compatibility is at stake. Tests run from the source tree and cannot see what the installer leaves out: `dist.mjs` therefore refuses to build when npm reports a broken production tree, and after every build `scripts/check-package.mjs` checks that all production dependencies are inside `app.asar` and starts the packaged program with a data folder of its own (`--smoke=1`). Never publish an installer that did not pass it.
 4. Commit, tag `v<version>`, push.
-5. `node scripts/release-tree.mjs`; everything after this runs in `../JustTalk-release`. `npm run dist`, then install over the previous version.
+5. `node scripts/release-tree.mjs`; everything after this runs in `../JustTalk-release`. `npm run dist`, then install over the previous version and start it. When the owner's own installation must not be disturbed, do it with the lab installer (`--lab`) over a lab installation of the previous version (0.7.3 and 0.7.4 skipped this and shipped a program that could not start).
 6. Put the same version of the browser version online: `node scripts/deploy.mjs ld`. If it needs the new desktop program, only after step 7.
 7. Only when the owner says so: `node scripts/deploy.mjs ld --installer`. It puts the installer, its blockmap and `latest.yml` on https://justchat.party/download/, which is also where installed programs (0.4.0 and later) look for updates, so this step releases it to everybody. Programs before 0.4.0 looked on GitHub and need one manual installation.
 
-A bad release: publish a higher version. Installed apps never go back to a lower one.
+A bad release: publish a higher version. Installed apps never go back to a lower one. A release that cannot start cannot update itself either: put the last good version back into `latest.yml` and `latest-direct.yml` at once (nobody goes back, but nobody else updates into it), publish the fix, and tell people on the bad version to run the new installer by hand (their data in the data folder stays).

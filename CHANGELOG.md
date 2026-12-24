@@ -2,6 +2,17 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.7.5 – 2026-12-24
+
+Patch. Fixes 0.7.3 and 0.7.4, whose installed program could not start ("Cannot find module 'fs-extra'" from `electron-updater` in `app.asar`). Research: `docs/research/45-release-packaging.md`.
+
+- Cause: `app.asar` held `electron-updater` but none of its dependencies (fs-extra, js-yaml, builder-util-runtime and 12 more). electron-builder packs the production tree npm reports. The release tree's `node_modules` is a link to the main tree's; once a folder in it was newer than npm's hidden lockfile (a test cache created at 09:55 that day), npm walked the real files through the link and reported those dependencies missing. 0.7.2 (built at 06:10) was complete; 0.7.3 and 0.7.4 were not
+- Why nothing noticed: unit tests, end-to-end tests and the lab build all run from the source tree, where node_modules is whole; the lab installer was built but never installed and started, and step 5 of "Releasing" (install over the previous version) was skipped to leave the owner's own installation alone
+- `scripts/dist.mjs` refuses to build when `npm ls --omit=dev --all` reports problems, and after every build (real and lab) runs `scripts/check-package.mjs`: every production dependency resolves inside `app.asar` at a version its dependent accepts (read from the installed package.json files, not from npm), and the packaged program starts with a data folder of its own (`--smoke=1`, new: writes `smoke.json` once the window has loaded and quits). On the shipped 0.7.4 both parts fail; on 0.7.5 both pass
+- The update channel was put back to 0.7.2 within the hour, so nobody else updated into 0.7.3/0.7.4 (installed apps never go back). People on 0.7.3/0.7.4 install 0.7.5 by hand; their data folder is not touched
+- `AGENTS.md`: releasing names the package check and the lab install-and-start when the owner's installation must not be disturbed; what to do when a release cannot start
+- Verified: the package check on 0.7.4 (fails, lists every missing package; the packaged program shows the error and never loads) and on 0.7.5 (passes, starts); lab 0.7.4 installed and not starting, then lab 0.7.5 installed over it by hand: starts with the existing data folder, its identity record unchanged
+
 ## 0.7.4 – 2026-12-24
 
 Patch. Compatible both ways: only the listener's own session changes. Research: `docs/research/44-gemini-live.md` (second review).
