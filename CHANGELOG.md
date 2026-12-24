@@ -2,6 +2,17 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.7.3 – 2026-12-24
+
+Patch. Compatible both ways: older clients ignore `live` and never answer it, so their voice is never sent. Research: `docs/research/43-latency-and-stalls.md`, `docs/research/44-gemini-live.md`.
+
+- Low latency (experimental, `renderer/live-translate.ts`): Google Gemini Live Translate (`gemini-4-live-translate`, Live API over WebSocket) with the listener's own key translates people who agreed in the call, as they speak (first audible voice about 1.5 s after the speaker starts on invented turns, against 6.9 s for whole sentences). One session per speaker, opened by speech in their sound (browser speakers send no `talk`) with 0.6 s kept from before, closed after 90 s of silence; its voice plays at once (`Mixer.play(..., live)`, no gathering), the original is ducked as usual; this computer's own voice for that speaker stops (`Interpreter.cloud`) and helpers' clips for them are ignored; captions stay local
+- Consent: `live {ask:1}` from the listener, answered `{ok:1|0}` by the speaker in person (a strip in the call, kept for the call); while it lasts the speaker sees who receives it and can stop it. Older clients never answer
+- The key: desktop in system-encrypted storage (`SECRET` in `main/store.ts`), browser sealed with a non-extractable AES-GCM key in IndexedDB (`SEALED` in `web/db.ts`); never in cards, sign-in links or settings; never through our servers. A refused key, an exhausted quota or an unavailable region turn the setting off with one message
+- `AGENTS.md`: the paid-provider rule names this as its one exception (the person's own key, from their own program)
+- Research 43: where whole-sentence delay goes (speech end → first voice about 0.2 s on the desktop, 0.7–1.0 s at a browser; the 6–8 s first-voice figure of research 42 is the first sentence's own length) and why captions arrived tens of seconds late in a real call (bursty loss stalls the whole SCTP association while it shows connected; with identical loss, fewer messages, an unordered channel, duplicates or a spare connection do not reliably help; nothing changed in the transport)
+- Verified: unit tests 306; desktop with real models + browser speaking Japanese, with the real service: Gemini's voice played and ended, 0 clips of this computer's own voice for that speaker, captions as before; two browsers: key sealed in IndexedDB and kept across a reload, ask/allow/stop. Not verified: real people over a real network, the free tier's limits over a long call
+
 ## 0.7.2 – 2026-12-24
 
 Patch. Compatible both ways; cards and sign-in links no longer carry `voice` and `learned` (older clients reading a new card simply find no voice). Research: `docs/research/42-sentence-0.7.2.md`.

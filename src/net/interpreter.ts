@@ -116,6 +116,8 @@ export class Interpreter {
   tone: 'auto' | 'casual' | 'polite' = 'auto';
   speakAloud = true;
   /** people I listen to in the original: captions only */ readonly plain = new Set<string>();
+  /** people whose voice a cloud service translates for me here (low latency, experimental, 0.7.3): captions only from this side */ readonly cloud =
+    new Set<string>();
   /** people who want to see how their own words were translated (`mt`): whoever translates them sends it back to them (`mtr`) */
   readonly echo = new Set<string>();
   /** I want to see that myself: what arrives is kept on my lines, and a language nobody sent within MIRROR_MS is translated here once */
@@ -215,7 +217,9 @@ export class Interpreter {
       key = l.key + '>' + r.to;
     if (!this.ai.speakLocal || !s || this.self.caps.paid) return;
     const enabled = (id: string) =>
-      id === this.me ? this.streaming && this.speakAloud && !this.plain.has(s.id) : this.streamPeers.has(id);
+      id === this.me
+        ? this.streaming && this.speakAloud && !this.plain.has(s.id) && !this.cloud.has(s.id)
+        : this.streamPeers.has(id);
     const valid = (id: string) => {
       const speaker = this.members.get(s.id),
         target = this.members.get(id);
@@ -812,7 +816,7 @@ export class Interpreter {
   private async run(j: Job, q: { jobs: Job[]; current?: string }) {
     const { p, who: s } = j,
       l = this.line(s.id, p.uid, p.seq),
-      loud = this.speakAloud && !this.plain.has(s.id),
+      loud = this.speakAloud && !this.plain.has(s.id) && !this.cloud.has(s.id),
       q2 = Math.min(999, p.seq + j.n * 100),
       eligible = (id: string) => {
         const m = this.members.get(id);

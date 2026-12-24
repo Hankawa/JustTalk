@@ -70,6 +70,8 @@ interface Voice {
   /** the first samples of the clip now playing, for timing it (diagnostics) */
   first?: { clip: string; wall: number; got: number };
   onAudio?: (x: Float32Array) => void;
+  /** a second listener: a cloud service that translates this person for me (live-translate.ts) */
+  onLive?: (x: Float32Array) => void;
 }
 export class Mixer {
   ctx: AudioContext;
@@ -272,6 +274,7 @@ export class Mixer {
     v.tap.port.onmessage = e => {
       v.ring.push(e.data);
       v.onAudio?.(e.data);
+      v.onLive?.(e.data);
     };
     v.src.connect(v.orig);
     v.src.connect(v.tap);
@@ -303,6 +306,9 @@ export class Mixer {
   }
   listen(id: string, f?: (x: Float32Array) => void) {
     this.voice(id).onAudio = f;
+  }
+  listenLive(id: string, f?: (x: Float32Array) => void) {
+    this.voice(id).onLive = f;
   }
   remove(id: string) {
     const v = this.voices.get(id);
@@ -448,7 +454,8 @@ export class Mixer {
     };
   }
   /** Streams one translated clip; `null` ends it. Clips from the same person never overlap. */
-  play(id: string, clip: string, pcm: Int16Array | null, line = clip) {
+  /** `live`: a voice that streams at speaking pace as it is made (live-translate.ts): played as it comes, without gathering first */
+  play(id: string, clip: string, pcm: Int16Array | null, line = clip, live = false) {
     const v = this.voice(id);
     const put = (x: Float32Array, last = false) => {
       if (x.length) {
@@ -461,7 +468,7 @@ export class Mixer {
       // play at once when running dry (once enough has come to last, if the voice arrives slower than it plays), otherwise in larger blocks
       if (
         v.pend.length &&
-        (last || (this.backlog(id) < 0.12 ? v.pend.length >= v.pace.need() * 24000 : v.pend.length >= 4800))
+        (last || live || (this.backlog(id) < 0.12 ? v.pend.length >= v.pace.need() * 24000 : v.pend.length >= 4800))
       ) {
         v.pace.played += v.pend.length;
         this.emit(v, v.pend, id);
@@ -471,7 +478,7 @@ export class Mixer {
     const finish = () => {
       put(v.gate.end(), true);
       this.emit(v, v.st.end(), id);
-      v.pace.end();
+      if (!live) v.pace.end();
       v.clip = undefined;
       if (!v.nodes.size) this.bedFor(id, v);
       v.line = undefined;
@@ -482,9 +489,9 @@ export class Mixer {
     if (pcm) {
       if (v.clip !== clip) {
         v.first = { clip, wall: performance.now(), got: 0 };
-        v.pace.begin(performance.now());
+        if (!live) v.pace.begin(performance.now());
       }
-      v.pace.add(pcm.length, performance.now());
+      if (!live) v.pace.add(pcm.length, performance.now());
       v.clip = clip;
       v.line = line;
       if (v.first) v.first.got += pcm.length;

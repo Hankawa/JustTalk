@@ -5,7 +5,7 @@ import path from 'node:path';
 import { headOf, readRecord, validRecordId, type CallRecord, type RecordHead } from '../shared/records.ts';
 
 /** Encrypted with the Windows account (DPAPI): identity key, voice profile and what it was learned from. */
-const SECRET = new Set(['sk', 'voice', 'learned']);
+const SECRET = new Set(['sk', 'voice', 'learned', 'liveKey']);
 const KEEP_BACKUPS = 3;
 
 export class Store {

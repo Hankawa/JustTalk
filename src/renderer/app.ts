@@ -136,6 +136,14 @@ import type { UpdateState } from '../shared/update.ts';
 import type { CallRecord, RecLine, RecordHead } from '../shared/records.ts';
 import { isDeveloper, mayResearch, Research } from './research.ts';
 import { Diag, type CallScope } from './diag.ts';
+import { LiveTranslate } from './live-translate.ts';
+const LIVE_FAIL = {
+  key: 'live.fail.key',
+  quota: 'live.fail.quota',
+  region: 'live.fail.region',
+  net: 'live.fail.net',
+  other: 'live.fail.other',
+} as const;
 
 export interface Settings {
   overlay?: import('../shared/overlay.ts').Overlay;
@@ -198,6 +206,7 @@ export interface Settings {
   /** what was said shows among the written messages of a voice channel */ spoken: boolean;
   translationMode: 'stream' | 'sentence';
   translationModeChosen?: boolean;
+  /** low latency (experimental, 0.7.3): Google Gemini Live Translate with my own key translates people who agreed, for me */ live: boolean;
   /** under my own lines in a call: how the others read them (`mt`, PROTOCOL.md) */ seeMine: boolean;
   /** how I hear somebody, whatever the call: `o` their own voice, `d` the translation, `m` not at all */
   tune: Record<string, { o?: number; d?: number; m?: 1 }>;
@@ -383,6 +392,8 @@ export interface Call {
   cloudNeeded?: boolean;
   /** somebody here speaks another language and nobody can translate */ lost?: boolean;
   /** whose computer has been asked to help */ asked?: string;
+  /** people who ask to translate my voice with a cloud service for themselves (low latency, experimental): I decide */ liveAsks?: string[];
+  /** people I allowed to: shown while it lasts, with a way to stop it */ liveGiven?: string[];
   /** background of a temporary room; lives as long as the room */ lore?: Background;
   /** lines somebody did not understand: line key -> their names */ huh: Record<string, string[]>;
   /** I keep its transcript on this computer */ rec?: boolean;
@@ -600,6 +611,7 @@ const DEF: Settings = {
   showSound: true,
   spoken: true,
   translationMode: 'sentence',
+  live: false,
   seeMine: false,
   tune: {},
   blocked: [],
@@ -825,6 +837,7 @@ export class App {
     this.voiceLocal = db.voiceLocal?.pk === pk ? db.voiceLocal : undefined;
     this.voiceGone = Number.isFinite(db.voiceGone) ? db.voiceGone : 0;
     this.voice = db.voice?.v === 2 ? db.voice : undefined;
+    this.liveKey = typeof db.liveKey === 'string' && db.liveKey ? db.liveKey : undefined;
     // a voice recorded with an earlier version is where learning starts
     this.learned = db.learned ?? (this.voice ? fromRecording(this.voice.spk) : undefined);
     this.here =
@@ -1222,6 +1235,7 @@ export class App {
       this.talk.streaming = set.translationMode === 'stream';
     }
     if ((p.seeMine !== undefined || p.translationMode !== undefined) && live) this.mesh?.sendAll(this.card());
+    if (p.live !== undefined) this.liveSync(true);
     if (p.aloud !== undefined)
       for (const x of this.state.call?.people ?? []) {
         if (!p.aloud) m.hush(x.id);
@@ -4952,6 +4966,7 @@ export class App {
     this.syncSelf();
     this.clips = new ClipReceiver((h, p) => {
       this.rxVoice(h.s, h.u, h.q);
+      if (this.lives.has(h.s)) return; // the cloud service gives me their voice already
       if (this.state.set.aloud && this.state.call?.people.some(x => x.id === h.s && !x.plain))
         this.mixer.play(h.s, `r${h.u}:${h.q}`, p, `${h.s}:${h.u}:${h.q}`);
     });
@@ -5478,6 +5493,9 @@ export class App {
       .log?.(`call ended after ${Math.round((Date.now() - c.since) / 1000)} s, ${c.people.length} others`)
       .catch(() => {});
     this.links.clear();
+    for (const id of [...this.lives.keys()]) this.liveStop(id);
+    this.liveAsked.clear();
+    this.liveGave.clear();
     this.researchCall(false);
     this.remote.clear();
     this.recEnd();
@@ -5822,6 +5840,10 @@ export class App {
     this.research?.stop(id.slice(0, 8));
     this.trail({ ev: 'leave', who: id });
     this.talk?.leave(id);
+    this.liveStop(id);
+    this.liveAsked.delete(id);
+    if (this.state.call?.liveGiven?.includes(id))
+      this.patchCall({ liveGiven: this.state.call.liveGiven.filter(x => x !== id) });
     this.clearWork(id);
     this.clips?.forget(id);
     /* drops their voice from memory too */ if (this.listening.delete(id)) this.ai.closeStream(id);
@@ -5983,6 +6005,7 @@ export class App {
         else this.callVoiceOk.delete(id);
         this.refreshForeign(id);
         void this.syncListening();
+        this.liveSync();
         break;
       }
       case 'voice': {
@@ -6007,6 +6030,10 @@ export class App {
         // for somebody heard here, the lines carry this engine's numbers; theirs would land on other sentences
         if (!this.listening.has(id)) this.mark(id, u, !!m.on);
         this.patchPerson(id, { talking: !!m.on });
+        this.liveTalk(id, !!m.on);
+        break;
+      case 'live':
+        this.liveMessage(id, m);
         break;
       case 'part':
         if (isLang(m.lang)) this.noteLang(id, { lang: m.lang, text: '', live: true });
@@ -6532,6 +6559,98 @@ export class App {
     void this.syncListening();
   }
   /** Someone without local AI still gets understood: whoever interprets for them also does the listening. */
+  // ---- low latency (experimental, 0.7.3): Google Gemini Live Translate, with my own key, for people who agreed --------------------
+  /** on this computer only, encrypted where the system allows (main/store.ts, web/bridge.ts); never in a card, a link or the settings */
+  private liveKey?: string;
+  /** whom I asked in this call, and what they said */
+  private liveAsked = new Map<string, 'asked' | 'yes' | 'no'>();
+  /** people I allowed in this call: asked again after a reconnect, they get the same answer */
+  private liveGave = new Set<string>();
+  private lives = new Map<string, LiveTranslate>();
+  hasLiveKey() {
+    return !!this.liveKey;
+  }
+  async setLiveKey(k: string) {
+    const key = k.trim();
+    this.liveKey = key || undefined;
+    await jt.save('liveKey', key || null);
+    this.liveSync(true);
+  }
+  /** whom to ask and whom to translate: when people, their languages, the setting or the key change */
+  private liveSync(reset = false) {
+    const c = this.state.call,
+      on = !!c && this.state.set.live && !!this.liveKey;
+    if (reset || !on) for (const id of [...this.lives.keys()]) this.liveStop(id);
+    if (!c || !on) return;
+    const me = this.state.me;
+    for (const p of c.people) {
+      // they speak what they hear first; Gemini finds the actual language itself and stays silent for mine
+      if (p.helper || !p.ready || !p.hears.length || me.hears.includes(p.hears[0])) continue;
+      const st = this.liveAsked.get(p.id);
+      if (!st) {
+        this.liveAsked.set(p.id, 'asked');
+        this.mesh?.send(p.id, { t: 'live', ask: 1 });
+      } else if (st === 'yes' && !this.lives.has(p.id)) this.liveStart(p.id);
+    }
+  }
+  private liveMessage(id: string, m: any) {
+    const c = this.state.call;
+    if (!c?.people.some(p => p.id === id)) return;
+    if (m.ask) {
+      // somebody asks to send my voice to a cloud service for themselves: only I decide, once per call
+      if (this.liveGave.has(id)) this.mesh?.send(id, { t: 'live', ok: 1 });
+      else if (!c.liveAsks?.includes(id)) this.patchCall({ liveAsks: [...(c.liveAsks ?? []), id] });
+    } else if (m.ok !== undefined && this.liveAsked.has(id)) {
+      this.liveAsked.set(id, m.ok ? 'yes' : 'no');
+      this.trail({ ev: 'live-consent', who: id.slice(0, 8), ok: !!m.ok });
+      if (m.ok) this.liveSync();
+      else this.liveStop(id);
+    }
+  }
+  /** my answer to somebody who asked to translate my voice with a cloud service */
+  liveAnswer(id: string, ok: boolean) {
+    const c = this.state.call;
+    if (!c) return;
+    if (ok) this.liveGave.add(id);
+    else this.liveGave.delete(id);
+    this.patchCall({ liveAsks: (c.liveAsks ?? []).filter(x => x !== id), liveGiven: [...this.liveGave] });
+    this.mesh?.send(id, { t: 'live', ok: ok ? 1 : 0 });
+  }
+  private liveStart(id: string) {
+    const key = this.liveKey,
+      to = this.state.me.hears[0];
+    if (!key || !to) return;
+    const who = id.slice(0, 8);
+    const lt = new LiveTranslate(key, to, {
+      audio: (clip, pcm) => {
+        const p = this.state.call?.people.find(x => x.id === id);
+        if (!pcm || (this.state.set.aloud && p && !p.plain)) this.mixer.play(id, clip, pcm, clip, true);
+      },
+      trace: e => this.trail({ ...e, who }),
+      // what the service heard and said, beside the captions in diagnostics (only where diagnostics are kept)
+      text: (heard, said) => this.trail({ ev: 'live-text', who, heard, said }),
+      failed: why => {
+        this.trail({ ev: 'live-failed', who, why });
+        this.toast(this.t(LIVE_FAIL[why]), 'bad');
+        if (why !== 'net') this.setSetting({ live: false });
+      },
+    });
+    this.lives.set(id, lt);
+    this.talk?.cloud.add(id);
+    this.mixer.listenLive(id, x => lt.push(x));
+    if (this.state.call?.people.find(x => x.id === id)?.talking) this.liveTalk(id, true);
+  }
+  private liveTalk(id: string, on: boolean) {
+    this.lives.get(id)?.talking(on);
+  }
+  private liveStop(id: string) {
+    const lt = this.lives.get(id);
+    if (!lt) return;
+    lt.close();
+    this.lives.delete(id);
+    this.mixer.listenLive(id);
+    this.talk?.cloud.delete(id);
+  }
   private async syncListening() {
     const t = this.talk;
     if (!t) return;

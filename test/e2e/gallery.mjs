@@ -281,6 +281,13 @@ if (!only.length || only.some(o => o.startsWith('set-'))) {
   });
   await p.locator('.mebar .anchor .icon').click();
   for (const [i, k] of tabs.entries()) await shot('set-' + k, () => p.locator('.settings nav button').nth(i).click());
+  // low latency (experimental, 0.7.3): switched on, before a key is saved
+  await shot('set-lang-live', async () => {
+    await p.locator('.settings nav button').nth(2).click();
+    await p.evaluate(() => window.__jt.setSetting({ live: true }));
+    await p.locator('.settings form.field input[type=password]').scrollIntoViewIfNeeded();
+  });
+  await p.evaluate(() => window.__jt.setSetting({ live: false }));
   // many languages: all of them a search away, experimental ones apart
   await shot('set-lang-find', async () => {
     await p.locator('.settings nav button').nth(2).click();
@@ -449,6 +456,9 @@ await shot('mirror', async () => {
 await p.evaluate(() => window.__jt.setSetting({ seeMine: false }));
 await shot('call-lang', () => p.locator('.mylang > .btn').click());
 await esc();
+// somebody asks to translate my voice with a cloud service for themselves (0.7.3)
+await shot('call-live-ask', () => p.evaluate(id => window.__jt.patchCall({ liveAsks: [id] }), P[2].pk));
+await p.evaluate(() => window.__jt.patchCall({ liveAsks: [] }));
 // somebody records for research, I keep a transcript (0.4.8); and the owner's own button, as the owner would see it
 await start({ ...call, rec: true, people: [person(P[0], { researching: true }), ...call.people.slice(1)] });
 await shot('call-rec', async () => {

@@ -59,6 +59,34 @@ const Named = ({ text }: { text: string }) => {
   );
 };
 
+/** Somebody asks to translate my voice with a cloud service for themselves (low latency, experimental, 0.7.3): only I decide. */
+function LiveAsk({ c }: { c: Call }) {
+  const t = useT(),
+    id = c.liveAsks?.[0],
+    given = c.liveGiven?.filter(x => c.people.some(p => p.id === x)) ?? [];
+  if (!id && given.length)
+    return (
+      <div className="strip">
+        <span className="txt">{t('live.given', { a: given.map(x => app.nameOf(x)).join(', ') })}</span>
+        <button className="btn text" onClick={() => given.forEach(x => app.liveAnswer(x, false))}>
+          {t('live.stop')}
+        </button>
+      </div>
+    );
+  if (!id) return null;
+  return (
+    <div className="strip">
+      <span className="txt">{t('live.ask', { a: app.nameOf(id) })}</span>
+      <button className="btn text" onClick={() => app.liveAnswer(id, false)}>
+        {t('decline')}
+      </button>
+      <button className="btn main" onClick={() => app.liveAnswer(id, true)}>
+        {t('give.yes')}
+      </button>
+    </div>
+  );
+}
+
 const linked = (p: Person) => p.stats?.state === 'direct' || p.stats?.state === 'relayed';
 /** Nobody here can translate. A friend's computer may, even if the friend is busy with something else. */
 function Lost({ c }: { c: Call }) {
@@ -745,6 +773,7 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
             <Lost c={c} />
           )}
           {settled && <MoveHint call />}
+          <LiveAsk c={c} />
           <Researching c={c} />
           <DiagTold c={c} />
           <Keeping c={c} ask={ask} />

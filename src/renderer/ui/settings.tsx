@@ -115,6 +115,69 @@ export function LangPick() {
   );
 }
 
+/** Low latency (experimental, 0.7.3): Google Gemini Live Translate with the person's own key (renderer/live-translate.ts). */
+function LiveSetting() {
+  const s = useApp(),
+    t = useT(),
+    [key, setKey] = useState(''),
+    [has, setHas] = useState(app.hasLiveKey());
+  return (
+    <>
+      <Switch label={t('live')} hint={t('live.d')} on={s.set.live} set={v => app.setSetting({ live: v })} />
+      {s.set.live && (
+        <>
+          <p className="sub">{t('live.terms')}</p>
+          {has ? (
+            <div className="row">
+              <b>{t('live.key')}</b>
+              <span className="sub">{t(jt.web ? 'live.key.saved@web' : 'live.key.saved')}</span>
+              <button
+                className="btn text"
+                onClick={() => {
+                  void app.setLiveKey('');
+                  setHas(false);
+                }}
+              >
+                {t('remove')}
+              </button>
+            </div>
+          ) : (
+            <form
+              className="field"
+              onSubmit={e => {
+                e.preventDefault();
+                if (!key.trim()) return;
+                void app.setLiveKey(key);
+                setKey('');
+                setHas(true);
+              }}
+            >
+              <span>{t('live.key')}</span>
+              <div className="pair">
+                <input
+                  type="password"
+                  value={key}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label={t('live.key')}
+                  onChange={e => setKey(e.target.value)}
+                />
+                <button className="btn soft" disabled={!key.trim()}>
+                  {t('save')}
+                </button>
+              </div>
+              <button type="button" className="btn text" onClick={() => jt.openExternal(LIVE_KEY_PAGE)}>
+                {t('live.get')}
+              </button>
+            </form>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+const LIVE_KEY_PAGE = 'https://aistudio.google.com/apikey';
+
 const TABS = [
   ['me', 'user'],
   ['id', 'idcard'],
@@ -338,6 +401,8 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           ]}
         />
         <p className="sub">{t('translation.mode.d')}</p>
+        <hr />
+        <LiveSetting />
         {!jt.web && (
           <>
             <hr />

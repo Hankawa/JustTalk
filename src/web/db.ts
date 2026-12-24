@@ -40,16 +40,55 @@ async function all(s: Store): Promise<Record<string, any>> {
     vals = await run(s, 'readonly', o => o.getAll());
   return Object.fromEntries(keys.map((k, i) => [String(k), vals[i]]));
 }
+/** Kept encrypted with a key the browser keeps and never hands out (non-extractable): somebody who copies the site data does not get
+ *  them in plain text. The desktop program uses the system's protection instead (main/store.ts). The key of a cloud service: 0.7.3. */
+const SEALED = new Set(['liveKey']);
+async function seal(): Promise<CryptoKey> {
+  const k = await run<CryptoKey | undefined>('data', 'readonly', o => o.get('__seal'));
+  if (k) return k;
+  const n = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  await run('data', 'readwrite', o => {
+    o.put(n, '__seal');
+  });
+  return n;
+}
+async function opened(db: Record<string, any>) {
+  const out = { ...db };
+  delete out.__seal;
+  for (const k of SEALED)
+    if (out[k]?.iv) {
+      try {
+        const b = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: out[k].iv }, await seal(), out[k].ct);
+        out[k] = JSON.parse(new TextDecoder().decode(b));
+      } catch {
+        delete out[k];
+      }
+    }
+  return out;
+}
 export const data = {
-  all: () => all('data'),
-  set: (k: string, v: unknown) =>
-    run('data', 'readwrite', o => {
-      if (v === undefined || v === null) o.delete(k);
-      else o.put(v, k);
-    }),
+  all: async () => opened(await all('data')),
+  async set(k: string, v: unknown) {
+    let w = v;
+    if (SEALED.has(k) && v !== undefined && v !== null) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      w = {
+        iv,
+        ct: await crypto.subtle.encrypt(
+          { name: 'AES-GCM', iv },
+          await seal(),
+          new TextEncoder().encode(JSON.stringify(v)),
+        ),
+      };
+    }
+    return run('data', 'readwrite', o => {
+      if (w === undefined || w === null) o.delete(k);
+      else o.put(w, k);
+    });
+  },
   /** Another identity takes over; the previous data stays available as a backup. */
   async replace(next: Record<string, any>) {
-    const was = await all('data');
+    const was = await all('data'); // as stored: a sealed value stays sealed in the backup
     if (was.sk) {
       await run('backups', 'readwrite', o => o.put({ at: Date.now(), data: was }));
       const old = (await run('backups', 'readonly', o => o.getAllKeys())).map(Number).sort((a, b) => b - a);
