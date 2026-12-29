@@ -2,6 +2,13 @@
 
 Release notes for users, in several languages, are in [release-notes](release-notes). This file is for developers.
 
+## 0.7.7 – 2026-12-30
+
+Hotfix, compatible both ways: only a style rule changes. Research: `docs/research/46-game-overlay.md` §5.
+
+- In calls and group voice channels a long conversation grew below the window, taking the newest messages, the composer and the call buttons with it (both clients; owner's report on 0.7.6). Since 0.7.6 the transcript (`.msgs.talk`) sits in `.work > .convo`, whose height comes from their content (so the composer is never squeezed under the bar). `.msgs` has `flex: 1`, a basis of 0%, and while those wrappers measured their content the percentage counted the whole transcript. Only the watching rule had a basis of 0, which is why shared screens behaved. Now `.work .convo > .talk` always has basis 0 and no minimum, as the transcript behaved in 0.7.5; while watching it keeps its four or two lines. Text channels were never affected
+- Test: `test/e2e/callscroll.mjs` (new; `--web` runs it headless in the browser version): messages typed through the real composer in a group voice channel, a room, a text channel and, in the browser version, while watching a screen, while showing one and after it stops; at 1280×820, 940×640 and 720×560 it checks that the transcript scrolls with the wheel, opens at the newest message, and that the composer is inside the window, not covered, and above the bar
+
 ## 0.7.6 – 2026-12-30
 
 Minor features, compatible both ways: nothing in the protocol changes; every new setting is local and optional. Research: `docs/research/46-game-overlay.md`.

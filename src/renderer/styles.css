@@ -4649,6 +4649,12 @@ dialog .dlg > input.fwdq {
   flex: 0 1 calc(var(--share, 0.6) * 100%);
   margin: 0 14px;
 }
+/* The transcript scrolls inside whatever room is left (0.7.7). Its basis is 0, not .msgs' 0%: inside .convo, whose height comes from its
+   content, a percentage basis counted the whole transcript, so a long call grew below the window with the composer and the bar (0.7.6) */
+.work .convo > .talk {
+  flex: 1 1 0;
+  min-height: 0;
+}
 /* the transcript is what gives way, down to about four lines; the faces and the composer keep their size */
 .call.watching .work .convo > .talk {
   flex: 1 1 0;
