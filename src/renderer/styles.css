@@ -29,24 +29,20 @@
   --face-l: 78%;
   --face-c: 0.12;
   --r: 12px;
-  font:
-    14.5px/1.5 'Segoe UI Variable Text',
-    'Segoe UI',
-    'Microsoft YaHei UI',
-    'Yu Gothic UI',
-    'Malgun Gothic',
-    'Leelawadee UI',
-    system-ui,
-    sans-serif;
+  /* the interface stack, also behind a chosen caption font (shared/captions.ts) */
+  --ui-font:
+    'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Yu Gothic UI', 'Malgun Gothic', 'Leelawadee UI',
+    system-ui, sans-serif;
+  font: 14.5px/1.5 var(--ui-font);
   color: var(--ink);
   background: var(--bg);
 }
 :root[lang='ja'] {
-  font-family:
+  --ui-font:
     'Segoe UI Variable Text', 'Segoe UI', 'Yu Gothic UI', 'Meiryo', 'Microsoft YaHei UI', system-ui, sans-serif;
 }
 :root[lang='ko'] {
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Malgun Gothic', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --ui-font: 'Segoe UI Variable Text', 'Segoe UI', 'Malgun Gothic', 'Microsoft YaHei UI', system-ui, sans-serif;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -4656,7 +4652,12 @@ dialog .dlg > input.fwdq {
 /* the transcript is what gives way, down to about four lines; the faces and the composer keep their size */
 .call.watching .work .convo > .talk {
   flex: 1 1 0;
-  min-height: 96px;
+  /* about four lines; two once the person has dragged the picture larger than it starts (owner's 0.7.6 test: the divider could not move) */
+  min-height: var(--talk-min, 96px);
+}
+/* while watching, the language under my face stays in settings: the faces keep one short row */
+.call.watching .seat .mylang {
+  display: none;
 }
 .work.side {
   flex-direction: row;

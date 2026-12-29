@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('jt', {
     shortcut: call('hud:shortcut'),
     open: on('hud:open'),
     toggle: () => ipcRenderer.send('hud:toggle'),
+    busy: on('hud:busy'),
   },
   load: call('store:all'),
   save: call('store:set'),

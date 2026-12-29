@@ -23,9 +23,12 @@ export function cleanFont(name: string): string {
     .trim()
     .slice(0, 80);
 }
+/** `base` must be a list of fonts (or var() of one): a CSS-wide keyword such as `inherit` is not allowed inside a list and would make the
+ * browser drop the whole value, so the chosen font would never show (a 0.7.6 test build did exactly that). */
 export function captionFamily(look: Partial<CaptionLook> | undefined, base = BASE_STACK): string {
+  const b = /^\s*(inherit|initial|unset|revert|revert-layer)\s*$/i.test(base) ? BASE_STACK : base;
   const f = cleanFont(look?.font ?? '');
-  return f ? `"${f}", ${base}` : base;
+  return f ? `"${f}", ${b}` : b;
 }
 export const clampScale = (n: number) => Math.min(2, Math.max(0.8, Math.round((Number.isFinite(n) ? n : 1) * 20) / 20));
 export function normalLook(x: Partial<CaptionLook> | undefined): CaptionLook {

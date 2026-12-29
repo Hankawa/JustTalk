@@ -130,18 +130,13 @@ export function useHud(s: State) {
     [open, setOpen] = useState(false),
     // the overlay windows have something to clear only after a frame went out; nothing is sent otherwise (also not while closing)
     sent = useRef(false);
-  // the hotkey belongs to the call
+  // the hotkey belongs to the call; the main process holds it only while it can do something (a game in front, the layer open)
   useEffect(() => {
     if (!active) return;
-    let live = true;
-    void api!.shortcut(h.key).then(ok => {
-      if (!ok && live) app.toast('hud.busy', 'bad');
-    });
-    return () => {
-      live = false;
-      void api!.shortcut(null);
-    };
+    void api!.shortcut(h.key);
+    return () => void api!.shortcut(null);
   }, [active, h.key]);
+  useEffect(() => api?.busy(() => app.toast('hud.busy', 'bad')), [api]);
   useEffect(
     () =>
       api?.open(o => {
@@ -407,6 +402,15 @@ export function HudSettings() {
               {t('hud.arrange')}
             </button>
           </div>
+          <Seg
+            label={t('hud.when')}
+            v={h.when}
+            set={when => putHud({ when })}
+            o={[
+              ['game', t('hud.when.game')],
+              ['always', t('hud.when.always')],
+            ]}
+          />
           <HotkeyField value={h.key} set={key => putHud({ key })} />
           <p className="sub">{t('hud.key.d')}</p>
           {screens.length > 1 && (

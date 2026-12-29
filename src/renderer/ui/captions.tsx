@@ -120,7 +120,7 @@ export function CaptionSettings() {
       <div
         className="cap-preview"
         style={{
-          fontFamily: captionFamily(l, 'inherit'),
+          fontFamily: captionFamily(l, 'var(--ui-font)'),
           fontWeight: l.bold ? 600 : 400,
           fontSize: 16.5 * l.scale + 'px',
         }}

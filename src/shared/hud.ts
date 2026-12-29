@@ -15,6 +15,8 @@ export interface HudWidget {
 }
 export interface Hud {
   on: boolean;
+  /** `game`: widgets show while a full-screen program is in front (main/hud.ts asks capture.exe); `always`: during every call */
+  when: 'game' | 'always';
   /** Electron accelerator that opens and closes the interactive layer */
   key: string;
   /** the display the overlay stands on; absent: the primary display, where games usually run */
@@ -24,7 +26,9 @@ export interface Hud {
 }
 export const HUD_KEY = 'Shift+`';
 export const defaultHud: Hud = {
-  on: false,
+  // on unless the person turned it off (owner, 0.7.6 test); it only shows over full-screen programs, so it costs others nothing
+  on: true,
+  when: 'game',
   key: HUD_KEY,
   voice: { on: true, x: 1, y: 18, opacity: 0.92, show: 'always', names: 'always', size: 'm' },
   chat: { on: true, x: 1, y: 72, opacity: 0.9, show: 'new', w: 380, h: 240 },
@@ -38,7 +42,8 @@ export function normalHud(x: Partial<Hud> | undefined): Hud {
     v = { ...d.voice, ...x?.voice },
     c = { ...d.chat, ...x?.chat };
   return {
-    on: !!x?.on,
+    on: x?.on === undefined ? d.on : !!x.on,
+    when: x?.when === 'always' ? 'always' : 'game',
     key: typeof x?.key === 'string' && x.key.trim() ? x.key : d.key,
     ...(typeof x?.display === 'number' ? { display: x.display } : {}),
     voice: {
@@ -122,6 +127,8 @@ export interface HudBridge {
   open: (fn: (open: boolean) => void) => () => void;
   /** open or close the interactive layer from the main window (settings → overlay) */
   toggle: () => void;
+  /** the hotkey was wanted and another program has it */
+  busy: (fn: () => void) => () => void;
 }
 
 /** The written messages worth showing: the latest, and in `new` mode only for a while after they came. */

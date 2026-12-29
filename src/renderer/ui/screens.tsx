@@ -340,10 +340,14 @@ function Screen({
 }
 /** What I show, straight from what is captured: nothing is encoded or sent for it. Tells how large it is shown, so that
  * pictures made only for it (net/screens.ts `peek`) are no larger than needed. */
-function Mine() {
+function Mine({ video }: { video?: (v: HTMLVideoElement | null) => void }) {
   const s = useApp(),
     r = useRef<HTMLVideoElement>(null),
     live = s.call?.show && app.screens?.mine?.stream.id;
+  useEffect(() => {
+    video?.(r.current);
+    return () => video?.(null);
+  }, [video]);
   useEffect(() => {
     const v = r.current;
     if (!v) return;
@@ -353,19 +357,44 @@ function Mine() {
   useEffect(() => {
     const v = r.current;
     if (!v) return;
+    // in picture-in-picture my own picture is as large as that window (0.7.6)
+    let pip:
+      | {
+          width: number;
+          height: number;
+          addEventListener: Window['addEventListener'];
+          removeEventListener: Window['removeEventListener'];
+        }
+      | undefined;
     const tell = () => {
       const b = v.getBoundingClientRect(),
         k = devicePixelRatio || 1;
-      if (document.hidden || !b.width) app.screens?.peek();
+      if (pip) app.screens?.peek(pip.width * k, pip.height * k);
+      else if (document.hidden || b.width <= 1) app.screens?.peek();
       else app.screens?.peek(b.width * k, b.height * k);
+    };
+    const enter = (e: Event) => {
+      pip = (e as Event & { pictureInPictureWindow: typeof pip }).pictureInPictureWindow;
+      pip?.addEventListener('resize', tell);
+      tell();
+    };
+    const leave = () => {
+      pip?.removeEventListener('resize', tell);
+      pip = undefined;
+      tell();
     };
     const o = new ResizeObserver(tell);
     o.observe(v);
     document.addEventListener('visibilitychange', tell);
+    v.addEventListener('enterpictureinpicture', enter);
+    v.addEventListener('leavepictureinpicture', leave);
     tell();
     return () => {
       o.disconnect();
       document.removeEventListener('visibilitychange', tell);
+      v.removeEventListener('enterpictureinpicture', enter);
+      v.removeEventListener('leavepictureinpicture', leave);
+      pip?.removeEventListener('resize', tell);
       app.screens?.peek();
     };
   }, []);
@@ -483,6 +512,7 @@ export function ShowCards({ c }: { c: Call }) {
 }
 
 const pipOk = typeof document !== 'undefined' && !!document.pictureInPictureEnabled;
+const MINE = ' mine'; // my own picture among the watched ones (no person key starts with a space)
 export type ShareLayout = NonNullable<Settings['share']>;
 export const defaultShare: ShareLayout = { mode: 'auto', split: 0.5, side: 0.62, collapsed: false };
 const shareOf = (s: Settings): ShareLayout => ({ ...defaultShare, ...s.share });
@@ -517,7 +547,14 @@ export function Work({ c, watching, children }: { c: Call; watching: boolean; ch
     <div
       ref={box}
       className={'work' + (watching ? ' watching' : '') + (side ? ' side' : '') + (l.collapsed ? ' folded' : '')}
-      style={watching && !l.collapsed ? ({ '--share': frac } as CSSProperties) : undefined}
+      style={
+        watching && !l.collapsed
+          ? ({
+              '--share': frac,
+              '--talk-min': frac > (side ? defaultShare.side : defaultShare.split) + 0.01 ? '44px' : '96px',
+            } as CSSProperties)
+          : undefined
+      }
     >
       {watching && (
         <Watch
@@ -609,6 +646,26 @@ function Watch({
       app.toast('scr.pip.no', 'bad');
     }
   };
+  // picture-in-picture, conversation below or beside, fold: for the others' pictures and for my own
+  const layoutTools = (id: string) => (
+    <>
+      {pipOk && (
+        <IconBtn
+          n="pip"
+          s={17}
+          label={t(pip === id ? 'scr.pip.off' : 'scr.pip')}
+          on={pip === id}
+          onClick={() => void togglePip(id)}
+        />
+      )}
+      {!full && (
+        <>
+          <IconBtn n={side ? 'rows' : 'side'} s={17} label={t(side ? 'scr.stack' : 'scr.side')} onClick={turn} />
+          <IconBtn n="min" s={17} label={t('scr.fold')} onClick={() => fold(true)} />
+        </>
+      )}
+    </>
+  );
   const keep = (id: string) => {
     let f = refs.current.get(id);
     if (!f)
@@ -648,21 +705,7 @@ function Watch({
         )}
         {where === 'here' && (
           <>
-            {pipOk && (
-              <IconBtn
-                n="pip"
-                s={17}
-                label={t(pip === id ? 'scr.pip.off' : 'scr.pip')}
-                on={pip === id}
-                onClick={() => void togglePip(id)}
-              />
-            )}
-            {!full && (
-              <>
-                <IconBtn n={side ? 'rows' : 'side'} s={17} label={t(side ? 'scr.stack' : 'scr.side')} onClick={turn} />
-                <IconBtn n="min" s={17} label={t('scr.fold')} onClick={() => fold(true)} />
-              </>
-            )}
+            {layoutTools(id)}
             {!full && !touch && <IconBtn n="popout" s={17} label={t('scr.own')} onClick={() => setOwn([...own, id])} />}
             <IconBtn
               n={full ? 'shrink' : 'expand'}
@@ -698,10 +741,19 @@ function Watch({
         >
           {peek && (
             <div className="scr mine" onDoubleClick={() => void (full ? document.exitFullscreen() : fill(box.current))}>
-              <Mine />
+              <Mine video={keep(MINE)} />
+              {pip === MINE && (
+                <div className="pipped">
+                  <p className="sub">{t('scr.pip.on')}</p>
+                  <button className="btn soft" onClick={() => void togglePip(MINE)}>
+                    {t('scr.back')}
+                  </button>
+                </div>
+              )}
               <div className="tools2">
                 <Face p={app.state.me} size={24} mine />
                 <b>{t('scr.mine', { a: c.show!.title || t('scr.' + c.show!.kind) })}</b>
+                {layoutTools(MINE)}
                 <IconBtn
                   n={full ? 'shrink' : 'expand'}
                   s={18}

@@ -7,9 +7,17 @@
 //   stdout: for every picture 32 bytes, "JTCF", width, height, width and height of the window itself (32 bit each), 4 bytes of nothing, time in ms of the
 //           performance counter (64 bit), then the NV12 picture
 //   capture.exe owner <handle>                         prints the process a window belongs to
+//   capture.exe watch                                  for the in-game overlay (0.7.6): while it runs, prints a line whenever the window in front
+//           changes: "fg <handle> <process> <full> <notification state> <x> <y> <width> <height>"; full is 1 when that window covers its whole
+//           monitor (borderless or exclusive full screen; a maximised window leaves the taskbar), x y width height are that monitor in real
+//           pixels, the notification state is SHQueryUserNotificationState (2 busy/full screen, 3 Direct3D full screen, 4 presentation).
+//           stdin: "focus <handle>" gives the keyboard back to that window (the game, after the overlay's interactive layer closed);
+//           the end of stdin ends it
 // Ends with 0 when the window is closed, 2 when Windows cannot do this.
 #define NOMINMAX
 #include <windows.h>
+#include <shellapi.h>
+#include <dwmapi.h>
 #include <d3d11_4.h>
 #include <dxgi1_2.h>
 #include <fcntl.h>
@@ -131,7 +139,70 @@ static void orders() {
   over = true;
   SetEvent(wake);
 }
+// ---- watch: which window is in front, and does it fill its monitor -----------------------------------------------------------------
+static bool shell(HWND h) {
+  wchar_t c[64] = {};
+  GetClassNameW(h, c, 64);
+  return !wcscmp(c, L"Progman") || !wcscmp(c, L"WorkerW") || !wcscmp(c, L"Shell_TrayWnd") || !wcscmp(c, L"Shell_SecondaryTrayWnd");
+}
+static void focus(HWND h) {
+  if (!IsWindow(h)) return;
+  // a background process may not take the foreground; sharing input with the thread that has it may (the overlay's own window, here)
+  HWND f = GetForegroundWindow();
+  DWORD me = GetCurrentThreadId(), ft = f ? GetWindowThreadProcessId(f, nullptr) : 0, tt = GetWindowThreadProcessId(h, nullptr);
+  if (ft && ft != me) AttachThreadInput(me, ft, TRUE);
+  if (tt && tt != me && tt != ft) AttachThreadInput(me, tt, TRUE);
+  if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+  BringWindowToTop(h);
+  SetForegroundWindow(h);
+  SetFocus(h);
+  if (tt && tt != me && tt != ft) AttachThreadInput(me, tt, FALSE);
+  if (ft && ft != me) AttachThreadInput(me, ft, FALSE);
+  printf("focused %d\n", GetForegroundWindow() == h ? 1 : 0);
+  fflush(stdout);
+}
+static int watch() {
+  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  std::thread([] {
+    char line[128];
+    while (fgets(line, sizeof line, stdin)) {
+      unsigned long long h = 0;
+      if (sscanf_s(line, "focus %llu", &h) == 1) focus(reinterpret_cast<HWND>(static_cast<intptr_t>(h)));
+    }
+    over = true;
+  }).detach();
+  std::string last;
+  while (!over) {
+    HWND h = GetForegroundWindow();
+    DWORD p = 0;
+    int full = 0, x = 0, y = 0, w = 0, ht = 0;
+    if (h) {
+      GetWindowThreadProcessId(h, &p);
+      RECT r{};
+      if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) GetWindowRect(h, &r);
+      MONITORINFO mi{sizeof mi};
+      if (GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi)) {
+        const RECT& m = mi.rcMonitor;
+        x = m.left, y = m.top, w = m.right - m.left, ht = m.bottom - m.top;
+        full = !shell(h) && !IsIconic(h) && !(IsZoomed(h) && (GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+      }
+    }
+    QUERY_USER_NOTIFICATION_STATE q{};
+    if (FAILED(SHQueryUserNotificationState(&q))) q = QUNS_ACCEPTS_NOTIFICATIONS;
+    char out[160];
+    snprintf(out, sizeof out, "fg %llu %lu %d %d %d %d %d %d\n", static_cast<unsigned long long>(reinterpret_cast<intptr_t>(h)), p, full, static_cast<int>(q), x, y, w, ht);
+    if (last != out) {
+      last = out;
+      fputs(out, stdout);
+      fflush(stdout);
+    }
+    Sleep(250);
+  }
+  return 0;
+}
+
 static int run(int argc, char** argv) {
+  if (argc >= 2 && !strcmp(argv[1], "watch")) return watch();
   if (argc < 3) return 1;
   if (!strcmp(argv[1], "owner")) {
     DWORD p = 0;

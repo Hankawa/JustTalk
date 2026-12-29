@@ -1,23 +1,52 @@
 import { BrowserWindow, globalShortcut, ipcMain, screen, app, type Display } from 'electron';
+import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type { HudAct, HudFrame, HudWin } from '../shared/hud.ts';
 
 // The in-game overlay (shared/hud.ts, research 46). Pinned widgets are small windows of their own: transparent, topmost, never focusable,
 // mouse and keyboard pass through. Nothing is injected into any program. The interactive layer is one window over the display that takes
-// the focus only while it is open (the hotkey, Esc or "back to the game" close it). Windows exist only while a call is on and the
-// overlay is switched on, so people who do not use it pay nothing.
+// the focus only while it is open (the hotkey, Esc or "back to the game" close it, and the keyboard goes back to the game).
+// Widgets show while a full-screen program is in front (or always, by choice), on that program's monitor; `capture.exe watch` tells which
+// window is in front. Windows are made only when first needed, so people who never play pay nothing but that small helper during calls.
+type Fg = {
+  hwnd: string;
+  pid: number;
+  full: boolean;
+  qns: number;
+  mon: { x: number; y: number; w: number; h: number };
+};
 export function installHud(owner: BrowserWindow) {
   type Entry = { w: BrowserWindow; ready: boolean; size?: { w: number; h: number } };
   const wins: Partial<Record<HudWin, Entry>> = {};
   let frame: HudFrame | null = null,
     open = false,
-    registered: string | null = null;
+    key: string | null = null,
+    registered: string | null = null,
+    busyTold = false,
+    helper: ChildProcess | null = null,
+    /** `starting` until the helper's first line: nothing shows yet; `none`: no helper (an old capture.exe), the widgets show as before */
+    watch: 'off' | 'starting' | 'ok' | 'none' = 'off',
+    fg: Fg | null = null,
+    target: string | null = null;
 
   // the main window can be gone while its last messages arrive (closing, reloading): never touch a destroyed window
   const fromOwner = (e: { sender: Electron.WebContents }) => !owner.isDestroyed() && e.sender === owner.webContents;
-  const display = (): Display =>
-    (frame?.hud.display !== undefined && screen.getAllDisplays().find(d => d.id === frame!.hud.display)) ||
-    screen.getPrimaryDisplay();
+  const ours = (pid: number) => pid === process.pid;
+  /** A program of somebody else fills its monitor: a game in borderless or exclusive full screen, a full-screen video. Without the helper
+   * (an old capture.exe) nothing can be known, and the widgets behave as before: always. */
+  const game = () =>
+    watch === 'none' || (watch === 'ok' && !!fg && !ours(fg.pid) && (fg.full || fg.qns === 2 || fg.qns === 3));
+  const shown = () => !!frame && frame.hud.on && (frame.hud.when === 'always' || game());
+  const display = (): Display => {
+    if (watch === 'ok' && game() && fg) {
+      const m = fg.mon;
+      return screen.getDisplayNearestPoint(screen.screenToDipPoint({ x: m.x + m.w / 2, y: m.y + m.h / 2 }));
+    }
+    return (
+      (frame?.hud.display !== undefined && screen.getAllDisplays().find(d => d.id === frame!.hud.display)) ||
+      screen.getPrimaryDisplay()
+    );
+  };
   const protect = () => frame?.protect !== false;
 
   function make(kind: HudWin): Entry {
@@ -93,21 +122,23 @@ export function installHud(owner: BrowserWindow) {
   }
 
   function paint() {
+    syncKey();
     if (!frame) return;
-    const d = display();
+    const d = display(),
+      visible = shown();
     for (const kind of ['voice', 'chat'] as const) {
-      const want = frame.hud[kind].on;
-      if (!want) {
+      if (wins[kind]?.w.isDestroyed()) delete wins[kind];
+      if (!frame.hud[kind].on) {
         destroy(kind);
         continue;
       }
-      if (wins[kind]?.w.isDestroyed()) delete wins[kind];
+      if (!wins[kind] && !visible) continue; // made when first needed
       const e = wins[kind] ?? make(kind);
       if (!e.ready) continue;
       if (e.w.isContentProtected() !== protect()) e.w.setContentProtection(protect());
       e.w.webContents.send('frame', frame);
       const size = e.size;
-      if (open || !size || size.w < 2 || size.h < 2) {
+      if (open || !visible || !size || size.w < 2 || size.h < 2) {
         if (e.w.isVisible()) e.w.hide();
         continue;
       }
@@ -117,6 +148,8 @@ export function installHud(owner: BrowserWindow) {
       if (!e.w.isVisible()) e.w.showInactive();
     }
     if (wins.hub?.w.isDestroyed()) delete wins.hub;
+    // the layer is made ahead, hidden, once a game is in front, so the hotkey opens it at once
+    if (!wins.hub && frame.hud.on && (open || (watch === 'ok' && game()))) make('hub');
     const hub = wins.hub;
     if (hub?.ready) {
       if (hub.w.isContentProtected() !== protect()) hub.w.setContentProtection(protect());
@@ -139,33 +172,116 @@ export function installHud(owner: BrowserWindow) {
     if (v && !frame) return;
     if (open === v) return;
     open = v;
-    if (v && !wins.hub) make('hub');
+    if (v) {
+      // the window to give the keyboard back to: what was in front when the layer opened, if it was not ours
+      if (fg && !ours(fg.pid) && fg.hwnd !== '0') target = fg.hwnd;
+      if (!wins.hub) make('hub');
+    } else if (target && helper?.stdin?.writable) {
+      helper.stdin.write(`focus ${target}\n`); // while the layer still has the foreground, then it hides
+    }
     paint();
     if (!owner.isDestroyed()) owner.webContents.send('hud:open', open);
   }
 
-  function release() {
+  /** The hotkey is held only while it can do something: a game in front, the layer open, or "always" chosen. Otherwise the key stays
+   * free for typing in other programs (Shift+` is ~ on many keyboards). */
+  function syncKey() {
+    const want = frame && frame.hud.on && key && (open || frame.hud.when === 'always' || game()) ? key : null;
+    if (want === registered) return;
     if (registered) globalShortcut.unregister(registered);
     registered = null;
-  }
-  function reset() {
-    release();
-    open = false;
-    frame = null;
-    for (const k of ['voice', 'chat', 'hub'] as const) destroy(k);
-  }
-
-  ipcMain.handle('hud:shortcut', (e, key: string | null) => {
-    if (!fromOwner(e)) return false;
-    if (registered === key && key) return true;
-    release();
-    if (!key) return true;
+    if (!want) return;
     try {
-      if (globalShortcut.register(key, () => setOpen(!open))) registered = key;
+      if (globalShortcut.register(want, () => setOpen(!open))) registered = want;
     } catch {
       registered = null;
     }
-    return !!registered;
+    if (!registered && !busyTold && !owner.isDestroyed()) {
+      busyTold = true;
+      owner.webContents.send('hud:busy');
+    }
+  }
+
+  function startHelper() {
+    if (helper || watch === 'none') return; // tried once per call
+    const exe = path.join(
+      app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources'),
+      'native',
+      'capture.exe',
+    );
+    let p: ChildProcess;
+    try {
+      p = spawn(exe, ['watch'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    } catch {
+      watch = 'none';
+      return;
+    }
+    helper = p;
+    watch = 'starting';
+    // no line, or not "watch" (an old capture.exe prints its usage and ends): the widgets show as before
+    const gone = () => {
+      if (helper !== p) return;
+      helper = null;
+      watch = 'none';
+      fg = null;
+      paint();
+    };
+    let buf = '';
+    p.stdout?.setEncoding('utf8');
+    p.stdout?.on('data', (d: string) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        const m = /^fg (\d+) (\d+) ([01]) (-?\d+) (-?\d+) (-?\d+) (\d+) (\d+)$/.exec(line);
+        if (!m) continue;
+        const was = shown(),
+          wasGame = game(),
+          before = fg ? fg.mon.x + ',' + fg.mon.y : '';
+        fg = {
+          hwnd: m[1],
+          pid: +m[2],
+          full: m[3] === '1',
+          qns: +m[4],
+          mon: { x: +m[5], y: +m[6], w: +m[7], h: +m[8] },
+        };
+        watch = 'ok';
+        if (was !== shown() || wasGame !== game() || before !== fg.mon.x + ',' + fg.mon.y) paint();
+      }
+    });
+    p.on('error', gone);
+    p.on('exit', gone);
+    p.stdin?.on('error', () => {});
+  }
+  function stopHelper() {
+    const p = helper;
+    helper = null;
+    watch = 'off';
+    fg = null;
+    target = null;
+    if (p) {
+      p.stdin?.end();
+      setTimeout(() => p.exitCode === null && p.kill(), 1500);
+    }
+  }
+
+  function reset() {
+    if (registered) globalShortcut.unregister(registered);
+    registered = null;
+    open = false;
+    frame = null;
+    busyTold = false;
+    stopHelper();
+    for (const k of ['voice', 'chat', 'hub'] as const) destroy(k);
+  }
+
+  ipcMain.handle('hud:shortcut', (e, k: string | null) => {
+    if (!fromOwner(e)) return false;
+    key = k || null;
+    if (!key) busyTold = false;
+    syncKey();
+    return true;
   });
   ipcMain.on('hud:toggle', e => {
     if (fromOwner(e)) setOpen(!open);
@@ -173,14 +289,13 @@ export function installHud(owner: BrowserWindow) {
   ipcMain.on('hud:frame', (e, f: HudFrame | null) => {
     if (!fromOwner(e)) return;
     if (!f) {
-      const keep = registered;
+      const k = key;
       reset();
-      registered = keep; // the hotkey belongs to the call, which hud:shortcut ends
+      key = k; // the hotkey belongs to the call, which hud:shortcut ends
       return;
     }
     frame = f;
-    // the hub is made ahead, hidden, so the hotkey opens it at once
-    if (!wins.hub) make('hub');
+    startHelper();
     paint();
   });
   const from = (e: Electron.IpcMainEvent): HudWin | undefined =>
@@ -199,6 +314,7 @@ export function installHud(owner: BrowserWindow) {
     if (from(e) !== 'hub' || !a || typeof a.k !== 'string') return;
     if (a.k === 'close') return setOpen(false);
     if (a.k === 'open') {
+      target = null; // JustChat comes to the front instead of the game
       setOpen(false);
       if (owner.isDestroyed()) return;
       if (owner.isMinimized()) owner.restore();

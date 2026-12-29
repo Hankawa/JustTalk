@@ -6,7 +6,42 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { launch, LAB, sleep } from './lib.mjs';
+/** A stand-in for a game: a borderless window of another process that fills the primary monitor and takes the foreground. It prints its
+ * handle and closes itself after 25 s. */
+const fakeGame = () =>
+  new Promise((ok, no) => {
+    const p = spawn(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'JustChat test game'; $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.BackColor = 'DarkSlateGray'; $l = New-Object Windows.Forms.Label; $l.Text = 'JustChat overlay test - closes by itself'; $l.ForeColor = 'White'; $l.AutoSize = $true; $l.Font = New-Object Drawing.Font('Segoe UI', 20); $l.Location = New-Object Drawing.Point(80, 80); $f.Controls.Add($l); $t = New-Object Windows.Forms.Timer; $t.Interval = 25000; $t.Add_Tick({ $f.Close() }); $t.Start(); $f.Add_Shown({ $f.Activate(); [Console]::Out.WriteLine($f.Handle.ToInt64()); [Console]::Out.Flush() }); [Windows.Forms.Application]::Run($f)",
+      ],
+      { windowsHide: false },
+    );
+    let out = '';
+    p.stdout.on('data', d => {
+      out += d;
+      const m = /(\d+)/.exec(out);
+      if (m) ok({ p, hwnd: m[1] });
+    });
+    p.on('error', no);
+    setTimeout(() => no(new Error('the stand-in game did not start')), 15000);
+  });
+const foreground = () =>
+  Number(
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        `Add-Type -Name W -Namespace F -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")]public static extern System.IntPtr GetForegroundWindow();'; [F.W]::GetForegroundWindow().ToInt64()`,
+      ],
+      { windowsHide: true, encoding: 'utf8' },
+    ),
+  );
 const KEY = 'Control+Shift+F10';
 const out = path.join(LAB, 'e2e', 'hud-test');
 fs.mkdirSync(out, { recursive: true });
@@ -25,6 +60,7 @@ const c = await launch('hud-test', {
       relays: ['ws://127.0.0.1:9'],
       hud: {
         on: true,
+        when: 'always',
         key: KEY,
         voice: { on: true, x: 1, y: 20, opacity: 0.9, show: 'always', names: 'always', size: 'm' },
         chat: { on: true, x: 1, y: 70, opacity: 0.9, show: 'always', w: 380, h: 240 },
@@ -218,6 +254,58 @@ try {
   await sleep(500);
   ok('Esc closes the layer', !(await byTitle('JustChat overlay')).visible);
   ok('and the widget is back where it was put', (await byTitle('JustChat overlay voice')).visible);
+  // ---- the default: widgets only over a full-screen program, and the keyboard goes back to it after the layer
+  await c.state((s, a) =>
+    a.setSetting({ hud: { ...s.set.hud, when: 'game', voice: { ...s.set.hud.voice, show: 'always' } } }),
+  );
+  await sleep(800);
+  ok('with JustChat in front the widgets stay hidden', !(await byTitle('JustChat overlay voice'))?.visible);
+  ok('and the hotkey is free for typing', !(await registered()));
+  const g = await fakeGame();
+  // Windows keeps a new process from taking the foreground while somebody works in another program (a game the person starts gets it);
+  // the helper's own "focus" puts the stand-in in front, the same way it hands the keyboard back after the layer
+  const helper = spawn(path.join(process.cwd(), 'resources', 'native', 'capture.exe'), ['watch'], {
+    windowsHide: true,
+  });
+  try {
+    await sleep(800);
+    helper.stdin.write(`focus ${g.hwnd}\n`);
+    await sleep(1200);
+    ok('the stand-in game is in front', String(foreground()) === g.hwnd, `${foreground()} vs ${g.hwnd}`);
+    let shownNow = false;
+    for (let i = 0; i < 30 && !shownNow; i++) {
+      shownNow = !!(await byTitle('JustChat overlay voice'))?.visible;
+      if (!shownNow) await sleep(100);
+    }
+    ok('over a full-screen program the widgets appear', shownNow);
+    ok('and the hotkey is held', await registered());
+    await c.state(() => window.jt.hud.toggle());
+    await sleep(800);
+    ok('the layer takes the keyboard', !!(await byTitle('JustChat overlay'))?.focused);
+    const hub2 = await page('JustChat overlay', '.hbar');
+    await hub2.keyboard.press('Escape');
+    await sleep(900);
+    ok(
+      'after Esc the game has the keyboard again, without a click',
+      String(foreground()) === g.hwnd,
+      `${foreground()} vs ${g.hwnd}`,
+    );
+    // JustChat to the front: the widgets go, the key is free again
+    const mainHwnd = await c.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find(b => !b.getTitle().startsWith('JustChat overlay') && b.getTitle() !== 'JustChat CC')
+        .getNativeWindowHandle()
+        .readUInt32LE(),
+    );
+    helper.stdin.write(`focus ${mainHwnd}\n`);
+    await sleep(1200);
+    ok('JustChat is in front', foreground() === mainHwnd, `${foreground()} vs ${mainHwnd}`);
+    ok('JustChat in front again: the widgets hide', !(await byTitle('JustChat overlay voice'))?.visible);
+    ok('and the hotkey is released', !(await registered()));
+  } finally {
+    g.p.kill();
+    helper.stdin.end();
+  }
   // ---- the call ends: nothing stays
   await c.state((s, a) => a.up({ call: undefined }));
   await sleep(600);

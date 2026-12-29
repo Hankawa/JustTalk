@@ -156,6 +156,40 @@ try {
       ok('and it comes back', await a.page.evaluate(() => !document.pictureInPictureElement));
     }
   } else console.log('  (no picture-in-picture in this browser)');
+  // ---- the one who shares, looking at their own picture (owner's 0.7.6 test: small, no picture-in-picture, the divider did nothing)
+  await d.page.locator('.strip.showing .btn', { hasText: '预览' }).click();
+  await d.page.waitForSelector('.work .watch .scr.mine', { timeout: 10000 });
+  await sleep(1500);
+  let mw = await box(d, '.work .watch');
+  const dw = await box(d, '.work');
+  ok('my own preview gets a real share of the room', mw && dw && mw.h >= dw.h * 0.3, JSON.stringify({ mw, dw }));
+  await d.shot('lay-mine');
+  await d.page.locator('.scr.mine').hover();
+  const tools = await d.page
+    .locator('.scr.mine .tools2 button')
+    .evaluateAll(b => b.map(x => x.getAttribute('aria-label')));
+  ok(
+    'my own preview has picture-in-picture, layout and fold',
+    ['画中画', '收起画面'].every(x => tools.includes(x)),
+    tools.join(', '),
+  );
+  const dv = await box(d, '.divider');
+  const before2 = mw.h;
+  await d.page.mouse.move(dv.x + dv.w / 2, dv.y + dv.h / 2);
+  await d.page.mouse.down();
+  await d.page.mouse.move(dv.x + dv.w / 2, dv.y + dv.h / 2 + 160, { steps: 10 });
+  await d.page.mouse.up();
+  await sleep(500);
+  mw = await box(d, '.work .watch');
+  ok('dragging the divider down makes my preview larger', mw.h > before2 + 40, `${before2} -> ${mw.h} px`);
+  const comp2 = await box(d, '.composer'),
+    bar2 = await box(d, '.bar');
+  ok(
+    'and the composer still stands above the call buttons',
+    comp2 && bar2 && comp2.b <= bar2.y + 1,
+    JSON.stringify({ comp2, bar2 }),
+  );
+  await d.shot('lay-mine-dragged');
   ok('no page errors', !a.errors?.length, (a.errors ?? []).join(' | '));
 } catch (e) {
   fail++;

@@ -73,7 +73,9 @@ test('the chat widget shows the latest messages, in "new" mode only for a while'
 test('a chosen font goes in front of the default stack, which still covers every script', () => {
   assert.equal(captionFamily(undefined), BASE_STACK);
   assert.equal(captionFamily({ font: 'KaiTi' }), `"KaiTi", ${BASE_STACK}`);
-  assert.equal(captionFamily({ font: 'KaiTi' }, 'inherit'), '"KaiTi", inherit');
+  assert.equal(captionFamily({ font: 'KaiTi' }, 'var(--ui-font)'), '"KaiTi", var(--ui-font)');
+  // a CSS-wide keyword inside a font list invalidates the whole value: it is replaced by the stack
+  assert.equal(captionFamily({ font: 'KaiTi' }, 'inherit'), `"KaiTi", ${BASE_STACK}`);
 });
 
 test('a font name cannot end the CSS it is put into', () => {
@@ -99,4 +101,13 @@ test('a key press becomes an Electron accelerator; a plain key would block typin
   assert.equal(k('KeyA'), undefined);
   assert.equal(k('ShiftLeft', { shiftKey: true }), undefined);
   assert.equal(k('Digit3', { altKey: true }), 'Alt+3');
+});
+
+test('the overlay is on unless the person turned it off, and shows over full-screen programs unless "always" was chosen', () => {
+  assert.equal(normalHud(undefined).on, true);
+  assert.equal(normalHud({}).on, true);
+  assert.equal(normalHud({ on: false }).on, false);
+  assert.equal(normalHud(undefined).when, 'game');
+  assert.equal(normalHud({ when: 'always' }).when, 'always');
+  assert.equal(normalHud({ when: 'sometimes' as never }).when, 'game');
 });

@@ -129,7 +129,7 @@ try {
   assert.equal(style & 0x20, 0x20, 'WS_EX_TRANSPARENT');
   await c.app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()
-      .find(b => b.getTitle() !== 'JustChat CC')
+      .find(b => b.getTitle() !== 'JustChat CC' && !b.getTitle().startsWith('JustChat overlay'))
       .minimize(),
   );
   await c.state((s, a) =>
@@ -172,7 +172,7 @@ try {
   );
   await c.app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()
-      .find(b => b.getTitle() !== 'JustChat CC')
+      .find(b => b.getTitle() !== 'JustChat CC' && !b.getTitle().startsWith('JustChat overlay'))
       .webContents.send('cc:toggle'),
   );
   await sleep(1750);

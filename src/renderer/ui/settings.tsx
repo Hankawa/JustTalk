@@ -245,6 +245,7 @@ function searchEntries(s: ReturnType<typeof useApp>): Record<Tab, (SearchEntry |
     ],
     hud: [
       !!jt.hud && ['hud.on', 'hud.on.d', 'hud.d', 'hud.search'],
+      !!jt.hud && ['hud.when', 'hud.when.game', 'hud.when.always'],
       !!jt.hud && ['hud.key', 'hud.key.d'],
       !!jt.hud && ['hud.voice', 'hud.who', 'hud.names', 'hud.size'],
       !!jt.hud && ['hud.chat', 'hud.chat.d', 'hud.show'],

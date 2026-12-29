@@ -122,7 +122,7 @@ function Root() {
     // the caption look (settings → captions): spoken lines and subtitles read these
     const l = normalLook(s.set.captions),
       st = document.documentElement.style;
-    if (l.font) st.setProperty('--cap-font', captionFamily(l, 'inherit'));
+    if (l.font) st.setProperty('--cap-font', captionFamily(l, 'var(--ui-font)'));
     else st.removeProperty('--cap-font');
     st.setProperty('--cap-scale', String(l.scale));
     st.setProperty('--cap-weight', l.bold ? '600' : '400');
