@@ -35,6 +35,8 @@ import { DesktopCloud, WebVoice, WhoTranslates } from './web.tsx';
 import { bytesOf, canWorld, Download, needsWorld, progress, usePack } from './models.tsx';
 
 import { OverlaySettings } from './overlay.tsx';
+import { CaptionSettings } from './captions.tsx';
+import { HudSettings } from './hudctl.tsx';
 export const UiLangSelect = () => {
   const { set } = useApp();
   return (
@@ -182,6 +184,8 @@ const TABS = [
   ['me', 'user'],
   ['id', 'idcard'],
   ['lang', 'globe'],
+  ['cc', 'cc'],
+  ['hud', 'pad'],
   ['voice', 'wave'],
   ['audio', 'headset'],
   ['general', 'gear'],
@@ -229,8 +233,22 @@ function searchEntries(s: ReturnType<typeof useApp>): Record<Tab, (SearchEntry |
       !web && ['pace', 'pace.quick', 'pace.whole', 'pace.d', 'pace.search'],
       ['mirror.set', 'mirror.set.d'],
       'uilang',
+    ],
+    cc: [
+      ['captions.look', 'captions.look.d', 'captions.search'],
+      ['captions.font', 'captions.font.default', 'captions.fonts.more'],
+      'captions.size',
+      'captions.bold',
+      'captions.reset',
       !!jt.overlay && ['cc.protect', 'cc.protect.d'],
       !!jt.overlay && ['cc', 'cc.d', 'cc.name', 'cc.screen', 'cc.size', 'cc.shade', 'cc.x', 'cc.y'],
+    ],
+    hud: [
+      !!jt.hud && ['hud.on', 'hud.on.d', 'hud.d', 'hud.search'],
+      !!jt.hud && ['hud.key', 'hud.key.d'],
+      !!jt.hud && ['hud.voice', 'hud.who', 'hud.names', 'hud.size'],
+      !!jt.hud && ['hud.chat', 'hud.chat.d', 'hud.show'],
+      !!jt.hud && 'hud.opacity',
     ],
     voice: [
       !web && ['voice.rec', 'voice.d'],
@@ -435,9 +453,15 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           <b>{t('uilang')}</b>
           <UiLangSelect />
         </div>
+      </>
+    ),
+    cc: () => (
+      <>
+        <CaptionSettings />
         {jt.overlay && <OverlaySettings />}
       </>
     ),
+    hud: () => <HudSettings />,
     voice: () => (
       <>
         {jt.web ? (
@@ -695,7 +719,7 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
           )}
         </form>
         <nav>
-          {TABS.map(([k, icon]) => (
+          {TABS.filter(([k]) => k !== 'hud' || jt.hud).map(([k, icon]) => (
             <button
               key={k}
               className={k === tab ? 'on' : ''}

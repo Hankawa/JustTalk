@@ -2187,9 +2187,20 @@ dt {
 .said:not(.first) .bub {
   border-radius: 18px;
 }
+/* spoken lines follow the caption look (settings → captions, shared/captions.ts) */
 .said .bub p {
-  font-size: 16.5px;
+  font-size: calc(16.5px * var(--cap-scale, 1));
   line-height: 1.45;
+}
+.said .bub p,
+.said .bub small {
+  font-family: var(--cap-font, inherit);
+}
+.said .bub p {
+  font-weight: var(--cap-weight, 400);
+}
+.said .bub small {
+  font-size: calc(12.5px * var(--cap-scale, 1));
 }
 .said .bub .i {
   display: inline;
@@ -2206,7 +2217,7 @@ dt {
   border-radius: 18px 5px 18px 18px;
 }
 .said.mine .bub p {
-  font-size: 15px;
+  font-size: calc(15px * var(--cap-scale, 1));
 }
 .said.live .bub {
   opacity: 0.65;
@@ -2470,7 +2481,9 @@ dt {
   border-radius: 12px;
   background: #000b;
   color: #fff;
-  font-size: clamp(16px, 2.1vw, 28px);
+  font-size: calc(clamp(16px, 2.1vw, 28px) * var(--cap-scale, 1));
+  font-family: var(--cap-font, inherit);
+  font-weight: var(--cap-weight, 400);
   line-height: 1.35;
   text-align: center;
 }
@@ -4615,4 +4628,109 @@ dialog .dlg > input.fwdq {
   margin: 0;
   padding: 0;
   min-width: 0;
+}
+
+/* settings → captions: the chosen look on one line per script (0.7.6) */
+.cap-preview {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: var(--r);
+  background: var(--sunk);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* what others show beside the conversation (0.7.6): stacked above it or at its side, a divider between them, or folded */
+.work,
+.convo {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0; /* the minimum height stays their content: the picture gives way, never the composer */
+}
+.work.watching > .watch {
+  flex: 0 1 calc(var(--share, 0.6) * 100%);
+  margin: 0 14px;
+}
+/* the transcript is what gives way, down to about four lines; the faces and the composer keep their size */
+.call.watching .work .convo > .talk {
+  flex: 1 1 0;
+  min-height: 96px;
+}
+.work.side {
+  flex-direction: row;
+}
+.work.side > .watch {
+  flex: 0 0 calc(var(--share, 0.62) * 100%);
+  margin: 0 0 8px 14px;
+  min-width: 240px;
+}
+.work.side > .convo {
+  min-width: 300px;
+}
+.divider {
+  flex: none;
+  position: relative;
+  height: 12px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.divider::after {
+  content: '';
+  position: absolute;
+  inset: 4px calc(50% - 22px);
+  border-radius: 2px;
+  background: var(--line);
+  transition: background 0.15s;
+}
+.divider:hover::after,
+.divider:focus-visible::after,
+.divider:active::after {
+  background: var(--brand);
+}
+.work.side > .divider {
+  height: auto;
+  width: 12px;
+  cursor: col-resize;
+}
+.work.side > .divider::after {
+  inset: calc(50% - 22px) 4px;
+}
+.watch.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.watchbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 14px 6px;
+  padding: 7px 8px 7px 14px;
+  border-radius: var(--r);
+  background: color-mix(in oklch, var(--brand) 12%, var(--panel));
+}
+.watchbar .txt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pipped {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: #000d;
+}
+.pipped .sub {
+  color: #fffb;
 }

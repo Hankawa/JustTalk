@@ -1,4 +1,5 @@
 import type { Line } from '../net/interpreter.ts';
+import type { CaptionLook } from './captions.ts';
 
 export interface Overlay {
   on: boolean;
@@ -32,6 +33,8 @@ export interface Caption {
 export interface Frame {
   style: Overlay;
   rows: Caption[];
+  /** the caption look of settings → captions (0.7.6): font and weight; the size stays the overlay's own */
+  look?: CaptionLook;
 }
 export interface Panel {
   id: number;

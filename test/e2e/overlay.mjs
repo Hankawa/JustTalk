@@ -23,7 +23,7 @@ try {
     await w.waitForSelector('section', { timeout: 5000 });
     return w;
   };
-  await c.state((_, a) => a.ask('settings:lang'));
+  await c.state((_, a) => a.ask('settings:cc'));
   await p.locator('.switch').filter({ hasText: '桌面悬浮字幕' }).click();
   await p.getByText('预览字幕', { exact: true }).scrollIntoViewIfNeeded();
   await p.screenshot({ path: path.join(LAB, 'e2e', 'overlay-test', 'settings.png') });
@@ -46,7 +46,7 @@ try {
     assert.equal(await protectedWindow(), value);
   }
   assert.equal(await registered(), false);
-  const size = p.locator('.range').filter({ hasText: '字号' }).locator('input');
+  const size = p.locator('.range').filter({ hasText: '悬浮字幕字号' }).locator('input');
   await size.press('ArrowRight');
   await sample.waitForFunction(() => document.body.style.fontSize === '27px', null, { timeout: 2500 });
   await size.press('ArrowLeft');

@@ -26,7 +26,7 @@ import {
 import { PersonMenu } from './people.tsx';
 import { useMenu } from './menu.tsx';
 import { Background } from './background.tsx';
-import { Showing, ShowButton, Watch } from './screens.tsx';
+import { Showing, ShowButton, ShowCards, Work } from './screens.tsx';
 import { CloudDialog } from './web.tsx';
 import { jt } from '../engine-client.ts';
 import { WEB_HOME } from '../../net/crypto.ts';
@@ -488,7 +488,7 @@ const CALL = { k: 'call' } as const;
 type Item = { k: 'm'; at: number; who: string; m: Msg } | { k: 'l'; at: number; who: string; l: Line };
 /** Everything said and written in this conversation, in the order it happened. Said things live only as long as the call; written ones stay. */
 /** What was written in a call's conversation: in the group's channel or between the friends; in a room, only in the call. */
-function typedOf(c: Call, g: Group | undefined, t: (k: string, v?: any) => string): Msg[] {
+export function typedOf(c: Call, g: Group | undefined, t: (k: string, v?: any) => string): Msg[] {
   const s = app.state,
     me = s.me.pk,
     w = app.whereOfCall(c),
@@ -778,42 +778,44 @@ export function CallView({ c, ask, group }: { c: Call; ask: Ask; group?: { g: Gr
           <DiagTold c={c} />
           <Keeping c={c} ask={ask} />
           <Showing c={c} />
-          <Watch c={c} />
-          <div className="stage" data-n={n}>
-            {people.map(p =>
-              p.helper ? <HelperSeat key={p.id} p={p} /> : <Seat key={p.id} p={p} size={size} g={g} />,
-            )}
-            {c.ringing && !people.some(p => p.id === c.ringing) && (
-              <div className="seat ringing" style={hue(app.look(c.ringing).hue)}>
-                <span className="bubble">
-                  <Face p={app.look(c.ringing)} size={size} />
-                </span>
-                <b>{app.nameOf(c.ringing)}</b>
-                <small>{t('call.ringing')}</small>
+          <ShowCards c={c} />
+          <Work c={c} watching={watching}>
+            <div className="stage" data-n={n}>
+              {people.map(p =>
+                p.helper ? <HelperSeat key={p.id} p={p} /> : <Seat key={p.id} p={p} size={size} g={g} />,
+              )}
+              {c.ringing && !people.some(p => p.id === c.ringing) && (
+                <div className="seat ringing" style={hue(app.look(c.ringing).hue)}>
+                  <span className="bubble">
+                    <Face p={app.look(c.ringing)} size={size} />
+                  </span>
+                  <b>{app.nameOf(c.ringing)}</b>
+                  <small>{t('call.ringing')}</small>
+                </div>
+              )}
+              <MySeat c={c} size={size} ask={ask} />
+            </div>
+            {!people.length && !c.ringing && (
+              <div className="alone">
+                <b>{t('call.alone')}</b>
+                {g ? (
+                  <small>{t('call.alone.group')}</small>
+                ) : (
+                  <CopyBtn text={app.inviteLink(c.secret, c.name)} label={t('invite.copy')} kind="main" />
+                )}
               </div>
             )}
-            <MySeat c={c} size={size} ask={ask} />
-          </div>
-          {!people.length && !c.ringing && (
-            <div className="alone">
-              <b>{t('call.alone')}</b>
-              {g ? (
-                <small>{t('call.alone.group')}</small>
-              ) : (
-                <CopyBtn text={app.inviteLink(c.secret, c.name)} label={t('invite.copy')} kind="main" />
-              )}
-            </div>
-          )}
-          <Timeline c={c} g={g} />
-          {!held && (
-            <Composer
-              label={t('chat.ph')}
-              send={(x, e) => app.sendChat(x, undefined, e)}
-              picture={app.group(c.group) ? b => app.sendChat('', b) : undefined}
-              place={CALL}
-              members={g?.members.map(m => ({ pk: m.pk, name: app.nameOf(m.pk) }))}
-            />
-          )}
+            <Timeline c={c} g={g} />
+            {!held && (
+              <Composer
+                label={t('chat.ph')}
+                send={(x, e) => app.sendChat(x, undefined, e)}
+                picture={app.group(c.group) ? b => app.sendChat('', b) : undefined}
+                place={CALL}
+                members={g?.members.map(m => ({ pk: m.pk, name: app.nameOf(m.pk) }))}
+              />
+            )}
+          </Work>
           <footer className="bar">
             <button
               className={'ctl' + (c.muted ? ' off' : '')}

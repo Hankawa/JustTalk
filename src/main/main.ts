@@ -34,6 +34,7 @@ import {
 } from '../shared/card.ts';
 import { choose, handleCapture, pictures, sources } from './screens.ts';
 import { installOverlay } from './overlay.ts';
+import { installHud } from './hud.ts';
 import { Store } from './store.ts';
 import { bytesToHex, getPublicKey, hexToBytes, token } from '../net/crypto.ts';
 import { Updater } from './updater.ts';
@@ -475,6 +476,7 @@ function open() {
   });
   win = w;
   installOverlay(w);
+  installHud(w);
   const hidden = (h: boolean) => w.webContents.send('win:hidden', h);
   w.once('ready-to-show', () => (E2E ? w.showInactive() : w.show()));
   w.on('close', e => {
@@ -670,6 +672,8 @@ else {
       'speaker-selection',
       'notifications',
       'clipboard-sanitized-write',
+      // settings → captions lists the fonts of this computer when asked (0.7.6)
+      'local-fonts',
     ]);
     session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(ok.has(p)));
     session.defaultSession.setPermissionCheckHandler((_w, p) => ok.has(p));

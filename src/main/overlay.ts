@@ -89,19 +89,24 @@ export function installOverlay(owner: BrowserWindow) {
     close();
   }
   ipcMain.handle('cc:shortcut', (e, active) => {
-    if (e.sender !== owner.webContents) return false;
+    if (owner.isDestroyed() || e.sender !== owner.webContents) return false;
     if (!active) {
       release();
       return true;
     }
-    if (!registered) registered = globalShortcut.register(key, () => owner.webContents.send('cc:toggle'));
+    if (!registered)
+      registered = globalShortcut.register(key, () => {
+        if (!owner.isDestroyed()) owner.webContents.send('cc:toggle');
+      });
     return registered;
   });
   ipcMain.handle('cc:displays', e =>
-    e.sender === owner.webContents ? screen.getAllDisplays().map(({ id, label }) => ({ id, label })) : [],
+    !owner.isDestroyed() && e.sender === owner.webContents
+      ? screen.getAllDisplays().map(({ id, label }) => ({ id, label }))
+      : [],
   );
   ipcMain.on('cc:show', (e, f: Frame | null) => {
-    if (e.sender !== owner.webContents) return;
+    if (owner.isDestroyed() || e.sender !== owner.webContents) return;
     frame = f;
     if (!frame) close();
     else if (w || frame.rows.length) render();

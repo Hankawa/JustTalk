@@ -147,6 +147,8 @@ const LIVE_FAIL = {
 
 export interface Settings {
   overlay?: import('../shared/overlay.ts').Overlay;
+  /** how captions look everywhere: font, size, weight (0.7.6, shared/captions.ts) */ captions?: import('../shared/captions.ts').CaptionLook;
+  /** the in-game overlay (0.7.6, shared/hud.ts), desktop only */ hud?: import('../shared/hud.ts').Hud;
   mic: string;
   spk: string;
   echo: boolean;
@@ -202,6 +204,8 @@ export interface Settings {
   /** what others show becomes quieter while a translation is spoken */
   duck: boolean;
   showMode: ScreenMode;
+  /** where what others show goes in a call: above or beside the conversation, how large, or folded into a line (0.7.6) */
+  share?: { mode: 'auto' | 'stack' | 'side'; split: number; side: number; collapsed: boolean };
   showSound: boolean;
   /** what was said shows among the written messages of a voice channel */ spoken: boolean;
   translationMode: 'stream' | 'sentence';

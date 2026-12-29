@@ -1,4 +1,6 @@
 import { useOverlay } from './ui/overlay.tsx';
+import { HudFaces, useHud } from './ui/hudctl.tsx';
+import { captionFamily, normalLook } from '../shared/captions.ts';
 import { Viewer } from './ui/msgparts.tsx';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -108,6 +110,7 @@ function Root() {
     [dlg, ask] = useState<string>();
   app.ask = ask;
   useOverlay(s);
+  useHud(s);
   useEffect(() => {
     void app.boot();
   }, []);
@@ -115,6 +118,15 @@ function Root() {
     document.documentElement.lang = s.set.ui;
     document.documentElement.dataset.theme = s.set.theme;
   }, [s.set.ui, s.set.theme]);
+  useEffect(() => {
+    // the caption look (settings → captions): spoken lines and subtitles read these
+    const l = normalLook(s.set.captions),
+      st = document.documentElement.style;
+    if (l.font) st.setProperty('--cap-font', captionFamily(l, 'inherit'));
+    else st.removeProperty('--cap-font');
+    st.setProperty('--cap-scale', String(l.scale));
+    st.setProperty('--cap-weight', l.bold ? '600' : '400');
+  }, [s.set.captions]);
   useEffect(() => {
     // a card can simply be dropped onto the window
     const over = (e: DragEvent) => e.preventDefault(),
@@ -136,6 +148,7 @@ function Root() {
     return (
       <>
         <Bar />
+        <HudFaces />
         <main className="boot">
           <Spin />
         </main>

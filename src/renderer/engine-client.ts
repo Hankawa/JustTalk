@@ -62,6 +62,8 @@ export interface BlobInfo {
 }
 export interface Bridge {
   overlay?: import('../shared/overlay.ts').OverlayBridge;
+  /** desktop only: the in-game overlay (shared/hud.ts, 0.7.6) */
+  hud?: import('../shared/hud.ts').HudBridge;
   /** desktop only: browsers show a list of their own */
   /** `quick`: without pictures, at once */ screens?(quick?: boolean): Promise<Source[]>;
   /** pictures of it arrive on a port of their own, see feed.ts */ screenPictures?(id: string): Promise<boolean>;

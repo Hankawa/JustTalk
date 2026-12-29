@@ -1,5 +1,5 @@
 // Showing a screen in a call, and watching what others show: in the call, full screen, or in a window of its own beside a game.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { app, type Call, type Settings } from '../app.ts';
 import { jt, type Source } from '../engine-client.ts';
@@ -226,11 +226,26 @@ const Subs = ({ c }: { c: Call }) => {
   );
 };
 /** One picture, wherever it is put. Tells the sender how large it really is. */
-function Screen({ id, doc = document, sound }: { id: string; doc?: Document; sound: boolean }) {
+function Screen({
+  id,
+  doc = document,
+  sound,
+  video,
+}: {
+  id: string;
+  doc?: Document;
+  sound: boolean;
+  /** gets the video element, for picture-in-picture */
+  video?: (v: HTMLVideoElement | null) => void;
+}) {
   const s = useApp(),
     t = useT(),
     r = useRef<HTMLVideoElement>(null),
     w = s.call?.shows.find(x => x.id === id);
+  useEffect(() => {
+    video?.(r.current);
+    return () => video?.(null);
+  }, [video]);
   useEffect(() => {
     const v = r.current;
     if (!v) return;
@@ -247,18 +262,43 @@ function Screen({ id, doc = document, sound }: { id: string; doc?: Document; sou
     const v = r.current,
       win = doc.defaultView;
     if (!v || !win) return;
+    // in picture-in-picture the picture is as large as that window, whatever the page shows (0.7.6)
+    let pip:
+      | {
+          width: number;
+          height: number;
+          addEventListener: Window['addEventListener'];
+          removeEventListener: Window['removeEventListener'];
+        }
+      | undefined;
     const tell = () => {
       const b = v.getBoundingClientRect(),
         k = win.devicePixelRatio || 1;
-      app.screens?.size(id, b.width * k, b.height * k, !doc.hidden && b.width > 0);
+      if (pip) app.screens?.size(id, pip.width * k, pip.height * k, true);
+      else app.screens?.size(id, b.width * k, b.height * k, !doc.hidden && b.width > 1);
+    };
+    const enter = (e: Event) => {
+      pip = (e as Event & { pictureInPictureWindow: typeof pip }).pictureInPictureWindow;
+      pip?.addEventListener('resize', tell);
+      tell();
+    };
+    const leave = () => {
+      pip?.removeEventListener('resize', tell);
+      pip = undefined;
+      tell();
     };
     const o = new win.ResizeObserver(tell);
     o.observe(v);
     doc.addEventListener('visibilitychange', tell);
+    v.addEventListener('enterpictureinpicture', enter);
+    v.addEventListener('leavepictureinpicture', leave);
     tell();
     return () => {
       o.disconnect();
       doc.removeEventListener('visibilitychange', tell);
+      v.removeEventListener('enterpictureinpicture', enter);
+      v.removeEventListener('leavepictureinpicture', leave);
+      pip?.removeEventListener('resize', tell);
     };
   }, [id, doc]);
   // the spinner stays until a picture is really shown, and says so when it takes longer than it should
@@ -352,6 +392,7 @@ function Own({
     w.document.title = title;
     w.document.documentElement.className = 'own ' + document.documentElement.className;
     w.document.documentElement.dataset.theme = 'dark';
+    w.document.documentElement.style.cssText = document.documentElement.style.cssText; // the caption look
     for (const l of document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')) {
       const x = w.document.createElement('link');
       x.rel = 'stylesheet';
@@ -418,15 +459,168 @@ function Shown({
     </div>
   );
 }
-/** Everything that is shown by others: cards to choose from, and the pictures that were chosen. */
-export function Watch({ c }: { c: Call }) {
+/** What others show and I am not watching yet: one card each. */
+export function ShowCards({ c }: { c: Call }) {
+  const t = useT();
+  return (
+    <>
+      {c.shows
+        .filter(x => !x.watching)
+        .map(x => (
+          <div key={x.id} className="strip showcard">
+            <Face p={app.look(x.id)} size={32} />
+            <span className="txt">
+              {t('scr.shows', { a: app.nameOf(x.id), b: t('scr.' + x.kind).toLocaleLowerCase() })}
+            </span>
+            <button className="btn main" onClick={() => app.watch(x.id, true)}>
+              <I n="screen" s={18} />
+              {t('scr.watch')}
+            </button>
+          </div>
+        ))}
+    </>
+  );
+}
+
+const pipOk = typeof document !== 'undefined' && !!document.pictureInPictureEnabled;
+export type ShareLayout = NonNullable<Settings['share']>;
+export const defaultShare: ShareLayout = { mode: 'auto', split: 0.5, side: 0.62, collapsed: false };
+const shareOf = (s: Settings): ShareLayout => ({ ...defaultShare, ...s.share });
+const putShare = (p: Partial<ShareLayout>) => app.setSetting({ share: { ...shareOf(app.state.set), ...p } });
+
+/** The pictures being watched beside the conversation: stacked above it or at its side, the divider between them can be dragged,
+ * and the pictures can be folded into one line or taken out in picture-in-picture (0.7.6: a large preview used to squeeze the
+ * transcript and the chat to almost nothing). The conversation is always the same element, so nothing typed is lost. */
+export function Work({ c, watching, children }: { c: Call; watching: boolean; children: ReactNode }) {
+  const s = useApp(),
+    t = useT(),
+    l = shareOf(s.set),
+    box = useRef<HTMLDivElement>(null),
+    [wide, setWide] = useState(false),
+    [drag, setDrag] = useState<number>();
+  useEffect(() => {
+    const b = box.current;
+    if (!b) return;
+    const o = new ResizeObserver(() => setWide(b.clientWidth >= 1100));
+    o.observe(b);
+    return () => o.disconnect();
+  }, []);
+  const side = watching && !l.collapsed && (l.mode === 'side' || (l.mode === 'auto' && wide));
+  const frac = drag ?? (side ? l.side : l.split);
+  const at = (e: { clientX: number; clientY: number }) => {
+    const r = box.current!.getBoundingClientRect();
+    const x = side ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
+    return Math.min(0.8, Math.max(0.25, x));
+  };
+  const save = (v: number) => putShare(side ? { side: v } : { split: v });
+  return (
+    <div
+      ref={box}
+      className={'work' + (watching ? ' watching' : '') + (side ? ' side' : '') + (l.collapsed ? ' folded' : '')}
+      style={watching && !l.collapsed ? ({ '--share': frac } as CSSProperties) : undefined}
+    >
+      {watching && (
+        <Watch
+          c={c}
+          collapsed={l.collapsed}
+          side={side}
+          fold={collapsed => putShare({ collapsed })}
+          turn={() => putShare({ mode: side ? 'stack' : 'side' })}
+        />
+      )}
+      {watching && !l.collapsed && (
+        <div
+          className="divider"
+          role="separator"
+          tabIndex={0}
+          aria-orientation={side ? 'vertical' : 'horizontal'}
+          aria-label={t('scr.divider')}
+          aria-valuemin={25}
+          aria-valuemax={80}
+          aria-valuenow={Math.round(frac * 100)}
+          onPointerDown={e => {
+            (e.target as HTMLElement).setPointerCapture(e.pointerId);
+            setDrag(at(e));
+          }}
+          onPointerMove={e => drag !== undefined && setDrag(at(e))}
+          onPointerUp={e => {
+            if (drag === undefined) return;
+            save(at(e));
+            setDrag(undefined);
+          }}
+          onLostPointerCapture={() => setDrag(undefined)}
+          onDoubleClick={() => save(side ? defaultShare.side : defaultShare.split)}
+          onKeyDown={e => {
+            const k = side ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+            const d = e.key === k[0] ? -0.05 : e.key === k[1] ? 0.05 : 0;
+            if (!d) return;
+            e.preventDefault();
+            save(Math.min(0.8, Math.max(0.25, frac + d)));
+          }}
+        />
+      )}
+      <div className="convo">{children}</div>
+    </div>
+  );
+}
+
+/** The pictures that were chosen. */
+function Watch({
+  c,
+  collapsed,
+  side,
+  fold,
+  turn,
+}: {
+  c: Call;
+  collapsed: boolean;
+  side: boolean;
+  fold: (collapsed: boolean) => void;
+  turn: () => void;
+}) {
   const t = useT(),
     [own, setOwn] = useState<string[]>([]),
     [full, setFull] = useState(false),
+    [pip, setPip] = useState<string>(),
     box = useRef<HTMLDivElement>(null),
+    videos = useRef(new Map<string, HTMLVideoElement>()),
+    refs = useRef(new Map<string, (v: HTMLVideoElement | null) => void>()),
     seen = c.shows.filter(x => x.watching),
-    rest = c.shows.filter(x => !x.watching),
     peek = !!c.show?.peek;
+  useEffect(() => {
+    const out = () => setPip(undefined);
+    document.addEventListener('leavepictureinpicture', out, true);
+    return () => {
+      document.removeEventListener('leavepictureinpicture', out, true);
+      if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => {});
+    };
+  }, []);
+  const togglePip = async (id: string) => {
+    if (pip === id) {
+      await document.exitPictureInPicture().catch(() => {});
+      return;
+    }
+    const v = videos.current.get(id);
+    if (!v) return;
+    try {
+      await v.requestPictureInPicture();
+      setPip(id);
+    } catch {
+      app.toast('scr.pip.no', 'bad');
+    }
+  };
+  const keep = (id: string) => {
+    let f = refs.current.get(id);
+    if (!f)
+      refs.current.set(
+        id,
+        (f = (v: HTMLVideoElement | null) => {
+          if (v) videos.current.set(id, v);
+          else videos.current.delete(id);
+        }),
+      );
+    return f;
+  };
   useEffect(() => {
     const f = () => setFull(document.fullscreenElement === box.current && !!box.current);
     document.addEventListener('fullscreenchange', f);
@@ -454,6 +648,21 @@ export function Watch({ c }: { c: Call }) {
         )}
         {where === 'here' && (
           <>
+            {pipOk && (
+              <IconBtn
+                n="pip"
+                s={17}
+                label={t(pip === id ? 'scr.pip.off' : 'scr.pip')}
+                on={pip === id}
+                onClick={() => void togglePip(id)}
+              />
+            )}
+            {!full && (
+              <>
+                <IconBtn n={side ? 'rows' : 'side'} s={17} label={t(side ? 'scr.stack' : 'scr.side')} onClick={turn} />
+                <IconBtn n="min" s={17} label={t('scr.fold')} onClick={() => fold(true)} />
+              </>
+            )}
             {!full && !touch && <IconBtn n="popout" s={17} label={t('scr.own')} onClick={() => setOwn([...own, id])} />}
             <IconBtn
               n={full ? 'shrink' : 'expand'}
@@ -467,22 +676,26 @@ export function Watch({ c }: { c: Call }) {
       </div>
     );
   };
+  const names = [...(peek ? [t('scr.mine.short')] : []), ...seen.map(x => app.nameOf(x.id))].join(', ');
   return (
     <>
-      {rest.map(x => (
-        <div key={x.id} className="strip showcard">
-          <Face p={app.look(x.id)} size={32} />
-          <span className="txt">
-            {t('scr.shows', { a: app.nameOf(x.id), b: t('scr.' + x.kind).toLocaleLowerCase() })}
-          </span>
-          <button className="btn main" onClick={() => app.watch(x.id, true)}>
-            <I n="screen" s={18} />
-            {t('scr.watch')}
+      {collapsed && (
+        <div className="watchbar">
+          <I n="screen" s={18} />
+          <span className="txt">{t('scr.folded', { a: names })}</span>
+          {pip && <small>{t('scr.pip.on')}</small>}
+          <button className="btn soft" onClick={() => fold(false)}>
+            <I n="expand" s={17} />
+            {t('scr.unfold')}
           </button>
         </div>
-      ))}
+      )}
       {(!!seen.length || peek) && (
-        <div ref={box} className={'watch' + (full ? ' full' : '')} data-n={Math.min(4, seen.length + +peek)}>
+        <div
+          ref={box}
+          className={'watch' + (full ? ' full' : '') + (collapsed ? ' hidden' : '')}
+          data-n={Math.min(4, seen.length + +peek)}
+        >
           {peek && (
             <div className="scr mine" onDoubleClick={() => void (full ? document.exitFullscreen() : fill(box.current))}>
               <Mine />
@@ -525,7 +738,15 @@ export function Watch({ c }: { c: Call }) {
                 fill={() => fill(box.current)}
                 own={() => setOwn([...own, x.id])}
               >
-                <Screen id={x.id} sound />
+                <Screen id={x.id} sound video={keep(x.id)} />
+                {pip === x.id && (
+                  <div className="pipped">
+                    <p className="sub">{t('scr.pip.on')}</p>
+                    <button className="btn soft" onClick={() => void togglePip(x.id)}>
+                      {t('scr.back')}
+                    </button>
+                  </div>
+                )}
                 {tools(x.id, 'here')}
               </Shown>
             ),

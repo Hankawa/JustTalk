@@ -1,0 +1,318 @@
+/* The in-game overlay windows (hud.tsx). Transparent pages; everything drawn stays readable over any game: dark translucent backs,
+   white text with a thin shadow. Coral marks who is speaking, as everywhere in JustChat. */
+html,
+body,
+#root {
+  background: transparent !important;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+}
+body.hud {
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.4;
+  user-select: none;
+  text-shadow: 0 1px 2px #0009;
+}
+.pinned {
+  display: inline-block;
+  padding: 3px;
+}
+.hvoice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.hp {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 300px;
+  padding: 3px 12px 3px 3px;
+  border-radius: 999px;
+  background: rgb(14 14 22 / 0.74);
+}
+.hp .hface {
+  display: inline-flex;
+  border-radius: 50%;
+  transition: box-shadow 0.12s;
+}
+.hp.talking .hface {
+  box-shadow:
+    0 0 0 2px rgb(14 14 22),
+    0 0 0 4.5px var(--brand);
+}
+.hp b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.hvoice.s .hp b {
+  font-size: 12.5px;
+}
+.hvoice.l .hp b {
+  font-size: 16px;
+}
+.hp.talking b {
+  color: #fff;
+}
+.hp:not(.talking) b {
+  color: #e6e6ef;
+}
+.hp.muted .i {
+  color: #ff8f86;
+  flex: none;
+}
+.hchat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgb(14 14 22 / 0.74);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.pinned .hchat {
+  justify-content: flex-end;
+}
+.hm b {
+  color: hsl(var(--h) 85% 76%);
+  font-weight: 600;
+}
+.hm.mine b {
+  color: #cfd2e6;
+}
+.hm small {
+  color: #fffb;
+  font-size: 0.86em;
+}
+
+/* the interactive layer */
+.hub {
+  position: fixed;
+  inset: 0;
+  background: rgb(8 8 14 / 0.46);
+  user-select: none;
+}
+.hbar {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 40px);
+  padding: 8px;
+  border-radius: 18px;
+  background: rgb(22 22 32 / 0.94);
+  box-shadow: 0 10px 40px #0008;
+  text-shadow: none;
+}
+.hname {
+  padding: 0 10px 0 8px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hctl {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 74px;
+  padding: 7px 8px 6px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.07);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+.hctl:hover:enabled {
+  background: rgb(255 255 255 / 0.15);
+}
+.hctl.off {
+  color: #ff9d94;
+}
+.hctl.danger {
+  background: #c22f3c;
+}
+.hctl.danger:hover {
+  background: #d63a48;
+}
+.hctl:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.hsep {
+  width: 1px;
+  align-self: stretch;
+  margin: 4px 2px;
+  background: rgb(255 255 255 / 0.12);
+}
+.hback {
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--brand);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hbox {
+  position: absolute;
+  border-radius: 14px;
+  background: rgb(22 22 32 / 0.9);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.12),
+    0 10px 36px #0007;
+}
+.hbox.off {
+  opacity: 0.6;
+}
+.hbox.off .hhead b::after {
+  content: ' ·';
+}
+.hhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 8px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+  font-size: 13px;
+  cursor: grab;
+  touch-action: none;
+}
+.hhead:active {
+  cursor: grabbing;
+}
+.hhead b {
+  flex: 1;
+  white-space: nowrap;
+}
+.hhead .i {
+  color: #fff8;
+  flex: none;
+}
+.hop input {
+  width: 72px;
+  accent-color: var(--brand);
+}
+.hpin {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: #fff8;
+  cursor: pointer;
+}
+.hpin:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+.hpin.on {
+  color: #fff;
+}
+.hpin.on .i {
+  color: var(--brand);
+}
+.hbox.voice > div {
+  padding: 10px;
+}
+.hbox.voice .hp {
+  background: rgb(255 255 255 / 0.06);
+}
+.hbox.cc {
+  min-width: 380px;
+  max-width: 70vw;
+}
+.hcc {
+  display: grid;
+  gap: 4px;
+  padding: 10px 16px;
+  text-align: center;
+  font-weight: 600;
+}
+.hcc b {
+  color: hsl(var(--h) 85% 80%);
+  font-size: 0.75em;
+}
+.hdim {
+  color: #fff9;
+  font-weight: 400;
+}
+.hchat.open {
+  border-radius: 0;
+  background: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  user-select: text;
+}
+.hchat.open > :first-child {
+  margin-top: auto;
+}
+.hsend {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+.hsend input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.08);
+  color: #fff;
+  outline: none;
+}
+.hsend input:focus {
+  box-shadow: 0 0 0 2px var(--brand);
+}
+.hsend button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  border-radius: 10px;
+  background: var(--brand);
+  color: #fff;
+  cursor: pointer;
+}
+.hsend button:disabled {
+  background: rgb(255 255 255 / 0.1);
+  color: #fff6;
+  cursor: default;
+}
+.hgrow {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(
+    135deg,
+    transparent 55%,
+    #fff6 55% 62%,
+    transparent 62% 72%,
+    #fff6 72% 79%,
+    transparent 79%
+  );
+}
+.hhint {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.45);
+  color: #fffc;
+  font-size: 13px;
+  white-space: nowrap;
+}

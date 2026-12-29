@@ -243,6 +243,9 @@ try {
   await b.shot('scr-two');
   await d.shot('scr-both');
   // ---- only what is needed
+  // a large place first: how large the tile is depends on the window and the layout (0.7.6 gives the conversation more room)
+  await b.page.evaluate(`window.__jt.screens.size('${dpk}',1280,720)`);
+  await sleep(3500);
   const big = (await stats(d, await b.state(s => s.me.pk))).out;
   await b.page.evaluate(`window.__jt.screens.size('${dpk}',320,180)`);
   await sleep(3500);

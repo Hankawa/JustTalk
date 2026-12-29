@@ -269,7 +269,7 @@ await shot('add', async () => {
 await esc();
 await shot('newgroup', () => p.locator('.tile').nth(3).click());
 await esc();
-const tabs = ['me', 'id', 'lang', 'voice', 'audio', 'general', 'ai', 'net', 'priv', 'about'];
+const tabs = ['me', 'id', 'lang', 'cc', 'hud', 'voice', 'audio', 'general', 'ai', 'net', 'priv', 'about'];
 if (!only.length || only.some(o => o.startsWith('set-'))) {
   await set({
     update: {

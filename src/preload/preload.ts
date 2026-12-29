@@ -21,6 +21,13 @@ contextBridge.exposeInMainWorld('jt', {
     shortcut: call('cc:shortcut'),
     displays: call('cc:displays'),
   },
+  hud: {
+    frame: (data: unknown) => ipcRenderer.send('hud:frame', data),
+    acts: on('hud:act'),
+    shortcut: call('hud:shortcut'),
+    open: on('hud:open'),
+    toggle: () => ipcRenderer.send('hud:toggle'),
+  },
   load: call('store:all'),
   save: call('store:set'),
   log: call('app:log'),

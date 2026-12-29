@@ -28,6 +28,14 @@ await Promise.all([
     entryPoints: ['src/preload/overlay.ts'],
     outfile: 'dist/overlay.cjs',
   }),
+  build({
+    ...common,
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+    entryPoints: ['src/preload/hud.ts'],
+    outfile: 'dist/hud.cjs',
+  }),
   build({ ...node, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.cjs' }),
   build({ ...node, entryPoints: ['src/engine/host.ts'], outfile: 'dist/engine.cjs' }),
   build({ ...node, entryPoints: ['src/capture/host.ts'], outfile: 'dist/capture.cjs' }),
@@ -46,11 +54,12 @@ await Promise.all([
     target: 'chrome138',
     jsx: 'automatic',
     define: { 'process.env.NODE_ENV': prod ? '"production"' : '"development"' },
-    entryPoints: { ui: 'src/renderer/ui.tsx' },
+    entryPoints: { ui: 'src/renderer/ui.tsx', hud: 'src/hud/hud.tsx' },
     outdir: 'dist',
   }),
 ]);
 fs.copyFileSync('src/renderer/overlay.html', 'dist/overlay.html');
+fs.copyFileSync('src/hud/hud.html', 'dist/hud.html');
 fs.copyFileSync('src/renderer/index.html', 'dist/index.html');
 fs.copyFileSync('resources/logo.svg', 'dist/logo.svg');
 fs.cpSync('resources/voices', 'dist/voices', { recursive: true }); // samples of the generic voices (shared/voices.ts)

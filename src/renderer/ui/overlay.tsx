@@ -62,11 +62,15 @@ export function useOverlay(s: State) {
         playing,
       );
       if (!rows.length && feedback > now) {
-        api!.show({ style: p, rows: [{ main: (p.on ? '✓ ' : '× ') + title, name: '', hue: 0, sub: '' }] });
+        api!.show({
+          style: p,
+          look: s.set.captions,
+          rows: [{ main: (p.on ? '✓ ' : '× ') + title, name: '', hue: 0, sub: '' }],
+        });
         timer = setTimeout(paint, feedback - now);
         return;
       }
-      api!.show(p.on ? { style: p, rows } : null);
+      api!.show(p.on ? { style: p, look: s.set.captions, rows } : null);
       if (isFinite(wake)) timer = setTimeout(paint, Math.max(1, wake - now));
     }
     paint();
@@ -83,7 +87,7 @@ export function useOverlay(s: State) {
       clearTimeout(timer);
       if (watch) clearInterval(watch);
     };
-  }, [api, title, tail, feedback, c?.since, lines, p, s.me.pk, s.set.blocked, hush?.join()]);
+  }, [api, title, tail, feedback, c?.since, lines, p, s.set.captions, s.me.pk, s.set.blocked, hush?.join()]);
 }
 
 export function OverlayButton() {
@@ -118,6 +122,7 @@ export function OverlaySettings() {
       other = s.set.ui === 'en' ? '准备好了吗？' : 'Ready to go?';
     jt.overlay?.show({
       style: p,
+      look: s.set.captions,
       rows: [
         {
           name: p.names ? 'Mika' : '',
@@ -127,7 +132,7 @@ export function OverlaySettings() {
         },
       ],
     });
-  }, [p, preview, !!s.call, t('cc.sample')]);
+  }, [p, preview, !!s.call, t('cc.sample'), s.set.captions]);
   useEffect(() => {
     if (s.call || !p.on) test(false);
     if (preview && !s.call && p.on) return () => jt.overlay?.show(null);
