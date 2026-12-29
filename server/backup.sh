@@ -29,8 +29,9 @@ ls -1d backups/*/ | sort | head -n -30 | xargs -r rm -rf --
 copy=$(sed -n 's/^BACKUP_COPY=//p' env 2>/dev/null | tail -1)
 if [ -n "$copy" ] && [ -d "$(dirname "$copy")" ]; then
   mkdir -p "$copy/$stamp"
-  # the second disk may be NTFS, which keeps no owners and lets everybody read: plain copies, and no secrets (env, the push key)
-  for f in "$dir"/*; do case "$(basename "$f")" in env | vapid.json) ;; *) cp "$f" "$copy/$stamp/" ;; esac; done
+  # the second disk may be NTFS, which keeps no owners and lets everybody read: plain copies, and no secrets (env, the push key).
+  # keep/ is a folder (only ciphertext): -r, as hard links cannot cross disks (12-21..12-29 plain cp stopped at it, so these copies were empty)
+  for f in "$dir"/*; do case "$(basename "$f")" in env | vapid.json) ;; *) cp -r "$f" "$copy/$stamp/" ;; esac; done
   ls -1d "$copy"/*/ | sort | head -n -30 | xargs -r rm -rf --
 fi
 echo "backup $stamp: $(ls "$dir" | wc -l) files, $(du -sh "$dir" | cut -f1)"
