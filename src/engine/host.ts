@@ -94,6 +94,7 @@ function attach(port: any) {
   });
   const mine = new Set<string>();
   port.on('message', async ({ data: m }: any) => {
+    if (!m) return; // a message the port could not carry (a transferred buffer)
     if (m.push) {
       engine.pushAudio(m.push, m.pcm);
       return;

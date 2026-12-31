@@ -372,7 +372,8 @@ export class EngineClient {
   }
   /** a voice message's words (16 kHz); empty when nothing here can recognise them */
   transcribe(pcm: Float32Array, langs: Lang[]) {
-    return this.call<{ text: string; lang?: Lang }>('transcribe', { pcm, langs }, undefined, [pcm.buffer]);
+    // copied, not transferred: the engine's MessagePortMain only carries ports, and a transferred buffer arrives as an empty message
+    return this.call<{ text: string; lang?: Lang }>('transcribe', { pcm, langs });
   }
   voiceFromCall(pcm: Float32Array) {
     return this.call<VoiceProfile | undefined>('voiceFromCall', { pcm });

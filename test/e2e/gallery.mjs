@@ -288,6 +288,17 @@ if (!only.length || only.some(o => o.startsWith('set-'))) {
     await p.locator('.settings form.field input[type=password]').scrollIntoViewIfNeeded();
   });
   await p.evaluate(() => window.__jt.setSetting({ live: false }));
+  // low latency on this computer (experimental, 0.7.8): off below Gemini's, then switched on (here without a graphics card)
+  const simulLabel = JSON.parse(fs.readFileSync(path.join('src/renderer/locales', ui + '.json'), 'utf8')).simul;
+  await shot('set-lang-simul', async () => {
+    await p.locator('.settings nav button').nth(2).click();
+    await p.getByText(simulLabel, { exact: true }).first().scrollIntoViewIfNeeded();
+  });
+  await shot('set-lang-simul-on', async () => {
+    await p.evaluate(() => window.__jt.setSetting({ simul: true }));
+    await p.getByText(simulLabel, { exact: true }).first().scrollIntoViewIfNeeded();
+  });
+  await p.evaluate(() => window.__jt.setSetting({ simul: false }));
   // many languages: all of them a search away, experimental ones apart
   await shot('set-lang-find', async () => {
     await p.locator('.settings nav button').nth(2).click();
