@@ -13,7 +13,7 @@ import { recogniser, settled, Tongues, unprompted, type Hear } from './asr.ts';
 import type { HearOpts } from './speech.ts';
 import { FAST, SLOW, Segmenter, type Pace } from './segmenter.ts';
 import { Translator, type Tone, type Turn } from './mt.ts';
-import { Speaker, blend, validProfile, type VoiceProfile, WorldSpeaker } from './tts.ts';
+import { PacedSpeaker, Speaker, blend, validProfile, type PacedFeed, type VoiceProfile, WorldSpeaker } from './tts.ts';
 import { ModelStore } from './models.ts';
 import { Lore, askName, whereFrom } from './lore.ts';
 import { GLOSS } from '../shared/lexicon.ts';
@@ -64,6 +64,9 @@ export function prepareVoiceClip(p: Float32Array): Float32Array {
   const g = Math.min(8, 10 ** ((-22 - rmsDb(x)) / 20), 0.95 / Math.max(pk, 0.01));
   return x.map(v => Math.max(-1, Math.min(1, v * g)));
 }
+/** which paced voice: Chinese and English targets (the adapter the owner tested in the lab), or the eight-language one */
+export type SimulVariant = 'zhen' | 'ml';
+const SIMUL_VOICE: Record<SimulVariant, string> = { zhen: 'simul-voice-zhen', ml: 'simul-voice-ml' };
 const median = (x: number[]) => [...x].sort((a, b) => a - b)[x.length >> 1] ?? 0;
 const bare = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 export class Engine extends EventEmitter {
@@ -84,6 +87,11 @@ export class Engine extends EventEmitter {
   private extra?: NativeServer;
   private worldTts?: WorldSpeaker;
   private wantWorld = false;
+  /** simultaneous interpretation (experimental, 0.7.8): its voice server, and whether the translator carries the prefix adapter */
+  private paced?: NativeServer;
+  private pacedTts?: PacedSpeaker;
+  private simulWant?: SimulVariant;
+  private mindLora = false;
   /** Real sentences tell more than a test at some other moment: which voice is falling behind right now. */
   private slow = { first: false, world: false };
   /** sentences being spoken right now, per voice server */
@@ -113,16 +121,19 @@ export class Engine extends EventEmitter {
       translate: st(this.mind),
       speak: st(this.mouth),
       world: st(this.extra),
+      simul: st(this.paced),
       device: this.gpu ? this.gpu.name : 'CPU',
       onGpu: !!this.gpu,
       cpuStages: this.gpu ? [...this.cpuStages] : [],
       gpus: this.gpus,
       gpuIssue: this.gpuCheck?.issue,
       nvidiaVisible: this.gpuCheck?.nvidiaVisible,
-      errors: [this.ear, this.mind, this.mouth, this.extra].flatMap(s => (s?.state === 'failed' ? [s.lastError] : [])),
+      errors: [this.ear, this.mind, this.mouth, this.extra, this.paced].flatMap(s =>
+        s?.state === 'failed' ? [s.lastError] : [],
+      ),
       slow: this.slow.first || this.slow.world,
       probe: this.probeResult,
-      pids: [this.ear, this.mind, this.mouth, this.extra].flatMap(s => (s?.pid ? [s.pid] : [])),
+      pids: [this.ear, this.mind, this.mouth, this.extra, this.paced].flatMap(s => (s?.pid ? [s.pid] : [])),
       ...(this.moves.length ? { moves: this.moves.slice(-6) } : {}),
     };
   }
@@ -330,6 +341,8 @@ export class Engine extends EventEmitter {
         '--no-webui',
         '--spec-type', // accepts guesses, see native/patch-llama.mjs
         'ngram-simple',
+        // simultaneous interpretation: the prefix adapter at weight 0 unless a request asks for it, so every other translation stays the plain model's
+        ...(this.mindLora ? ['--lora', this.models.path('simul-mt'), '--lora-init-without-apply'] : []),
         ...(g ? ['-ngl', '99', '--device', `Vulkan${g.index}`, ...READ_ONCE] : ['-ngl', '0', '--device', 'none']),
       ],
     };
@@ -575,6 +588,82 @@ export class Engine extends EventEmitter {
     this.again[k] = undefined;
     this.changed();
   }
+  /** Simultaneous interpretation (experimental, 0.7.8), only on a graphics card and only while switched on: a second voice server for text that is
+   *  still arriving (about 1 GB), and the translator restarted with the prefix adapter. Off stops the one and restarts the other without it. */
+  async setSimul(variant: SimulVariant | undefined) {
+    if (variant && (!this.gpu || !this.models.ready(['simul-mt', SIMUL_VOICE[variant], 'tts-codec'])))
+      variant = undefined;
+    if (this.simulWant === variant && (!variant || this.paced)) return this.paced?.state === 'ready';
+    const old = this.paced;
+    this.simulWant = variant;
+    this.paced = this.pacedTts = undefined;
+    await old?.stop();
+    if (this.mindLora !== !!variant) {
+      this.mindLora = !!variant;
+      const m = this.mind;
+      if (m) {
+        await m.stop();
+        if (this.mind === m) await m.start().catch(e => this.emit('fault', String(e?.message ?? e)));
+      }
+    }
+    if (variant && this.gpu && this.simulWant === variant) {
+      const g = this.gpu,
+        p = (this.paced = new NativeServer(
+          {
+            name: 'paced',
+            env: this.driverEnv(g),
+            exe: path.join(this.o.nativeDir, 'llama', 'tts-server.exe'),
+            cwd: path.join(this.o.nativeDir, 'llama'),
+            args: port => [
+              '--model',
+              this.models.path(SIMUL_VOICE[variant]),
+              '--codec',
+              this.models.path('tts-codec'),
+              '--port',
+              String(port),
+              '--device',
+              `Vulkan${g.index}`,
+              '--max-batch',
+              '1',
+            ],
+          },
+          this.o.logDir,
+          this.changed,
+        ));
+      this.pacedTts = new PacedSpeaker(
+        () => p.base,
+        () => p.token,
+      );
+      await p.start().catch(e => this.emit('fault', String(e?.message ?? e)));
+    }
+    this.changed();
+    return this.paced?.state === 'ready';
+  }
+  /** A translation of what has been said so far that continues `forced`, with the prefix adapter at weight `lora`. */
+  prefix(text: string, to: Lang, forced: string, lora: number) {
+    if (!this.mt || this.mind?.state !== 'ready') return Promise.reject(new Error('translate-unavailable'));
+    return this.mt.prefix(text, to, forced, this.mindLora ? lora : 0);
+  }
+  /** Streams the voice of a paced utterance; the rest of its text, its end and how far it may run ahead come through pacedFeed. */
+  async pacedSpeak(r: { id: string; text: string; spk?: string }, onAudio: (pcm: Int16Array) => void) {
+    if (!this.pacedTts || this.paced?.state !== 'ready') throw new Error('voice-unavailable');
+    if (r.spk && !validProfile({ v: 2, id: 'paced', spk: r.spk })) throw new Error('invalid-voice');
+    const ac = new AbortController();
+    this.aborts.set(r.id, ac);
+    let n = 0;
+    try {
+      for await (const c of this.pacedTts.speak({ ...r, signal: ac.signal })) {
+        n += c.length;
+        onAudio(c);
+      }
+    } finally {
+      this.aborts.delete(r.id);
+    }
+    return { seconds: n / RATE };
+  }
+  pacedFeed(id: string, f: PacedFeed) {
+    return this.pacedTts ? this.pacedTts.feed(id, f) : Promise.resolve(undefined);
+  }
   /** The extra voice takes 3 GB of graphics memory, so it runs only while somebody here listens in one of its languages. */
   async setWorld(on: boolean) {
     if (this.wantWorld === on) return;
@@ -638,8 +727,9 @@ export class Engine extends EventEmitter {
     this.gpuWatch.stop();
     this.gov = undefined;
     if (this.moving instanceof NativeServer) void this.moving.stop();
-    await Promise.all([this.ear, this.mind, this.mouth, this.extra].map(s => s?.stop()));
-    this.ear = this.mind = this.mouth = this.extra = undefined;
+    await Promise.all([this.ear, this.mind, this.mouth, this.extra, this.paced].map(s => s?.stop()));
+    this.ear = this.mind = this.mouth = this.extra = this.paced = undefined;
+    this.pacedTts = undefined;
     this.worldTts = undefined;
     this.mt = undefined;
     this.tts = undefined;
@@ -769,10 +859,17 @@ export class Engine extends EventEmitter {
       who,
     ); // ids keep rising across restarts, so listeners never mistake new speech for a repeat
     seg.pace = this.speechPace;
+    seg.quickParts = this.quickParts;
     this.streams.set(id, { who, seg, base, drained: () => delivery });
     return true;
   }
   private speechPace: Pace = 'auto';
+  private quickParts = false;
+  /** captions every 0.3 s while somebody listens with simultaneous interpretation */
+  setQuickParts(on: boolean) {
+    this.quickParts = on;
+    for (const s of this.streams.values()) s.seg.quickParts = on;
+  }
   setPace(p: unknown) {
     this.speechPace = p === 'quick' || p === 'whole' ? p : 'auto';
     for (const s of this.streams.values()) s.seg.pace = this.speechPace;

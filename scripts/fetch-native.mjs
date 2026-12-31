@@ -99,6 +99,10 @@ if (process.argv.includes('--build-tts')) {
   execFileSync(process.execPath, [path.join(ROOT, 'native/patch-qwentts.mjs'), path.join(src, 'qwentts.cpp')], {
     stdio: 'inherit',
   });
+  // paced text (0.7.8): JustChat core technology, GPL-3.0-or-later OR commercial (src/core/README.md)
+  execFileSync(process.execPath, [path.join(ROOT, 'native/core/patch-paced.mjs'), path.join(src, 'qwentts.cpp')], {
+    stdio: 'inherit',
+  });
   execFileSync(
     'powershell',
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'native/build-tts.ps1'), src],

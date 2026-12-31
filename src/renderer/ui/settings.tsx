@@ -117,6 +117,45 @@ export function LangPick() {
   );
 }
 
+/** Low latency on this computer (experimental, 0.7.8): simultaneous interpretation with this computer's own models (net/simul.ts). It needs the desktop
+ *  program and a graphics card; the browser version shows where it is available instead (docs/WEB.md). */
+function SimulSetting() {
+  const s = useApp(),
+    t = useT(),
+    pack = usePack();
+  if (jt.web)
+    return (
+      <div className="stack">
+        <Switch label={t('simul')} hint={t('simul.d')} on={false} set={() => {}} disabled />
+        <p className="sub">{t('simul.web')}</p>
+      </div>
+    );
+  const gpu = !!s.engine?.onGpu,
+    lang = !!app.simulVariant(),
+    have = app.simulModelsReady(),
+    busy = !!s.fetching?.some(id => id.startsWith('simul-'));
+  return (
+    <>
+      <Switch label={t('simul')} hint={t('simul.d')} on={s.set.simul} set={v => app.setSetting({ simul: v })} />
+      {s.set.simul && !gpu && <p className="sub">{t('simul.gpu')}</p>}
+      {s.set.simul && gpu && !lang && <p className="sub">{t('simul.lang')}</p>}
+      {s.set.simul && gpu && lang && !have && (
+        <div className="note">
+          <p>{t('simul.get', { a: GB(app.simulFiles().reduce((n, m) => n + m.bytes, 0)) })}</p>
+          {!busy && (
+            <button type="button" className="btn soft" onClick={() => void pack.run(() => app.downloadSimul())}>
+              <I n="down" s={17} />
+              {t('download')}
+            </button>
+          )}
+          {busy && <p className="sub">{t('simul.starting')}</p>}
+          {pack.err && <p className="warn">{pack.err}</p>}
+        </div>
+      )}
+      {s.set.simul && gpu && lang && have && !s.simulReady && <p className="sub">{t('simul.starting')}</p>}
+    </>
+  );
+}
 /** Low latency (experimental, 0.7.3): Google Gemini Live Translate with the person's own key (renderer/live-translate.ts). */
 function LiveSetting() {
   const s = useApp(),
@@ -232,6 +271,8 @@ function searchEntries(s: ReturnType<typeof useApp>): Record<Tab, (SearchEntry |
       ['tone', 'tone.casual', 'tone.polite'],
       !web && ['pace', 'pace.quick', 'pace.whole', 'pace.d', 'pace.search'],
       ['mirror.set', 'mirror.set.d'],
+      ['live', 'live.d'],
+      ['simul', 'simul.d', 'simul.search'],
       'uilang',
     ],
     cc: [
@@ -422,6 +463,8 @@ export function SettingsView({ tab: first, close }: { tab: string; close: () => 
         <p className="sub">{t('translation.mode.d')}</p>
         <hr />
         <LiveSetting />
+        <hr />
+        <SimulSetting />
         {!jt.web && (
           <>
             <hr />
@@ -773,13 +816,17 @@ function Engine() {
     verdict = engineVerdict(e),
     pack = usePack(),
     [imp, setImp] = useState(''),
+    // simultaneous interpretation: listed once something of it is here, so its two gigabytes can be deleted
+    simulHere = filesFor(['simul']).filter(m => s.models.find(x => x.id === m.id)?.status === 'ready'),
     all: Stage[] = [
       'hear',
       'translate',
       'speak',
       ...(needsWorld(s) || app.stageReady('world') ? (['world'] as const) : []),
+      ...(simulHere.length ? (['simul'] as const) : []),
     ];
   const st = (g: Stage): string => {
+    if (g === 'simul') return e?.simul === 'ready' || e?.simul === 'failed' ? e.simul : 'idle';
     if (!app.stageReady(g)) return 'missing';
     const v = e?.[g];
     if (v === 'ready' || v === 'failed') return v;
@@ -811,7 +858,7 @@ function Engine() {
             <span className="txt">
               <b>{t('st.' + g)}</b>
               <small>
-                {filesFor([g], app.lite)
+                {(g === 'simul' ? simulHere : filesFor([g], app.lite))
                   .filter(m => !/-(audio|codec)$/.test(m.id))
                   .map(m => (
                     <a
@@ -827,7 +874,7 @@ function Engine() {
                     </a>
                   ))}
                 {' · '}
-                {GB(bytesOf([g]))}
+                {GB(g === 'simul' ? simulHere.reduce((n, m) => n + m.bytes, 0) : bytesOf([g]))}
               </small>
             </span>
             <em className={st(g)}>{t('ai.' + st(g))}</em>

@@ -1,0 +1,201 @@
+// Simultaneous interpretation (net/simul.ts) against a stand-in translator and voice server. Invented sentences, no real speech.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  Simul,
+  units,
+  lcp,
+  isFunc,
+  boundNext,
+  syllables,
+  simulPair,
+  simulVariant,
+  type SimulStart,
+} from '../../src/core/simul.ts';
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+// Chinese source, English target: every source character becomes one word, so prefixes translate consistently
+const WORD: Record<string, string> = {
+  我: 'I',
+  们: 'all',
+  明: 'tomorrow',
+  天: 'day',
+  下: 'in the',
+  午: 'afternoon',
+  三: 'three',
+  点: "o'clock",
+  在: 'at',
+  车: 'the',
+  站: 'station',
+  见: 'will',
+  面: 'meet',
+};
+const en = (zh: string) =>
+  [...zh]
+    .map(c => WORD[c])
+    .filter(Boolean)
+    .join(' ');
+function rig(o: { endless?: boolean } = {}) {
+  const log: { op: string; text?: string; final?: boolean; stop?: boolean }[] = [],
+    played: { pcm: number; rate: number }[] = [];
+  let pushed = 0,
+    firstPush = 0,
+    opened = 0;
+  const sessions = new Map<string, { words: string[]; final: boolean; allow: number; stop: boolean; step: number }>();
+  const ai = {
+    prefix: async (text: string, to: string, forced: string) => {
+      await sleep(5);
+      const src = text.replace(/……$/, '');
+      const out = en(src) + (text.endsWith('……') ? '...' : '.');
+      return out.startsWith(forced.trim()) ? out : forced + out;
+    },
+    paced: async (r: { id: string; text: string }, onAudio: (p: Int16Array) => void) => {
+      opened++;
+      log.push({ op: 'open', text: r.text });
+      const s = { words: r.text.trim().split(/\s+/), final: false, allow: 8, stop: false, step: 0 };
+      sessions.set(r.id, s);
+      let spoken = 0,
+        quiet = 0;
+      // 10 ms per 80 ms frame: much faster than real time, so only the allowance keeps it near the listener
+      for (;;) {
+        if (s.stop) break;
+        if (s.step >= s.allow) {
+          await sleep(5);
+          continue;
+        }
+        const frame = new Int16Array(1920);
+        const say = spoken < s.words.length * 3;
+        if (say) {
+          for (let i = 0; i < frame.length; i++) frame[i] = Math.round(Math.sin(i / 7) * 6000);
+          spoken++;
+        } else if (s.final) quiet++;
+        onAudio(frame);
+        s.step++;
+        if (s.final && !say && quiet > (o.endless ? 1e9 : 3)) break; // a voice that ends by itself (end of speech)
+        if (s.step > 900) break;
+        await sleep(10);
+      }
+      sessions.delete(r.id);
+    },
+    feed: async (id: string, f: { text?: string; final?: boolean; allow?: number; stop?: boolean }) => {
+      const s = sessions.get(id);
+      if (!s) return undefined;
+      if (f.text) {
+        s.words.push(...f.text.trim().split(/\s+/));
+        log.push({ op: 'text', text: f.text });
+      }
+      if (f.final) {
+        s.final = true;
+        log.push({ op: 'final', final: true });
+      }
+      if (f.stop) {
+        s.stop = true;
+        log.push({ op: 'stop', stop: true });
+      }
+      if (f.allow !== undefined) s.allow = f.allow;
+      return { step: s.step, nxt: s.words.length + 2, eos: s.final ? s.words.length * 3 : -1 };
+    },
+  };
+  const io = {
+    play: (_who: string, _clip: string, pcm: Int16Array | null, _line: string, rate: number) => {
+      if (!pcm) return;
+      if (!firstPush) firstPush = performance.now();
+      pushed += pcm.length / 24000;
+      played.push({ pcm: pcm.length, rate });
+    },
+    backlog: () => (firstPush ? Math.max(0, pushed - (performance.now() - firstPush) / 1000) : 0),
+  };
+  const sim = new Simul(ai, io);
+  const start = (seq = 0): SimulStart => ({
+    key: `a:1:${seq}>en`,
+    who: 'a',
+    line: `a:1:${seq}`,
+    order: 1000 + seq,
+    from: 'zh',
+    to: 'en',
+    t0: performance.now(),
+  });
+  return { sim, log, played, start, opened: () => opened };
+}
+
+test('the voice starts while the sentence is still spoken, from what two translations agree on', async () => {
+  const r = rig(),
+    src = '我们明天下午三点在车站见面';
+  for (let i = 4; i <= src.length; i++) {
+    r.sim.partial(r.start(), src.slice(0, i));
+    await sleep(60);
+  }
+  // spoken before the end of the sentence
+  assert.equal(r.opened(), 1, JSON.stringify(r.log));
+  const done = r.sim.finish(
+    r.start(),
+    src + '。',
+    Promise.resolve('We will meet at the station at three tomorrow afternoon.'),
+  );
+  assert.equal(await done, true);
+  const said = r.log
+    .filter(x => x.text)
+    .map(x => x.text)
+    .join(' ');
+  for (const w of ['tomorrow', 'afternoon', 'station', 'meet']) assert.ok(said.includes(w), said);
+  assert.ok(r.log.some(x => x.final));
+  assert.ok(r.played.length > 0 && r.played.every(x => x.rate === 1));
+});
+
+test('a sentence that ends before its voice started is spoken from the ordinary translation', async () => {
+  const r = rig();
+  const ok = await r.sim.finish(r.start(), '我们见面。', Promise.resolve('Let us meet.'));
+  assert.equal(ok, true);
+  assert.equal(r.log[0].op, 'open');
+  assert.equal(r.log[0].text, 'Let us meet.');
+});
+
+test('a voice that does not end by itself is stopped at a silence once its text was read', async () => {
+  const r = rig({ endless: true });
+  const ok = await r.sim.finish(
+    r.start(),
+    '我们明天见面。',
+    Promise.resolve('We will meet tomorrow, all of us, at the station.'),
+  );
+  assert.equal(ok, true);
+  assert.ok(r.log.some(x => x.stop));
+});
+
+test('a dropped sentence stops its voice and resolves', async () => {
+  const r = rig({ endless: true }),
+    src = '我们明天下午三点在车站';
+  for (let i = 4; i <= src.length; i++) {
+    r.sim.partial(r.start(), src.slice(0, i));
+    await sleep(60);
+  }
+  const done = r.sim.finish(r.start(), src, new Promise<string>(() => {}));
+  await sleep(200);
+  r.sim.cancel(k => k.startsWith('a:1:0>'));
+  assert.equal(typeof (await done), 'boolean');
+  await sleep(150);
+  assert.ok(r.log.some(x => x.stop) || r.opened() === 0);
+});
+
+test('sentences of one person are voiced in their order, one at a time', async () => {
+  const r = rig();
+  const second = r.sim.finish(r.start(1), '车站见面。', Promise.resolve('Meet at the station.'));
+  const first = r.sim.finish(r.start(0), '我们明天见面。', Promise.resolve('We meet tomorrow.'));
+  await Promise.all([first, second]);
+  const opens = r.log.filter(x => x.op === 'open').map(x => x.text);
+  assert.deepEqual(opens, ['We meet tomorrow.', 'Meet at the station.']);
+});
+
+test('text helpers follow the lab', () => {
+  assert.deepEqual(units('Come on, let us go.', 'en'), ['Come ', 'on, ', 'let ', 'us ', 'go.']);
+  assert.equal(units('我们明天见面，好吗？', 'zh').join(''), '我们明天见面，好吗？');
+  assert.ok(units('我们明天见面，好吗？', 'zh').every(u => !/^[，？]/.test(u)));
+  assert.equal(lcp(['a ', 'b ', 'c'], ['a', 'b,', 'd']), 2);
+  assert.ok(isFunc('the ', 'en') && !isFunc('station ', 'en') && isFunc('我们', 'zh'));
+  assert.ok(boundNext('了', 'zh') && boundNext('は', 'ja') && !boundNext('駅', 'ja'));
+  assert.equal(syllables('station', 'en'), 2);
+  assert.equal(syllables('我们见面', 'zh'), 4);
+  assert.ok(simulPair('zh', 'en') && simulPair('ja', 'zh') && !simulPair('zh', 'zh') && !simulPair('ko', 'zh'));
+  assert.equal(simulVariant('zh'), 'zhen');
+  assert.equal(simulVariant('ja'), 'ml');
+  assert.equal(simulVariant('ko'), undefined);
+});

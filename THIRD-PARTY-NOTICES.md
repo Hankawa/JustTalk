@@ -46,6 +46,13 @@ They come from the sites below, or, with consent on both sides, from a friend's 
 | Qwen3-TTS 12Hz 0.6B Base and tokenizer (Alibaba Qwen) | Apache-2.0 | huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base |
 | VoxCPM2 (OpenBMB), GGUF conversion by audio-cpp; optional | Apache-2.0 | huggingface.co/openbmb/VoxCPM2, huggingface.co/audio-cpp/audio.cpp-gguf |
 
+Only for "low latency on this computer" (0.7.8, optional): JustChat's own weights, made by Hankawa from the models above and dual-licensed (GPL-3.0-or-later with a permission that the model file is its own source, or a commercial licence; [src/core/README.md](src/core/README.md)). The notices of the Apache-2.0 models they derive from are kept.
+
+| Model | Licence | Derived from |
+|---|---|---|
+| JustChat paced voice, Chinese and English; eight languages | GPL-3.0-or-later (model permission) OR commercial | Qwen3-TTS 12Hz 0.6B Base (Alibaba Qwen, Apache-2.0), adapters folded in; texts and reference voices from FLEURS (Google, CC BY 4.0) |
+| JustChat prefix translator (LoRA adapter) | GPL-3.0-or-later (model permission) OR commercial | Hy-MT3 1.8B (Tencent, Apache-2.0); training translations from Hy-MT3 7B (Apache-2.0), DeepSeek-generated dialogues, Tatoeba (CC BY 2.0 FR) |
+
 ## Used only for evaluation during development, never shipped
 
 FLEURS (CC-BY-4.0, Google); MagicData-RAMC (CC BY-NC-ND 4.0, Magic Data); MagicData multi-stream Chinese and Japanese spontaneous conversation (Apache-2.0); ASCEND (CC BY-SA 4.0, HKUST); WenetSpeech test set (CC BY 4.0); RAVDESS (CC BY-NC-SA 4.0, Livingstone & Russo); WeSpeaker ResNet293 speaker model; sherpa-onnx (Apache-2.0), only to check before 0.4.0 that our own speech detector decides the same.

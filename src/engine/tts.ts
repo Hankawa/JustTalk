@@ -125,6 +125,66 @@ export class Speaker {
   }
 }
 
+/** The voice of simultaneous interpretation (experimental, 0.7.8): a second voice server whose model was taught to speak text that is still
+ *  arriving (the paced adapters of the internal research). An utterance opens with its first words; more text, its end and how much audio the
+ *  listener wants now follow through `feed`. One utterance at a time; the server holds the voice back until the listener needs more. */
+export interface PacedFeed {
+  text?: string;
+  final?: boolean;
+  /** generate frames up to this number (12.5 per second) */ allow?: number;
+  stop?: boolean;
+}
+export class PacedSpeaker {
+  private base: () => string;
+  private token: () => string;
+  constructor(base: () => string, token: () => string) {
+    this.base = base;
+    this.token = token;
+  }
+  async *speak(o: { id: string; text: string; spk?: string; signal?: AbortSignal }): AsyncGenerator<Int16Array> {
+    const r = await request(this.base() + '/v1/audio/speech', {
+      body: JSON.stringify({
+        input: o.text,
+        response_format: 'pcm',
+        paced: o.id,
+        seed: 7,
+        // the sampling the paced adapters were evaluated with (lab.py)
+        temperature: 0.9,
+        top_k: 50,
+        top_p: 1.0,
+        repetition_penalty: 1.0,
+        subtalker_temperature: 0.9,
+        subtalker_top_k: 50,
+        subtalker_top_p: 1.0,
+        max_new_tokens: 900, // the server's cache holds 1024 positions including the prompt
+        ...(o.spk ? { spk_b64: o.spk } : {}),
+      }),
+      headers: { authorization: 'Bearer ' + this.token() },
+      signal: o.signal,
+      timeoutMs: 120000,
+    });
+    if (!r.ok) throw new Error('voice: ' + (await r.text()).slice(0, 200));
+    let rest = Buffer.alloc(0);
+    for await (const c of r.body) {
+      const b = rest.length ? Buffer.concat([rest, c as Buffer]) : (c as Buffer),
+        n = b.length & ~1;
+      if (n) yield new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + n));
+      rest = Buffer.from(b.subarray(n));
+    }
+  }
+  /** `step`: the frame the voice is at; `nxt`: the first position after the text so far; `eos`: where the text ends (-1 while it goes on) */
+  async feed(id: string, f: PacedFeed): Promise<{ step: number; nxt: number; eos: number } | undefined> {
+    const r = await request(this.base() + '/v1/audio/paced/' + encodeURIComponent(id), {
+      body: JSON.stringify(f),
+      headers: { authorization: 'Bearer ' + this.token() },
+      timeoutMs: 5000,
+    });
+    if (r.status === 404) return undefined;
+    if (!r.ok) throw new Error('voice: ' + (await r.text()).slice(0, 200));
+    return (await r.json()) as { step: number; nxt: number; eos: number };
+  }
+}
+
 /** 48 kHz -> 24 kHz, safe for any chunk size. */
 export class Halve {
   private static K = (() => {

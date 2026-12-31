@@ -30,10 +30,11 @@ export const progress = (s: State) => {
 export function usePack() {
   const t = useT(),
     [err, setErr] = useState('');
-  const get = async (stages: Stage[]) => {
+  const get = (stages: Stage[]) => run(() => app.download(stages));
+  const run = async (f: () => Promise<unknown>) => {
     setErr('');
     try {
-      await app.download(stages);
+      await f();
     } catch (e) {
       const m = String((e as Error).message);
       if (m.includes('aborted')) return;
@@ -46,7 +47,7 @@ export function usePack() {
     if (p === 'full' && needsWorld(s) && canWorld(s)) stages.push('world');
     return get(stages);
   };
-  return { err, go, get };
+  return { err, go, get, run };
 }
 export function Download({ strip }: { strip?: boolean }) {
   const s = useApp(),

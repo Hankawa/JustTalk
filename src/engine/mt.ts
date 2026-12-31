@@ -124,6 +124,41 @@ export class Translator {
       (await r.json()).completion_probabilities?.[0]?.top_logprobs ?? [];
     return top.filter(t => END.test(t.token)).reduce((n, t) => n + Math.exp(t.logprob), 0);
   }
+  private templates = new Map<string, string>();
+  /** Simultaneous interpretation (experimental, 0.7.8): a translation of what has been said so far, continuing `forced` (what was already spoken
+   *  in the other language). `lora` is the weight of the prefix adapter of the internal research, loaded with the model only while the option
+   *  is on (0 = the plain model). The prompt is the plain one the adapter was trained with. */
+  async prefix(text: string, to: Lang, forced: string, lora: number): Promise<string> {
+    const k = text + '\u0000' + to;
+    let head = this.templates.get(k);
+    if (head === undefined) {
+      const r = await request(this.base() + '/apply-template', {
+        headers: { authorization: 'Bearer ' + this.token() },
+        timeoutMs: 10000,
+        body: JSON.stringify({ messages: [{ role: 'user', content: buildPrompt(text, to) }] }),
+      });
+      if (!r.ok) throw new Error('translate: ' + r.status);
+      head = String((await r.json()).prompt ?? '');
+      if (this.templates.size > 300) this.templates.clear();
+      this.templates.set(k, head);
+    }
+    const r = await request(this.base() + '/completion', {
+      headers: { authorization: 'Bearer ' + this.token() },
+      timeoutMs: 20000,
+      body: JSON.stringify({
+        prompt: head + forced,
+        n_predict: Math.ceil(40 + speechUnits(text) * 4),
+        temperature: 0,
+        top_k: 1,
+        repeat_penalty: 1.05,
+        cache_prompt: true,
+        lora: [{ id: 0, scale: lora }],
+      }),
+    });
+    const t = await r.text();
+    if (!r.ok) throw new Error('translate: ' + t.slice(0, 200));
+    return cleanOutput(forced + String(JSON.parse(t).content ?? ''), text);
+  }
   private guess(text: string, to: Lang): string | undefined {
     let best = 0,
       out: string | undefined;

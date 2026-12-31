@@ -1,7 +1,8 @@
 JustChat
 Copyright 2026 Hankawa
 
-Licensed under the Apache License, Version 2.0 (see LICENSE).
+Licensed under the Apache License, Version 2.0 (see LICENSE), except JustChat's core technology: src/core/, native/core/ and JustChat's own model
+weights are dual-licensed under GPL-3.0-or-later (src/core/LICENSE) or a commercial licence from Hankawa (see src/core/README.md).
 "JustChat" is the name of this project; the licence does not grant permission to use it (section 6).
 
 Components and models made by others, and their licences: THIRD-PARTY-NOTICES.md.

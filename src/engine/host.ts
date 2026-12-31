@@ -69,6 +69,12 @@ const api: Record<string, (a: any, reply: (m: any) => void) => any> = {
   lore: a => engine.setLore(a),
   lexicon: a => engine.setKnown(a.shards ?? [], a.focus ?? []),
   world: a => engine.setWorld(!!a.on),
+  simul: a => engine.setSimul(a.variant === 'zhen' || a.variant === 'ml' ? a.variant : undefined),
+  quickParts: a => engine.setQuickParts(!!a.on),
+  prefix: a => engine.prefix(String(a.text), a.to, String(a.forced ?? ''), Number(a.lora) || 0),
+  pacedSpeak: (a, reply) =>
+    engine.pacedSpeak({ id: String(a.id), text: String(a.text), spk: a.spk }, pcm => reply({ pcm })),
+  pacedFeed: a => engine.pacedFeed(String(a.id), a.f ?? {}),
   pace: a => engine.setPace(a.pace),
   openStream: a => engine.openStream(a.id, { expressive: a.expressive, langs: a.langs }),
   closeStream: a => engine.closeStream(a.id),

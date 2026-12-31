@@ -337,6 +337,27 @@ export class EngineClient {
   cancelSpeak(id: string) {
     void this.call('cancelSpeak', { id }).catch(() => {});
   }
+  /** Simultaneous interpretation (experimental, 0.7.8), only with this computer's own models: true when its voice is ready */
+  simul(variant: 'zhen' | 'ml' | undefined) {
+    if (jt.web || this.onCloud || !this.port) return Promise.resolve(false);
+    return this.call<boolean>('simul', { variant });
+  }
+  quickParts(on: boolean) {
+    if (jt.web || this.onCloud || !this.port) return;
+    void this.call('quickParts', { on }).catch(() => {});
+  }
+  prefix(text: string, to: Lang, forced: string, lora: number) {
+    if (jt.web || this.onCloud || !this.port) return Promise.reject(new Error('local-only'));
+    return this.post<string>('prefix', { text: forTranslation(text), to, forced, lora });
+  }
+  pacedSpeak(r: { id: string; text: string; spk?: string }, f: (p: Int16Array) => void) {
+    if (jt.web || this.onCloud || !this.port) return Promise.reject(new Error('local-only'));
+    return this.post<{ seconds: number }>('pacedSpeak', r, f);
+  }
+  pacedFeed(id: string, f: { text?: string; final?: boolean; allow?: number; stop?: boolean }) {
+    if (jt.web || this.onCloud || !this.port) return Promise.resolve(undefined);
+    return this.post<{ step: number; nxt: number; eos: number } | undefined>('pacedFeed', { id, f });
+  }
   openStream(id: string, expressive: boolean, langs: Lang[]) {
     return this.call<boolean>('openStream', { id, expressive, langs });
   }

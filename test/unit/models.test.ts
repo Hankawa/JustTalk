@@ -65,7 +65,9 @@ test('every model has a hash for each of its pieces and two independent sources'
   for (const m of CATALOG) {
     assert.equal(PIECES[m.id].length, 22 * Math.ceil(m.bytes / PIECE), m.id);
     const hosts = new Set(m.urls.map(u => new URL(u).hostname));
-    assert.ok(hosts.has('huggingface.co') && hosts.has('modelscope.cn'), m.id);
+    // JustChat's own weights (simultaneous interpretation) come from our server and from a release of the public repository
+    if (m.stage === 'simul') assert.ok(hosts.has('justchat.party') && hosts.has('github.com'), m.id);
+    else assert.ok(hosts.has('huggingface.co') && hosts.has('modelscope.cn'), m.id);
   }
 });
 test('a slow place is left for a fast one', async () => {

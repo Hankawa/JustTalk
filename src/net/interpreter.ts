@@ -7,6 +7,7 @@ import { reaction } from '../shared/reactions.ts';
 import type { SpeakRequest, VoiceProfile } from '../shared/types.ts';
 import { learn, likeness, milestone, unpack, voiceOf, type Learned } from '../shared/voicebank.ts';
 import { GENERIC, generic, nearestGeneric, NEUTRAL } from '../shared/voices.ts';
+import { Simul, simulPair, type SimulStart } from '../core/simul.ts';
 export interface WirePiece {
   uid: number;
   seq: number;
@@ -50,6 +51,13 @@ export interface Ai {
   /** Must not follow a switch to a paid service. */
   preview?: Ai['translate'];
   speakLocal?: Ai['speak'];
+  /** simultaneous interpretation (0.7.8), with this computer's own models only */
+  prefix?(text: string, to: Lang, forced: string, lora: number): Promise<string>;
+  pacedSpeak?(r: { id: string; text: string; spk?: string }, f: (p: Int16Array) => void): Promise<unknown>;
+  pacedFeed?(
+    id: string,
+    f: { text?: string; final?: boolean; allow?: number; stop?: boolean },
+  ): Promise<{ step: number; nxt: number; eos: number } | undefined>;
   translate(
     text: string,
     to: Lang,
@@ -61,11 +69,12 @@ export interface Ai {
 }
 export interface Io {
   lines(l: Line): void;
-  /** local playback; `done` closes the clip */ play(
+  /** local playback; `done` closes the clip; `rate`: one fixed speed for the clip (simultaneous interpretation) */ play(
     who: string,
     clip: string,
     pcm: Int16Array | null,
     line?: string,
+    rate?: number,
   ): void;
   backlog(who: string): number;
   original(who: string, sec: number): void;
@@ -97,6 +106,7 @@ interface Job {
   to: string[];
   audio: boolean;
   text: Promise<string>;
+  /** my voice for it was made simultaneously: resolves when that voice has ended, true when it was voiced */ simul?: Promise<boolean>;
   readyAt?: number;
   voiceOnly?: boolean;
   at: number;
@@ -120,6 +130,10 @@ export class Interpreter {
     new Set<string>();
   /** people who want to see how their own words were translated (`mt`): whoever translates them sends it back to them (`mtr`) */
   readonly echo = new Set<string>();
+  /** Simultaneous interpretation (experimental, 0.7.8): voices this computer makes for me start while the other person is still talking.
+   *  Only while its voice is ready here; set by the app. */
+  simulOn = false;
+  private simul?: Simul;
   /** I want to see that myself: what arrives is kept on my lines, and a language nobody sent within MIRROR_MS is translated here once */
   seeMine = false;
   private mirrorTimers = new Map<string, any>();
@@ -140,6 +154,7 @@ export class Interpreter {
     return () => this.generations.get(speaker) === a && this.generations.get(listener) === b;
   }
   private bump(id: string) {
+    this.simul?.cancel(k => id === this.me || k.startsWith(id + ':'));
     for (const o of this.openings.values()) {
       if (o.line.who === id) o.cancel();
       else o.prune(id);
@@ -179,6 +194,46 @@ export class Interpreter {
     }
     return l;
   }
+  /** The language my voice for this line starts in while it is still spoken, when simultaneous interpretation takes it: on, a pair it knows,
+   *  and this computer the one that speaks the line to me. Otherwise the ordinary voice speaks it after the end. */
+  private simulLang(s: Member | undefined, from: Lang | undefined, l: Line): Lang | undefined {
+    if (!this.simulOn || !s || s.id === this.me || !this.self || this.self.caps.paid || !this.speakAloud) return;
+    if (this.plain.has(s.id) || this.cloud.has(s.id) || l.quiet || l.nonverbal || (l.fixed ?? 0) > 0) return;
+    const to = this.self.hears[0];
+    if (!simulPair(from, to) || !needs(from!, this.self)) return;
+    const a = assignee(s, this.self, this.all());
+    return a?.id === this.me && a.audio ? to : undefined;
+  }
+  private simulator() {
+    const ai = this.ai;
+    if (!ai.prefix || !ai.pacedSpeak || !ai.pacedFeed) return undefined;
+    return (this.simul ??= new Simul(
+      {
+        prefix: (t, to, forced, lora) => ai.prefix!(t, to, forced, lora),
+        paced: (r, f) => ai.pacedSpeak!(r, f),
+        feed: (id, f) => ai.pacedFeed!(id, f),
+      },
+      {
+        play: (who, clip, pcm, line, rate) => this.io.play(who, clip, pcm, line, rate),
+        backlog: who => this.io.backlog(who),
+        trace: e => this.io.trace?.(e),
+      },
+    ));
+  }
+  private simulStart(l: Line, to: Lang, p: WirePiece): SimulStart {
+    const s = this.members.get(l.who)!;
+    return {
+      key: l.key + '>' + to,
+      who: l.who,
+      line: l.key,
+      order: l.uid * 1000 + l.seq,
+      from: l.lang!,
+      to,
+      // the first caption comes about half a second after the person started
+      t0: performance.now() - (Date.now() - l.at) - 600,
+      spk: this.steady(s, p).voice?.spk,
+    };
+  }
   private show(l: Line) {
     if (l.preview && !l.live && (l.state !== 'translating' || l.out || l.preview.lang !== l.outLang || l.nonverbal))
       l.preview = undefined;
@@ -192,6 +247,8 @@ export class Interpreter {
     l.text = p.text;
     l.lang = p.lang ?? l.lang;
     this.show(l);
+    const sl = this.simulLang(this.members.get(who), l.lang, l);
+    if (sl && p.text.trim()) this.simulator()?.partial(this.simulStart(l, sl, {} as WirePiece), p.text);
     if (this.ai.preview && l.lang && p.text.trim() && this.self && !this.self.caps.paid) {
       for (const lang of this.targets(l).keys()) {
         this.pending.set(`${who}:${lang}`, { l, lang });
@@ -218,7 +275,7 @@ export class Interpreter {
     if (!this.ai.speakLocal || !s || this.self.caps.paid) return;
     const enabled = (id: string) =>
       id === this.me
-        ? this.streaming && this.speakAloud && !this.plain.has(s.id) && !this.cloud.has(s.id)
+        ? this.streaming && this.speakAloud && !this.plain.has(s.id) && !this.cloud.has(s.id) && !this.simulOn
         : this.streamPeers.has(id);
     const valid = (id: string) => {
       const speaker = this.members.get(s.id),
@@ -455,6 +512,7 @@ export class Interpreter {
   drop(who: string, uid: number, seq: number) {
     const k = `${who}:${uid}:${seq}`,
       l = this.lines.get(k);
+    this.simul?.cancel(x => x.startsWith(k + '>'));
     if (l?.live) {
       this.discard(l);
       this.lines.delete(k);
@@ -700,6 +758,12 @@ export class Interpreter {
       const text = this.ai.translate(p.text, d.lang, this.opts(who, p.uid, p.text, p.lang));
       // It may wait behind earlier audio before run() awaits it.
       void text.catch(() => {});
+      // simultaneous interpretation: the end goes to the voice that may already be speaking this sentence to me
+      const sl = this.lines.get(`${who}:${p.uid}:${p.seq}`),
+        simul =
+          !n && !only && sl && d.audio && to.includes(this.me) && this.simulLang(s, p.lang, sl) === d.lang
+            ? this.simulator()?.finish({ ...this.simulStart(sl, d.lang, p), from: p.lang }, p.text, text)
+            : undefined;
       const gen = new Map([who, ...to].map(id => [id, this.generations.get(id)]));
       const j: Job = {
         current: id => this.members.has(id) && gen.get(id) === this.generations.get(id),
@@ -709,6 +773,7 @@ export class Interpreter {
         to,
         audio: d.audio,
         text,
+        simul,
         at: performance.now(),
         est: speechUnits(p.text) / 4.5,
         n,
@@ -732,6 +797,7 @@ export class Interpreter {
     const s = this.members.get(who),
       l = this.lines.get(`${who}:${f.uid}:${f.seq}`);
     if (!s || !l || l.live || !f.text) return;
+    this.simul?.cancel(x => x.startsWith(l.key + '>'));
     const old = l.text,
       mine = this.expects(who, f.lang),
       a = this.agains.get(l.key);
@@ -787,6 +853,16 @@ export class Interpreter {
       // a profile that is no vector: the engine refuses it anyway
     }
     return { voice: own ?? (base ? { v: 2, id: 'heard', spk: base } : undefined), spk: near ? live : undefined };
+  }
+  /** The voice somebody was last heard in here, by line: a newly learned or newly arrived voice takes over only at a new utterance after a pause,
+   *  so the two halves of one sentence (two lines when the recogniser settles a clause early) never sound like two people (owner, 2026-12-31).
+   *  A generic voice they chose, withdrawn consent and a learned voice that failed apply at once. */
+  private voiced = new Map<string, { voice?: VoiceProfile; uid: number; at: number }>();
+  private held(s: Member, p: WirePiece, voice?: VoiceProfile) {
+    const v = this.voiced.get(s.id);
+    if (!v?.voice || !voice || v.voice.spk === voice.spk) return voice;
+    if (s.voiceShare === 'none' || (s.gv && generic(s.gv)) || this.offVoice.has(s.id)) return voice;
+    return v.uid === p.uid || this.io.backlog(s.id) > 0.05 || Date.now() - v.at < 1500 ? v.voice : voice;
   }
   /** Which generic voice stands in for somebody: the one they chose; one as high as they speak, chosen once and kept for the call; else a middle one. */
   private genericFor(s: Member, p: WirePiece): VoiceProfile {
@@ -885,6 +961,34 @@ export class Interpreter {
         this.show(l);
       }
     }
+    // Simultaneous interpretation made (or is making) my voice for this line. The others get the ordinary voice now; mine falls back to it
+    // only when nothing could be voiced simultaneously.
+    if (j.simul && me && loud && j.audio && !l.quiet) {
+      const sim = j.simul,
+        mine = () => {
+          if (me && l.state === 'speaking') {
+            l.state = 'done';
+            this.show(l);
+          }
+        };
+      if (others.length) {
+        const k = `${s.id}>${j.lang}`;
+        void sim.then(voiced => {
+          if (voiced) return mine();
+          if (stale() || !eligible(this.me)) return;
+          q.jobs.unshift({ ...j, to: [this.me], simul: undefined, voiceOnly: true });
+          void this.pump(k, q as { jobs: Job[]; busy: boolean });
+        });
+        j = { ...j, to: j.to.filter(id => id !== this.me), simul: undefined };
+        recipients();
+      } else {
+        const voiced = await sim;
+        if (stale()) return;
+        if (voiced) return mine();
+        j = { ...j, simul: undefined };
+        recipients();
+      }
+    }
     // Publish one complete caption to everyone before either voice waits on TTS.
     const openingKey = l.key + '>' + j.lang,
       opening = this.openings.get(openingKey);
@@ -919,6 +1023,7 @@ export class Interpreter {
     let first = 0;
     const playMe = me && loud && l.state !== 'skipped';
     let { voice, spk } = this.steady(s, p);
+    voice = this.held(s, p, voice);
     if (opening && j.to.some(id => opening.listeners.has(id) && eligible(id))) {
       const timeout = setTimeout(opening.cancel, 2500);
       const ok = await opening.task;
@@ -978,6 +1083,7 @@ export class Interpreter {
             }
         },
       );
+      this.voiced.set(s.id, { voice, uid: p.uid, at: Date.now() + this.io.backlog(s.id) * 1000 });
       // a voice learned in the call that came out nothing voiced, or twice in a row an octave away from the person: a generic one from now on
       if (voice?.id === 'heard' && said.seconds > 1.5 && p.f0 !== undefined) {
         const far = said.f0 !== undefined && Math.abs(said.f0 - p.f0) > 7,
@@ -1124,6 +1230,7 @@ export class Interpreter {
     this.done.delete(who);
   }
   stop() {
+    this.simul?.cancel(() => true);
     for (const t of this.mirrorTimers.values()) clearTimeout(t);
     this.mirrorTimers.clear();
     for (const o of this.owed.values()) clearTimeout(o.timer);

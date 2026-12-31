@@ -243,6 +243,8 @@ export class Segmenter {
   private loudness = new Loudness();
   /** the silence was noticed by loudness, so it is not reported late */ private exact = false;
   pace: Pace = 'auto';
+  /** somebody listens with simultaneous interpretation (0.7.8): captions every 0.3 s, the rhythm its translator was tested with (lab.py) */
+  quickParts = false;
   /** How much longer than the configured time a pause that may not be an end is waited out. Learning this per speaker during a call was tried
    *  and dropped: waits that change mid-call turned a speaker's switch into another language into an English translation (research 18 §4). */
   private stretch() {
@@ -280,7 +282,10 @@ export class Segmenter {
       if (
         !this.busy &&
         !this.settling &&
-        ms(now - this.lastPartial) >= Math.max(c.partialMs, this.cost * 3) &&
+        ms(now - this.lastPartial) >=
+          (this.quickParts
+            ? Math.max(Math.min(c.partialMs, 300), this.cost * 2)
+            : Math.max(c.partialMs, this.cost * 3)) &&
         ms(now - this.from) >= 900
       )
         void this.partial(now);

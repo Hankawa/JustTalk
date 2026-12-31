@@ -17,6 +17,7 @@ export interface EngineStatus {
   translate: StageState;
   speak: StageState;
   world: StageState;
+  /** the voice of simultaneous interpretation (experimental, 0.7.8): runs only while that option is on */ simul?: StageState;
   device: string;
   onGpu: boolean;
   /** stages on the processor although there is a graphics card: too little free graphics memory, or left to a game */ cpuStages?: Stage[];

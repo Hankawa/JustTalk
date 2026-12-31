@@ -1,6 +1,8 @@
 // Pinned model files. Hashes are the publishers' own LFS object ids; a download that does not match is discarded.
 /** `world`: the extra voice for the languages the first voice model does not speak (LANG[x].world); everybody else never needs it. */
-export type Stage = 'hear' | 'translate' | 'speak' | 'world';
+/** `simul`: simultaneous interpretation (experimental, 0.7.8): the prefix translator and the voice that speaks text still arriving, in two variants
+ *  (Chinese and English; the other languages). Only those who switch it on download them. */
+export type Stage = 'hear' | 'translate' | 'speak' | 'world' | 'simul';
 export interface ModelFile {
   id: string;
   stage: Stage;
@@ -19,6 +21,14 @@ const at = (file: string, hf: string, ms: string, msFile = file.slice(file.lastI
   `https://huggingface.co/${hf}/resolve/main/${file}`,
   `https://modelscope.cn/models/${ms}/resolve/master/${msFile}`,
 ];
+/** JustChat's own simultaneous-interpretation weights: published on our server and as assets of a release of the public repository; dual-licensed
+ *  (GPL-3.0-or-later with a model permission, or commercial), see src/core/README.md */
+const SIMUL_AT = (file: string) => [
+  `https://justchat.party/download/${file}`,
+  `https://github.com/Hankawa/JustTalk/releases/download/simul-models-1/${file}`,
+];
+const SIMUL_LICENSE = 'GPL-3.0-or-later (model permission) OR commercial, see src/core/README.md';
+const SIMUL_SOURCE = 'github.com/Hankawa/JustTalk/blob/main/src/core/README.md';
 export const CATALOG: ModelFile[] = [
   {
     id: 'asr',
@@ -131,6 +141,43 @@ export const CATALOG: ModelFile[] = [
     title: 'VoxCPM2',
     source: 'huggingface.co/openbmb/VoxCPM2',
     license: 'Apache-2.0',
+  },
+  // Simultaneous interpretation (experimental, 0.7.8): JustChat's own weights from the low-latency research, published by the owner for this option
+  // under the core technology's dual licence (not Apache-2.0).
+  // The two voices are Qwen3-TTS 0.6B Base with the paced adapters folded in (converted and quantised like the first voice model); the
+  // translator part is a LoRA adapter on Hy-MT3 1.8B, loaded beside the translation model only while the option is on.
+  {
+    id: 'simul-mt',
+    stage: 'simul',
+    file: 'justchat-simul-mt-prefix4.gguf',
+    bytes: 38828064,
+    sha256: 'f645cb04d9a73abfa75b445fe580b60e64bca0aea3cf35940c642615d6fef4ae',
+    urls: SIMUL_AT('justchat-simul-mt-prefix4.gguf'),
+    title: 'JustChat prefix translator (Hy-MT3 adapter)',
+    source: SIMUL_SOURCE,
+    license: SIMUL_LICENSE,
+  },
+  {
+    id: 'simul-voice-zhen',
+    stage: 'simul',
+    file: 'justchat-simul-voice-zhen-Q8_0.gguf',
+    bytes: 992615488,
+    sha256: '3112aaf8641fd7c7d459769b45c8401339c223c026b9b9ac2b5701d50956020f',
+    urls: SIMUL_AT('justchat-simul-voice-zhen-Q8_0.gguf'),
+    title: 'JustChat paced voice (Chinese, English)',
+    source: SIMUL_SOURCE,
+    license: SIMUL_LICENSE,
+  },
+  {
+    id: 'simul-voice-ml',
+    stage: 'simul',
+    file: 'justchat-simul-voice-ml-Q8_0.gguf',
+    bytes: 992615488,
+    sha256: '4578c626f8a12aba477a80a4ae7d5f14508611deae106401ec0ebfc0fc725dc8',
+    urls: SIMUL_AT('justchat-simul-voice-ml-Q8_0.gguf'),
+    title: 'JustChat paced voice (eight languages)',
+    source: SIMUL_SOURCE,
+    license: SIMUL_LICENSE,
   },
 ];
 export type PackId = 'full' | 'captions';

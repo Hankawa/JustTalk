@@ -46,6 +46,8 @@ fs.writeFileSync(path.join(OUT, 'silero-vad.txt'), MIT('2020-present Silero Team
 // the table of Chinese pronunciations in src/shared was generated with pypinyin
 fs.writeFileSync(path.join(OUT, 'pypinyin.txt'), MIT('2016 mozillazg, 闲耘 <hotoo.cn@gmail.com>'));
 fs.writeFileSync(path.join(OUT, 'justchat.txt'), read('NOTICE') + '\n\n' + read('LICENSE'));
+// JustChat's core technology (simultaneous interpretation, the paced voice server patch, our own weights): GPL-3.0-or-later or commercial
+fs.writeFileSync(path.join(OUT, 'justchat-core.txt'), read('src/core/README.md') + '\n\n' + read('src/core/LICENSE'));
 // models are not part of the installation; their licence travels with this note and is shown before they are downloaded
 fs.writeFileSync(
   path.join(OUT, 'models.txt'),
@@ -55,6 +57,8 @@ full text is in justchat.txt (after the notice):
   Hy-MT3 1.8B: Tencent ("Tencent Hy-MT3 is licensed under Apache-2.0" and adds no restrictions)
   VoxCPM2: OpenBMB. Its model card forbids impersonation, fraud and disinformation and asks that generated speech is labelled as such.
 The GGUF conversions by mradermacher and audio-cpp keep the licences of the models they were made from.
+Only for "low latency on this computer": JustChat's own paced voices and prefix translator, made by Hankawa from Qwen3-TTS and Hy-MT3, are
+dual-licensed, GPL-3.0-or-later (with the permission that each model file is its own source) or a commercial licence: see justchat-core.txt.
 `,
 );
 void apache;

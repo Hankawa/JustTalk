@@ -11,6 +11,7 @@ import { Interpreter, type Line, type WirePiece } from '../net/interpreter.ts';
 import { assignee, cloudDemand, duties, type Member, type VoiceShare } from '../net/plan.ts';
 import { Mesh, type PeerStats } from '../net/mesh.ts';
 import { generic } from '../shared/voices.ts';
+import { simulVariant } from '../core/simul.ts';
 import { DEFAULT_RELAYS, Signal, type Envelope, type RelayState } from '../net/signal.ts';
 import {
   appLogin,
@@ -211,6 +212,8 @@ export interface Settings {
   translationMode: 'stream' | 'sentence';
   translationModeChosen?: boolean;
   /** low latency (experimental, 0.7.3): Google Gemini Live Translate with my own key translates people who agreed, for me */ live: boolean;
+  /** simultaneous interpretation (experimental, 0.7.8): the voice this computer makes for me starts while the other person is still talking */
+  simul: boolean;
   /** under my own lines in a call: how the others read them (`mt`, PROTOCOL.md) */ seeMine: boolean;
   /** how I hear somebody, whatever the call: `o` their own voice, `d` the translation, `m` not at all */
   tune: Record<string, { o?: number; d?: number; m?: 1 }>;
@@ -458,6 +461,7 @@ export interface State {
   /** announcements from our server, newest first (server/news.ts, 0.6.14) */ news: News[];
   /** models being fetched in this round */
   fetching?: string[];
+  /** simultaneous interpretation runs on this computer now (its voice is ready) */ simulReady?: boolean;
   /** a friend asks for model files */
   wantsModels?: string;
   /** a friend asks this computer to translate their call */
@@ -616,6 +620,7 @@ const DEF: Settings = {
   spoken: true,
   translationMode: 'sentence',
   live: false,
+  simul: false,
   seeMine: false,
   tune: {},
   blocked: [],
@@ -1004,6 +1009,9 @@ export class App {
     this.ai.on('status', s => {
       this.up({ engine: s });
       void this.refreshCaps();
+      // switched on before the engine was running, or the engine restarted: start the simultaneous voice when it can
+      if (this.state.set.simul && s.translate === 'ready' && s.speak === 'ready' && (!s.simul || s.simul === 'stopped'))
+        this.simulSync();
     });
     this.ai.on('cloud', c => {
       const had = this.state.cloud;
@@ -1168,8 +1176,10 @@ export class App {
       >
     >,
   ) {
+    const lang = p.hears && p.hears[0] !== this.state.me.hears[0];
     this.up({ me: { ...this.state.me, ...p } });
     for (const k of Object.keys(p) as (keyof typeof p)[]) void jt.save(k, p[k] ?? null);
+    if (lang && this.state.set.simul) this.simulSync(); // another language may need the other voice model
     this.profileAt = Date.now();
     void jt.save('profileAt', this.profileAt);
     this.syncSoon();
@@ -1240,6 +1250,7 @@ export class App {
     }
     if ((p.seeMine !== undefined || p.translationMode !== undefined) && live) this.mesh?.sendAll(this.card());
     if (p.live !== undefined) this.liveSync(true);
+    if (p.simul !== undefined) this.simulSync();
     if (p.aloud !== undefined)
       for (const x of this.state.call?.people ?? []) {
         if (!p.aloud) m.hush(x.id);
@@ -1310,18 +1321,18 @@ export class App {
     return this.state.onboarded && this.stageReady('translate') && !this.stageReady('hear');
   }
   /** Fetches models; how it ended goes to our relays as a count (server/usage.ts fact), never which or how big. */
-  async download(stages: Stage[]) {
+  async download(stages: Stage[], only?: (id: string) => boolean) {
     try {
-      if (await this.fetchModels(stages)) this.signal?.tell({ dl: 'ok' });
+      if (await this.fetchModels(stages, only)) this.signal?.tell({ dl: 'ok' });
     } catch (e) {
       this.signal?.tell({ dl: String((e as Error).message).startsWith('disk-full') ? 'disk' : 'fail' });
       throw e;
     }
   }
   /** how many files there were to fetch */
-  private async fetchModels(stages: Stage[]): Promise<number> {
+  private async fetchModels(stages: Stage[], only?: (id: string) => boolean): Promise<number> {
     const st = (id: string) => this.state.models.find(x => x.id === id);
-    const todo = filesFor(stages, this.lite).filter(m => st(m.id)?.status !== 'ready');
+    const todo = filesFor(stages, this.lite).filter(m => st(m.id)?.status !== 'ready' && (!only || only(m.id)));
     const need = todo.reduce((n, m) => n + m.bytes - (st(m.id)?.have ?? 0), 0),
       free = (await this.ai.models()).free;
     if (free < need + 300e6) throw new Error('disk-full:' + Math.ceil((need + 300e6 - free) / 1e6));
@@ -1347,7 +1358,8 @@ export class App {
       this.up({ fetching: undefined });
     });
     if (bad) throw bad;
-    if (filesFor(stages, this.lite).every(m => st(m.id)?.status === 'ready')) await this.startEngine();
+    if (filesFor(stages, this.lite).every(m => (only && !only(m.id)) || st(m.id)?.status === 'ready'))
+      await this.startEngine();
     return todo.length;
   }
   // ---- models from friends ------------------------------------------------------------------------------------------------
@@ -4948,7 +4960,7 @@ export class App {
     this.statTimer = setInterval(() => this.tickCall(), 60e3);
     this.talk = new Interpreter(me, this.ai, {
       lines: l => this.putLine(l),
-      play: (w, c, p, line) => this.mixer.play(w, c, p, line),
+      play: (w, c, p, line, rate) => this.mixer.play(w, c, p, line, rate !== undefined, rate),
       backlog: w => this.mixer.backlog(w),
       original: (w, sec) => this.playLaugh(w, sec),
       send: (to, m) => this.mesh?.send(to, m) ?? false,
@@ -4967,6 +4979,7 @@ export class App {
     this.talk.speakAloud = s.aloud;
     this.talk.seeMine = s.seeMine;
     this.talk.streaming = s.translationMode === 'stream';
+    this.talk.simulOn = !!this.state.simulReady;
     this.syncSelf();
     this.clips = new ClipReceiver((h, p) => {
       this.rxVoice(h.s, h.u, h.q);
@@ -5521,6 +5534,10 @@ export class App {
     this.mesh = undefined;
     this.talk?.stop();
     this.talk = undefined;
+    if (this.simulPeers.size) {
+      this.simulPeers.clear();
+      this.quickPartsSync();
+    }
     this.clearWork();
     clearTimeout(this.knownTimer);
     this.clips?.forget();
@@ -5769,6 +5786,8 @@ export class App {
       // whoever listens for me is asked to send back what they understood
       ...(this.caps.hear ? {} : { own: 1 }),
       streamVoice: s.translationMode === 'stream' ? 1 : 0,
+      // I listen with simultaneous interpretation: send me your captions every 0.3 s (0.7.8; earlier versions ignore it)
+      ...(this.state.simulReady ? { simul: 1 } : {}),
       ...(s.seeMine ? { mt: 1 } : {}), // send me how you translated my words (0.6.28; earlier versions ignore it)
       // so that everybody here knows (0.4.8; earlier versions ignore it, and are named to the one who keeps it)
       ...(this.state.call?.rec ? { rec: 1 } : {}),
@@ -5858,6 +5877,7 @@ export class App {
     this.lostSoon();
     this.lastLang.delete(id);
     this.langRun.delete(id);
+    if (this.simulPeers.delete(id)) this.quickPartsSync();
     for (const k of this.marks.keys()) if (k.startsWith(id + ':')) this.marks.delete(k);
     if (c && p) {
       this.patchCall({ people: c.people.filter(x => x.id !== id) });
@@ -5939,6 +5959,9 @@ export class App {
         else this.own.delete(id);
         if (m.streamVoice === 1) t.streamPeers.add(id);
         else t.streamPeers.delete(id);
+        if (m.simul === 1) this.simulPeers.add(id);
+        else this.simulPeers.delete(id);
+        this.quickPartsSync();
         if (m.mt) t.echo.add(id);
         else t.echo.delete(id);
         if (
@@ -6568,6 +6591,44 @@ export class App {
   private liveKey?: string;
   /** whom I asked in this call, and what they said */
   private liveAsked = new Map<string, 'asked' | 'yes' | 'no'>();
+  // ---- simultaneous interpretation (experimental, 0.7.8) ---------------------------------------------------------------------
+  /** people in the call who listen to me simultaneously: my captions then come every 0.3 s */
+  private simulPeers = new Set<string>();
+  private simulQueue = Promise.resolve();
+  /** which voice model my language needs; undefined where simultaneous interpretation does not speak it yet */
+  simulVariant() {
+    return simulVariant(this.state.me.hears[0]);
+  }
+  /** the files simultaneous interpretation needs for my language */
+  simulFiles() {
+    const v = this.simulVariant();
+    return v ? filesFor(['simul']).filter(m => m.id === 'simul-mt' || m.id === 'simul-voice-' + v) : [];
+  }
+  simulModelsReady() {
+    const f = this.simulFiles();
+    return !!f.length && f.every(m => this.state.models.find(x => x.id === m.id)?.status === 'ready');
+  }
+  /** Starts or stops the simultaneous voice (switching, language, engine restart); off brings back the ordinary translator and voice. */
+  private simulSync() {
+    this.simulQueue = this.simulQueue.then(async () => {
+      const s = this.state.set,
+        variant = s.simul && !jt.web && this.simulModelsReady() ? this.simulVariant() : undefined,
+        ready = await this.ai.simul(variant).catch(() => false);
+      if (!!this.state.simulReady !== ready) {
+        this.up({ simulReady: ready });
+        if (this.state.call) this.mesh?.sendAll(this.card());
+      }
+      if (this.talk) this.talk.simulOn = ready;
+      this.quickPartsSync();
+    });
+  }
+  private quickPartsSync() {
+    this.ai.quickParts(!!this.state.simulReady || this.simulPeers.size > 0);
+  }
+  async downloadSimul() {
+    await this.download(['simul'], id => this.simulFiles().some(m => m.id === id));
+    this.simulSync();
+  }
   /** people I allowed in this call: asked again after a reconnect, they get the same answer */
   private liveGave = new Set<string>();
   private lives = new Map<string, LiveTranslate>();

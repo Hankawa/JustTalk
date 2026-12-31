@@ -460,11 +460,12 @@ export class Mixer {
   }
   /** Streams one translated clip; `null` ends it. Clips from the same person never overlap. */
   /** `live`: a voice that streams at speaking pace as it is made (live-translate.ts): played as it comes, without gathering first */
-  play(id: string, clip: string, pcm: Int16Array | null, line = clip, live = false) {
+  /** `rate`: one fixed speed for the whole clip instead of following the backlog (simultaneous interpretation: no audible speed changes) */
+  play(id: string, clip: string, pcm: Int16Array | null, line = clip, live = false, rate?: number) {
     const v = this.voice(id);
     const put = (x: Float32Array, last = false) => {
       if (x.length) {
-        const y = v.st.push(x, speedFor(this.backlog(id)));
+        const y = v.st.push(x, rate ?? speedFor(this.backlog(id)));
         const j = new Float32Array(v.pend.length + y.length);
         j.set(v.pend);
         j.set(y, v.pend.length);

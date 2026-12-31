@@ -95,13 +95,14 @@ See [CONTRIBUTING](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md), [self
 JustChat is here so that people who don't share a language can talk naturally. We would be glad to see others build on it, and to see them do better than we do.
 
 - **The program, the browser version, the protocol and the server** are open source under the Apache License 2.0: read how your voice is handled, build it yourself, run your own server, make your own version.
+- **JustChat's core technology** (simultaneous interpretation in [src/core](src/core), the paced voice server patch in [native/core](native/core) and our own model weights) is dual-licensed: GPL-3.0-or-later, free for individuals, research and open-source or GPL projects, or a commercial licence for closed-source products. Details: [src/core/README.md](src/core/README.md).
 - **Research** on how JustChat behaves is in [docs/research](docs/research) (mostly in Chinese). Other research, such as models we train and how translations are evaluated, is published case by case, as code, papers, reports or model files, with its terms stated each time.
 - **Your conversations are never published.** Allowing JustChat to keep a call for a problem report, or to use it for research and training, does not include publishing it.
 - **The name JustChat** is not covered by the licence: see [TRADEMARKS](TRADEMARKS.md). To cite JustChat: [CITATION.cff](CITATION.cff).
 
 ## Licence
 
-JustChat's own code: [Apache License 2.0](LICENSE), © 2026 Hankawa ([NOTICE](NOTICE)). Components and models: [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
+JustChat's own code: [Apache License 2.0](LICENSE), © 2026 Hankawa ([NOTICE](NOTICE)), except the core technology in `src/core`, `native/core` and our own model weights: GPL-3.0-or-later or a commercial licence ([src/core/README.md](src/core/README.md)). Components and models: [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
 
 ## Support
 

@@ -181,18 +181,20 @@ export const Switch = ({
   set,
   label,
   hint,
+  disabled,
 }: {
   on: boolean;
   set: (b: boolean) => void;
   label: string;
   hint?: string;
+  disabled?: boolean;
 }) => (
   <label className="row switch">
     <span>
       <b>{label}</b>
       {hint && <small>{hint}</small>}
     </span>
-    <input type="checkbox" role="switch" checked={on} onChange={e => set(e.target.checked)} />
+    <input type="checkbox" role="switch" checked={on} disabled={disabled} onChange={e => set(e.target.checked)} />
   </label>
 );
 

@@ -663,3 +663,24 @@ test('old jobs cannot cross a target switch or a rejoin; only delivered text is 
     x.stop();
   }
 });
+test('a voice learned meanwhile takes over at a new utterance after a pause, never between two lines of one sentence', async () => {
+  const { pack } = await import('../../src/shared/voicebank.ts');
+  const v = pack(Float32Array.from({ length: 1024 }, (_, i) => Math.sin(i) + 0.1));
+  const { x, log } = rig('B', [M('A', ['zh']), M('B', ['ja'])]);
+  // the first line before anything of the voice is known: a generic stand-in
+  x.piece('A', { ...P(1, '今天我们随便聊聊吧', 'zh'), f0: 3 });
+  await sleep(40);
+  // its voice becomes known while the same utterance goes on (the recogniser settled a clause early): the second half keeps the stand-in
+  x.members.set('A', { ...x.members.get('A')!, voice: { v: 2, id: 'vvvv', spk: v } });
+  x.piece('A', { ...P(1, '不过时间不多', 'zh', { seq: 1 }), f0: 3 });
+  await sleep(40);
+  const [a, b] = log.speak.filter((r: any) => typeof r === 'object');
+  assert.match(a.voice.id, /^gen-/);
+  assert.equal(b.voice.id, a.voice.id, 'one sentence, one voice');
+  // after a pause, the next utterance is in their own voice
+  await sleep(1600);
+  x.piece('A', P(2, '我们下次再说', 'zh'));
+  await sleep(40);
+  const c = log.speak.filter((r: any) => typeof r === 'object')[2];
+  assert.equal(c.voice.spk, v);
+});
