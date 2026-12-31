@@ -604,6 +604,14 @@ export class Engine extends EventEmitter {
       if (m) {
         await m.stop();
         if (this.mind === m) await m.start().catch(e => this.emit('fault', String(e?.message ?? e)));
+        // a translator that will not start with the adapter: back to the plain one, and no simultaneous interpretation
+        if (this.mind === m && m.state !== 'ready' && this.mindLora) {
+          this.mindLora = false;
+          variant = undefined;
+          this.simulWant = undefined;
+          await m.stop();
+          await m.start().catch(e => this.emit('fault', String(e?.message ?? e)));
+        }
       }
     }
     if (variant && this.gpu && this.simulWant === variant) {

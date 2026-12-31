@@ -7,6 +7,7 @@
 // When the speaker finishes, the end is translated as a continuation of what was already said; a sentence not yet voiced is spoken from the
 // ordinary whole-sentence translation instead. Pure logic: translation, voice and playback are injected.
 import { LANG, type Lang } from '../shared/langs.ts';
+import { spokenOffset } from '../net/continuation.ts';
 
 export interface SimulAi {
   /** translation of `text` continuing `forced`, with the prefix adapter at weight `lora` */
@@ -33,6 +34,9 @@ export interface SimulStart {
   to: Lang;
   /** when the person started this sentence, ms (performance.now) */ t0: number;
   /** the voice to use, 1024 numbers in base64 */ spk?: string;
+  /** use this voice at once, not only after a pause (withdrawn consent, a generic voice they chose, a learned voice that failed) */ now?: boolean;
+  /** the lines of one utterance (one uid) share one chain: a later line continues the translation after what the earlier ones said, so a
+   *  clause the recogniser settled early is neither cut short nor said twice */ chain?: string;
 }
 
 // ---- text: the lab's helpers (lab.py), word for word where they decide commits
@@ -114,6 +118,7 @@ export const V21 = {
   lead: 0.45,
   outbuf: 0.2,
   voiceHold: 1.5,
+  /** seconds without a new caption or an end before a turn is voiced anyway, or its voice ended */ idle: 8,
 };
 const FRAME = 1920; // samples of one codec frame (80 ms at 24 kHz)
 const CHUNK = FRAME * 2;
@@ -139,7 +144,25 @@ interface Turn extends SimulStart {
   done: Promise<boolean>;
   resolve: (voiced: boolean) => void;
   seen: number;
+  /** the earlier lines of its utterance: their source and what was said for them; set before the first pass */ base?: {
+    src: string;
+    said: string;
+  };
+  /** resolves when the end of this line has been translated (or the line is gone) */ settled: Promise<void>;
+  settle: () => void;
+  /** the earlier line of the same chain */ after?: Promise<void>;
+  heardAny: boolean;
 }
+interface Chain {
+  src: string;
+  said: string;
+  tail: Promise<void>;
+  dead: boolean;
+  at: number;
+}
+const bare = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const joinText = (a: string, b: string, l: Lang) =>
+  !a ? b : !b ? a : CJK(l) ? a + b : a.trimEnd() + ' ' + b.trimStart();
 export class Simul {
   private ai: SimulAi;
   private io: SimulIo;
@@ -150,6 +173,7 @@ export class Simul {
   private n = 0;
   /** per speaker: the voice last heard, and when it was last heard */
   private heard = new Map<string, { spk?: string; at: number }>();
+  private chains = new Map<string, Chain>();
   now = () => performance.now();
   constructor(ai: SimulAi, io: SimulIo) {
     this.ai = ai;
@@ -158,6 +182,11 @@ export class Simul {
   has(k: string) {
     return this.byKey.has(k);
   }
+  /** a turn of this line (speaker:uid:seq) waits or speaks */
+  hasLine(line: string) {
+    for (const k of this.byKey.keys()) if (k.startsWith(line + '>')) return true;
+    return false;
+  }
   /** turns waiting or speaking (for the interpreter: whether simultaneous voices are behind) */
   get pending() {
     return this.turns.length;
@@ -165,10 +194,23 @@ export class Simul {
   private turn(s: SimulStart): Turn {
     let t = this.byKey.get(s.key);
     if (t) return t;
-    let resolve!: (v: boolean) => void;
-    const done = new Promise<boolean>(r => (resolve = r));
+    let resolve!: (v: boolean) => void, settle!: () => void;
+    const done = new Promise<boolean>(r => (resolve = r)),
+      settled = new Promise<void>(r => (settle = r));
+    let after: Promise<void> | undefined;
+    if (s.chain) {
+      for (const [k, c] of this.chains) if (this.now() - c.at > 120000) this.chains.delete(k);
+      const c = this.chains.get(s.chain);
+      if (c && !c.dead) after = c.tail;
+      if (!c) this.chains.set(s.chain, { src: '', said: '', tail: settled, dead: false, at: this.now() });
+      else c.tail = settled;
+    }
     t = {
       ...s,
+      settled,
+      settle,
+      after,
+      heardAny: false,
       hyps: [],
       vis: '',
       hist: [],
@@ -226,7 +268,12 @@ export class Simul {
       if (match(t.key)) {
         t.cancelled = true;
         this.drop(t);
-        t.resolve(t.started);
+        if (t.chain) {
+          const c = this.chains.get(t.chain);
+          if (c) c.dead = true; // what follows does not know what this line said: it starts afresh
+        }
+        t.settle();
+        t.resolve(t.heardAny);
       }
     this.wake?.();
   }
@@ -243,6 +290,13 @@ export class Simul {
     }
     t.mtBusy = true;
     try {
+      if (t.chain && !t.base) {
+        // the earlier line of this utterance first: its end decides what this one continues (never wait for a line that never ends)
+        if (t.after) await Promise.race([t.after, new Promise(r => setTimeout(r, 6000))]);
+        const c = this.chains.get(t.chain);
+        t.base = c && !c.dead ? { src: c.src, said: c.said } : { src: '', said: '' };
+        t.said = t.base.said ? units(t.base.said, t.to) : [];
+      }
       do {
         t.mtDirty = false;
         if (t.cancelled) return;
@@ -257,6 +311,7 @@ export class Simul {
       if (t.end && !t.final) {
         // the end could not be translated as a continuation: what was said stays said, the turn ends
         this.give(t, '', true);
+        this.close(t, t.said.join(''));
       }
     } finally {
       t.mtBusy = false;
@@ -269,7 +324,8 @@ export class Simul {
       T = t.to;
     if (!vis) return;
     if (!t.said.length && speechUnitsOf(vis, S) < (CJK(S) ? V21.minsrc : Math.max(3, V21.minsrc >> 1))) return;
-    let out = await this.ai.prefix(vis + (CJK(S) ? '……' : '...'), T, t.said.join('').trimEnd(), 1);
+    const full = joinText(t.base?.src ?? '', vis, S);
+    let out = await this.ai.prefix(full + (CJK(S) ? '……' : '...'), T, t.said.join('').trimEnd(), 1);
     if (t.cancelled || t.end) return;
     out = spaced(out.replace(/\s*(\.\.\.|…+)\s*$/u, ''), T);
     this.io.trace?.({ ev: 'simul-pass', key: t.key, n: t.hist.length + 1 });
@@ -298,6 +354,8 @@ export class Simul {
       comma = /[，,、;；:：—]\s*$/u.test(piece),
       nu = speechUnitsOf(piece, T);
     if (nu < (CJK(T) ? 2 : 1) && !(comma && nu >= (CJK(T) ? 3 : 2))) return;
+    // a "continuation" that only repeats what was said (the source so far is behind what the earlier line already said) waits
+    if (this.repeats(t.said.join(''), piece, T)) return;
     t.said = cand;
     this.commit(t, piece, false);
   }
@@ -305,7 +363,10 @@ export class Simul {
   private async last(t: Turn) {
     const end = t.end!,
       T = t.to;
-    if (!t.started) {
+    const base = t.base ?? { src: '', said: '' },
+      src = joinText(base.src, end.src.trim(), t.from);
+    // not voiced yet and the first line of its utterance: the ordinary translation; a later line continues after what the earlier ones said
+    if (!t.started && !base.said) {
       const text = (await end.text).trim();
       if (t.cancelled) return;
       if (!t.started) {
@@ -313,19 +374,57 @@ export class Simul {
         t.carry = '';
         t.final = true;
         this.wake?.();
+        this.close(t, joinText(base.said, text, T), src);
         return;
       }
     }
-    const pre = t.said.join('').trimEnd(),
-      src = end.src.trim();
-    if (!src) return this.give(t, '', true);
-    const fin = spaced(await this.ai.prefix(src, T, pre, 1), T);
+    const pre = t.said.join('').trimEnd();
+    if (!end.src.trim()) {
+      this.give(t, '', true);
+      return this.close(t, pre, src);
+    }
+    let rest: string | undefined;
+    for (let i = 0; i < 2 && rest === undefined && !t.cancelled; i++) {
+      try {
+        const fin = spaced(await this.ai.prefix(src, T, pre, 1), T);
+        if (fin.startsWith(pre)) rest = fin.slice(pre.length);
+      } catch {
+        /* once more, then the ordinary translation */
+      }
+    }
     if (t.cancelled) return;
-    let rest = fin.startsWith(pre) ? fin.slice(pre.length) : '';
+    if (rest === undefined) {
+      // no continuation: the rest of the ordinary translation, where it starts with what was said
+      const whole = (await end.text.catch(() => '')).trim(),
+        own = t.said.join('').slice(base.said.length).trim(),
+        at = own ? spokenOffset(whole, own) : 0;
+      rest = at ? whole.slice(at) : own ? '' : whole;
+      this.io.trace?.({ ev: 'simul-end-fallback', key: t.key, aligned: at > 0 });
+    }
     if (LATIN.has(T) && rest && pre && !pre.endsWith(' ') && !rest.startsWith(' ') && /^[^\W\d_]/u.test(rest))
       rest = ' ' + rest;
     if (LATIN.has(T)) rest = rest.replace(new RegExp(FOREIGN.source + '+', 'gu'), '');
+    // what was said already covered this line (the voice ran ahead of where the recogniser cut it): a "continuation" that only repeats it is dropped
+    if (this.repeats(pre, rest, T)) rest = '';
     this.commit(t, rest.trim() ? rest : '', true);
+    this.close(t, pre + rest, src);
+  }
+  /** a substantial stretch (not one short word) that was said already */
+  private repeats(said: string, piece: string, l: Lang) {
+    const b = bare(piece);
+    return b.length >= (CJK(l) ? 4 : 10) && bare(said).includes(b);
+  }
+  /** The end of a line is known: what follows in its utterance continues after this. */
+  private close(t: Turn, said: string, src?: string) {
+    if (t.chain) {
+      const c = this.chains.get(t.chain);
+      if (c && !c.dead) {
+        c.src = src ?? joinText(t.base?.src ?? '', t.end?.src.trim() ?? '', t.from);
+        c.said = said.trim();
+        c.at = this.now();
+      }
+    }
+    t.settle();
   }
   private commit(t: Turn, piece: string, final: boolean) {
     const T = t.to;
@@ -347,20 +446,24 @@ export class Simul {
     this.wake?.();
   }
   // ---- the voice: one sentence at a time, in order
+  /** a turn that may be voiced now: the first of its speaker's turns, with about six syllables there, complete, gone, or long silent */
+  private ready(t: Turn) {
+    return (
+      t.cancelled ||
+      t.final ||
+      syllables(t.chunks.join(''), t.to) >= V21.startSyl ||
+      this.now() - t.seen > V21.idle * 1000
+    );
+  }
   private async work() {
     if (this.working) return;
     this.working = true;
     try {
       while (this.turns.length) {
-        const t = this.turns[0];
-        // speak once about six syllables are there or the sentence is complete (lab: start_syl); an earlier sentence of the same
-        // person may arrive meanwhile and go first, so the head of the queue is looked at again after every wait
-        if (
-          !t.cancelled &&
-          !t.final &&
-          syllables(t.chunks.join(''), t.to) < V21.startSyl &&
-          this.now() - t.seen < 20000
-        ) {
+        // each person's sentences in their order; somebody else's sentence that is ready does not wait behind one that is not
+        const firsts = this.turns.filter((x, i) => this.turns.findIndex(y => y.who === x.who) === i),
+          t = firsts.find(x => this.ready(x));
+        if (!t) {
           await new Promise<void>(r => {
             this.wake = r;
             setTimeout(r, 100);
@@ -375,13 +478,13 @@ export class Simul {
         if (t.cancelled || (!t.final && !t.chunks.length) || (t.final && !t.chunks.join('').trim())) {
           // nothing to say (or the speaker went quiet without finishing): the ordinary voice decides
           out();
+          if (!t.end) t.settle();
           t.resolve(false);
           continue;
         }
         t.started = true;
-        let ok = false;
         try {
-          ok = await this.speak(t);
+          await this.speak(t);
         } catch (e) {
           t.failed = true;
           this.io.trace?.({
@@ -391,7 +494,8 @@ export class Simul {
           });
         }
         out();
-        t.resolve(ok);
+        // voiced when anything was heard: a voice that broke off is not repeated from the start by the ordinary one
+        t.resolve(t.heardAny);
       }
     } finally {
       this.working = false;
@@ -465,7 +569,8 @@ export class Simul {
     // the voice the listener already hears from this person, unless there was a pause long enough to change it (lab: voice_hold)
     const h = this.heard.get(t.who);
     let spk = t.spk;
-    if (h && h.spk !== spk && (this.io.backlog(t.who) > 0.05 || this.now() - h.at < V21.voiceHold * 1000)) spk = h.spk;
+    if (h && !t.now && h.spk !== spk && (this.io.backlog(t.who) > 0.05 || this.now() - h.at < V21.voiceHold * 1000))
+      spk = h.spk;
     this.io.trace?.({ ev: 'simul-voice', key: t.key, lagMs: Math.round(lag0 * 1000), speed, held: spk !== t.spk });
     // the end of the text goes with the first feed, also when the text was complete from the start
     let finSent = false,
@@ -520,7 +625,7 @@ export class Simul {
           for (const p of pending.slice(Math.max(0, pending.length - k))) push(p);
         } else if (nv > 0 && this.io.backlog(t.who) > 0) push(new Int16Array(Math.round(24000 * 0.2))); // a short pause between sentences
         pending = [];
-        heardAny = heardAny || nv > 0;
+        heardAny = t.heardAny = heardAny || nv > 0;
         push(x);
       }
       runSil = nv === 0 && played ? runSil + CHUNK / 24000 / speed : nv === 0 ? runSil : 0;
@@ -564,7 +669,8 @@ export class Simul {
             f.text = add;
             given += add;
           }
-          if (done) f.final = finSent = true;
+          // the end, or a speaker who went quiet without the sentence ever ending: end the voice with what was said
+          if (done || (!t.end && this.now() - t.seen > V21.idle * 1000)) f.final = finSent = true;
         }
         const frames = Math.floor(got / FRAME);
         f.allow = finSent

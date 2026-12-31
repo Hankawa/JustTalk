@@ -204,6 +204,17 @@ export class Interpreter {
     const a = assignee(s, this.self, this.all());
     return a?.id === this.me && a.audio ? to : undefined;
   }
+  /** lines whose end went to simultaneous interpretation */
+  private handed = new Set<string>();
+  /** A line ended without its end reaching simultaneous interpretation (a reaction, nothing said, another language, somebody else now
+   *  speaks it to me): its turn goes, so it neither holds up the voice nor speaks an unfinished sentence. */
+  private simulOrphan(line: string) {
+    if (!this.simul?.hasLine(line)) return;
+    setTimeout(() => {
+      if (!this.handed.has(line)) this.simul?.cancel(k => k.startsWith(line + '>'));
+      this.handed.delete(line);
+    }, 4000);
+  }
   private simulator() {
     const ai = this.ai;
     if (!ai.prefix || !ai.pacedSpeak || !ai.pacedFeed) return undefined;
@@ -232,6 +243,8 @@ export class Interpreter {
       // the first caption comes about half a second after the person started
       t0: performance.now() - (Date.now() - l.at) - 600,
       spk: this.steady(s, p).voice?.spk,
+      now: s.voiceShare === 'none' || !!(s.gv && generic(s.gv)) || this.offVoice.has(s.id),
+      chain: `${l.who}:${l.uid}>${to}`,
     };
   }
   private show(l: Line) {
@@ -310,7 +323,7 @@ export class Interpreter {
     let id = '',
       source = '',
       ready = false;
-    const voice = this.steady(s, {} as WirePiece).voice;
+    const voice = this.held(s, { uid: l.uid } as WirePiece, this.steady(s, {} as WirePiece).voice);
     const emit = (to: string, p: Int16Array | null) =>
       to === this.me ? this.io.play(s.id, id, p, l.key) : this.io.sendAudio(to, { s: s.id, u: l.uid, q: l.seq }, p);
     const closed = new Set<string>();
@@ -550,6 +563,7 @@ export class Interpreter {
   piece(who: string, p: WirePiece) {
     const s = this.members.get(who);
     if (!s) return;
+    this.simulOrphan(`${who}:${p.uid}:${p.seq}`);
     const order = p.uid * 1000 + p.seq;
     if ((this.done.get(who) ?? -1) >= order) return;
     this.done.set(who, order); // relays and reconnects may repeat a piece
@@ -764,6 +778,8 @@ export class Interpreter {
           !n && !only && sl && d.audio && to.includes(this.me) && this.simulLang(s, p.lang, sl) === d.lang
             ? this.simulator()?.finish({ ...this.simulStart(sl, d.lang, p), from: p.lang }, p.text, text)
             : undefined;
+      if (simul) this.handed.add(`${who}:${p.uid}:${p.seq}`);
+      else if (to.includes(this.me)) this.simul?.cancel(k => k.startsWith(`${who}:${p.uid}:${p.seq}>`));
       const gen = new Map([who, ...to].map(id => [id, this.generations.get(id)]));
       const j: Job = {
         current: id => this.members.has(id) && gen.get(id) === this.generations.get(id),
@@ -1023,7 +1039,9 @@ export class Interpreter {
     let first = 0;
     const playMe = me && loud && l.state !== 'skipped';
     let { voice, spk } = this.steady(s, p);
-    voice = this.held(s, p, voice);
+    const kept = this.held(s, p, voice);
+    if (kept !== voice) spk = undefined; // the live description belongs to the new voice, not to the one kept for now
+    voice = kept;
     if (opening && j.to.some(id => opening.listeners.has(id) && eligible(id))) {
       const timeout = setTimeout(opening.cancel, 2500);
       const ok = await opening.task;

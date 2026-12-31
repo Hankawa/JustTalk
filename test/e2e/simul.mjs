@@ -82,6 +82,7 @@ await b.page.evaluate(() => {
     if (p) {
       if (!x.first) x.first = Date.now();
       x.n += p.length;
+      (x.pcm ??= []).push(p.slice());
       if (x.rate !== rate) x.rates = [...new Set([...(x.rates ?? [x.rate]), rate])];
     } else x.end = Date.now() + m.backlog(i) * 1000; // when what was queued has played
   };
@@ -106,6 +107,46 @@ const say = (x, pcm) =>
       return Date.now();
     },
     [pcm],
+  );
+// what was heard, recognised again by the listener's own recogniser, against the captions of the same lines: repeated or missing words
+const readback = (got, t0) =>
+  b.page.evaluate(
+    async ([keys, t0, lang]) => {
+      const clips = window.__clips.filter(k => keys.includes(k.clip)).sort((x, y) => x.first - y.first);
+      const parts = clips.flatMap(k => k.pcm ?? []),
+        n = parts.reduce((a, p) => a + p.length, 0);
+      if (!n) return {};
+      const x = new Float32Array(Math.floor((n * 2) / 3));
+      let all = new Float32Array(n),
+        o = 0;
+      for (const p of parts) for (let i = 0; i < p.length; i++) all[o++] = p[i] / 32768;
+      for (let i = 0; i < x.length; i++) {
+        const s = i * 1.5,
+          a = Math.floor(s),
+          f = s - a;
+        x[i] = (all[a] ?? 0) * (1 - f) + (all[a + 1] ?? 0) * f;
+      }
+      all = null;
+      const heard = (await window.__jt.ai.transcribe(x, [lang])).text ?? '',
+        lines = window.__jt.state.call.lines
+          .filter(l => l.out && clips.some(k => (k.line ?? k.clip) === l.key))
+          .map(l => l.out),
+        words = s => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [],
+        h = words(heard),
+        c = words(lines.join(' ')),
+        tri = new Map();
+      for (let i = 0; i + 2 < h.length; i++) {
+        const k = h.slice(i, i + 3).join(' ');
+        tri.set(k, (tri.get(k) ?? 0) + 1);
+      }
+      const capTri = new Set(c.map((_, i) => c.slice(i, i + 3).join(' ')));
+      return {
+        heardWords: h.length,
+        captionWords: c.length,
+        repeated3: [...tri].filter(([k, v]) => v > 1 && !capTri.has(k)).length,
+      };
+    },
+    [got.map(k => k.clip), t0, to],
   );
 for (const [i, cl] of plan.entries()) {
   if (scn.has('toggle') && (i === 4 || i === 8)) {
@@ -146,6 +187,7 @@ for (const [i, cl] of plan.entries()) {
     lines: new Set(got.map(k => k.line ?? k.clip)).size,
     voicedSec: +(got.reduce((n, k) => n + k.n, 0) / 24000).toFixed(1),
     rateChanges: got.filter(k => k.rates).length,
+    ...(await readback(got, t0)),
   });
   console.log(JSON.stringify(rows[rows.length - 1]));
   await sleep(1500);
@@ -177,6 +219,15 @@ console.log(
     voicedTwice: rows.filter(r => r.clips > r.lines).length,
     simulClips: rows.reduce((n, r) => n + r.simul, 0),
     rateChanges: rows.reduce((n, r) => n + r.rateChanges, 0),
+    // heard against captioned words: well below 1 means words were left out, well above means some were said twice
+    heardPerCaption: +(
+      rows.reduce((n, r) => n + (r.heardWords ?? 0), 0) /
+      Math.max(
+        1,
+        rows.reduce((n, r) => n + (r.captionWords ?? 0), 0),
+      )
+    ).toFixed(2),
+    repeated3: rows.reduce((n, r) => n + (r.repeated3 ?? 0), 0),
     events,
     listener: st,
     errors: all.flatMap(x => x.errors).slice(0, 5),

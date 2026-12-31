@@ -283,8 +283,9 @@ export class Segmenter {
         !this.busy &&
         !this.settling &&
         ms(now - this.lastPartial) >=
-          (this.quickParts
-            ? Math.max(Math.min(c.partialMs, 300), this.cost * 2)
+          // only on a graphics card: a computer recognising on its processor keeps its own rhythm, whoever listens
+          (this.quickParts && c.partialMs <= 450
+            ? Math.max(300, this.cost * 2)
             : Math.max(c.partialMs, this.cost * 3)) &&
         ms(now - this.from) >= 900
       )

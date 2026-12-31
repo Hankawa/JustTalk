@@ -10,6 +10,7 @@ import {
   syllables,
   simulPair,
   simulVariant,
+  V21,
   type SimulStart,
 } from '../../src/core/simul.ts';
 
@@ -51,7 +52,7 @@ function rig(o: { endless?: boolean } = {}) {
     },
     paced: async (r: { id: string; text: string }, onAudio: (p: Int16Array) => void) => {
       opened++;
-      log.push({ op: 'open', text: r.text });
+      log.push({ op: 'open', text: r.text, id: r.id } as any);
       const s = { words: r.text.trim().split(/\s+/), final: false, allow: 8, stop: false, step: 0 };
       sessions.set(r.id, s);
       let spoken = 0,
@@ -82,7 +83,7 @@ function rig(o: { endless?: boolean } = {}) {
       if (!s) return undefined;
       if (f.text) {
         s.words.push(...f.text.trim().split(/\s+/));
-        log.push({ op: 'text', text: f.text });
+        log.push({ op: 'text', text: f.text, id } as any);
       }
       if (f.final) {
         s.final = true;
@@ -198,4 +199,69 @@ test('text helpers follow the lab', () => {
   assert.equal(simulVariant('zh'), 'zhen');
   assert.equal(simulVariant('ja'), 'ml');
   assert.equal(simulVariant('ko'), undefined);
+});
+
+test('two lines of one utterance: the second continues after what the first said, nothing twice', async () => {
+  const r = rig(),
+    chain = 'a:1>en',
+    one = { ...r.start(0), chain },
+    two = { ...r.start(1), chain },
+    src = '我们明天下午三点在车站见面';
+  // the first line's captions run past the point where the recogniser will cut it (the speaker went on)
+  for (let i = 4; i <= src.length; i++) {
+    r.sim.partial(one, src.slice(0, i));
+    await sleep(80);
+  }
+  const first = r.sim.finish(one, src.slice(0, 7), Promise.resolve('We tomorrow afternoon three.'));
+  for (let i = 1; i <= src.length - 7; i++) {
+    r.sim.partial(two, src.slice(7, 7 + i));
+    await sleep(60);
+  }
+  const second = r.sim.finish(two, src.slice(7), Promise.resolve('At the station we meet.'));
+  await Promise.all([first, second]);
+  const words = r.log
+    .filter(x => x.text)
+    .flatMap(x => x.text!.replace(/[.,]/g, ' ').trim().split(/\s+/))
+    .filter(w => w && w !== 'the' && w !== 'in');
+  assert.deepEqual(
+    words.filter((w, i) => words.indexOf(w) !== i),
+    [],
+    'no word said twice: ' + JSON.stringify(r.log),
+  );
+  for (const w of ['station', 'meet']) assert.ok(words.includes(w), words.join(' '));
+});
+
+test("one person's unfinished sentence does not hold up another's", async () => {
+  const r = rig({ endless: true });
+  r.sim.partial({ ...r.start(0), key: 'a:1:0>en', who: 'a' }, '我们');
+  const b = r.sim.finish(
+    { ...r.start(0), key: 'b:1:0>en', who: 'b', line: 'b:1:0' },
+    '车站见面。',
+    Promise.resolve('Meet at the station.'),
+  );
+  assert.equal(await b, true);
+  assert.equal(r.log[0].text, 'Meet at the station.');
+  r.sim.cancel(() => true);
+});
+
+test('a sentence that never ends still gets a voice that ends', async () => {
+  const r = rig({ endless: true }),
+    idle = V21.idle;
+  V21.idle = 1;
+  try {
+    const src = '我们明天下午三点在车站';
+    for (let i = 4; i <= src.length; i++) {
+      r.sim.partial(r.start(), src.slice(0, i));
+      await sleep(60);
+    }
+    // no end ever comes: the voice speaks what was committed, then ends
+    for (let t = Date.now(); Date.now() - t < 8000 && !r.log.some(x => x.final);) await sleep(100);
+    assert.ok(
+      r.log.some(x => x.final),
+      JSON.stringify(r.log),
+    );
+  } finally {
+    V21.idle = idle;
+    r.sim.cancel(() => true);
+  }
 });
