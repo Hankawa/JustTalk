@@ -87,9 +87,22 @@ await b.page.evaluate(() => {
     } else x.end = Date.now() + m.backlog(i) * 1000; // when what was queued has played
   };
 });
+// TRACE=1: the listener's interpreter events (simul-*, quiet), with their time, into .lab/e2e-logs/simul-trace.jsonl
+if (process.env.TRACE)
+  await b.page.evaluate(() => {
+    const app = window.__jt,
+      f = app.researchTrace.bind(app);
+    window.__trace = [];
+    app.researchTrace = (e, pcm) => {
+      if (!pcm) window.__trace.push({ t: Date.now(), ...e });
+      return f(e, pcm);
+    };
+  });
 await sleep(2000);
 const rows = [],
-  events = [];
+  events = [],
+  traced = [],
+  seen = [];
 const say = (x, pcm) =>
   x.page.evaluate(
     ([s]) => {
@@ -175,6 +188,7 @@ for (const [i, cl] of plan.entries()) {
   }
   const first = got.length ? Math.min(...got.map(k => k.first)) : 0,
     end = got.length ? Math.max(...got.map(k => k.end || 0)) : 0;
+  for (const k of got) seen.push(k.clip);
   rows.push({
     clip: cl.f,
     who: cl.who,
@@ -190,8 +204,19 @@ for (const [i, cl] of plan.entries()) {
     ...(await readback(got, t0)),
   });
   console.log(JSON.stringify(rows[rows.length - 1]));
+  if (process.env.TRACE) traced.push({ t: t0, ev: 'said', clip: cl.f, who: cl.who });
   await sleep(1500);
 }
+if (process.env.TRACE) {
+  const all = [...traced, ...(await b.page.evaluate(() => window.__trace))].sort((x, y) => x.t - y.t);
+  fs.mkdirSync(path.join(LAB, 'e2e-logs'), { recursive: true });
+  fs.writeFileSync(path.join(LAB, 'e2e-logs', 'simul-trace.jsonl'), all.map(e => JSON.stringify(e)).join('\n') + '\n');
+}
+// clips that began between two sentences' windows: counted nowhere above (a line voiced late, or a sentence's last line)
+const counted = new Set(seen),
+  strays = (
+    await b.page.evaluate(() => window.__clips.map(k => ({ clip: k.clip, line: k.line, first: k.first, n: k.n })))
+  ).filter(k => !counted.has(k.clip));
 const st = await b.state(s => ({
   lines: s.call?.lines.length,
   failed: s.call?.lines.filter(l => l.state === 'failed').length,
@@ -228,6 +253,7 @@ console.log(
       )
     ).toFixed(2),
     repeated3: rows.reduce((n, r) => n + (r.repeated3 ?? 0), 0),
+    strays: strays.map(k => ({ line: k.line ?? k.clip, sec: +(k.n / 24000).toFixed(1) })),
     events,
     listener: st,
     errors: all.flatMap(x => x.errors).slice(0, 5),

@@ -414,13 +414,18 @@ export class Simul {
     const b = bare(piece);
     return b.length >= (CJK(l) ? 4 : 10) && bare(said).includes(b);
   }
-  /** The end of a line is known: what follows in its utterance continues after this. */
+  /** The end of a line is known: the next line of its utterance continues after this one. Only this line is kept, not the whole utterance:
+   *  in a long monologue (one utterance) the context would otherwise grow with every sentence, and with it every translation pass. */
   private close(t: Turn, said: string, src?: string) {
     if (t.chain) {
       const c = this.chains.get(t.chain);
       if (c && !c.dead) {
-        c.src = src ?? joinText(t.base?.src ?? '', t.end?.src.trim() ?? '', t.from);
-        c.said = said.trim();
+        const b = t.base ?? { src: '', said: '' },
+          all = said.trim(),
+          whole = (src ?? '').trim(),
+          own = t.end?.src.trim() ?? '';
+        c.src = own || (whole.startsWith(b.src) ? whole.slice(b.src.length).trim() : whole);
+        c.said = b.said && all.startsWith(b.said) ? all.slice(b.said.length).trim() : all;
         c.at = this.now();
       }
     }
@@ -587,8 +592,14 @@ export class Simul {
       pending: Int16Array[] = [],
       startBuf: Int16Array[] = [],
       startLen = 0,
-      tail: Float32Array[] = [];
+      tail: Float32Array[] = [],
+      playedN = 0,
+      quietPre = 0,
+      quietPost = 0,
+      atFin: number[] = [];
+    const t1 = this.now();
     const push = (x: Int16Array) => {
+      playedN += x.length;
       if (!started) {
         startBuf.push(x);
         startLen += x.length;
@@ -626,6 +637,8 @@ export class Simul {
         } else if (nv > 0 && this.io.backlog(t.who) > 0) push(new Int16Array(Math.round(24000 * 0.2))); // a short pause between sentences
         pending = [];
         heardAny = t.heardAny = heardAny || nv > 0;
+        if (nv === 0 && finSent) quietPost++;
+        else if (nv === 0) quietPre++;
         push(x);
       }
       runSil = nv === 0 && played ? runSil + CHUNK / 24000 / speed : nv === 0 ? runSil : 0;
@@ -670,7 +683,14 @@ export class Simul {
             given += add;
           }
           // the end, or a speaker who went quiet without the sentence ever ending: end the voice with what was said
-          if (done || (!t.end && this.now() - t.seen > V21.idle * 1000)) f.final = finSent = true;
+          if (done || (!t.end && this.now() - t.seen > V21.idle * 1000)) {
+            f.final = finSent = true;
+            atFin = [
+              Math.round((this.now() - t1) / 10) / 100,
+              Math.round((got / 24000) * 100) / 100,
+              Math.round(this.io.backlog(t.who) * 100) / 100,
+            ];
+          }
         }
         const frames = Math.floor(got / FRAME);
         f.allow = finSent
@@ -708,6 +728,10 @@ export class Simul {
       ev: 'simul-voice-end',
       key: t.key,
       voicedSec: Math.round(t.voicedSec * 100) / 100,
+      // sent to the mixer, whose silence gate still trims pauses over 0.28 s (quiet made while waiting for text is not heard)
+      sentSec: Math.round((playedN / 24000) * 100) / 100,
+      quietSentSec: [quietPre, quietPost].map(n => Math.round(((n * CHUNK) / 24000) * 100) / 100),
+      atFinal: atFin, // [seconds since the voice opened, seconds generated, listener backlog]
       expectedSec: Math.round((syllables(given, T) / rate) * 100) / 100,
       stopped: stop,
     });

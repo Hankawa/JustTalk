@@ -231,6 +231,30 @@ test('two lines of one utterance: the second continues after what the first said
   for (const w of ['station', 'meet']) assert.ok(words.includes(w), words.join(' '));
 });
 
+test('a long utterance: each line continues after the one before it, not after the whole monologue', async () => {
+  const r = rig(),
+    chain = 'a:1>en',
+    lines = ['我们明天', '下午三点', '在车站', '见面'],
+    asked: string[] = [],
+    ai = (r.sim as any).ai,
+    prefix = ai.prefix;
+  ai.prefix = (text: string, ...rest: unknown[]) => (asked.push(text), prefix(text, ...rest));
+  const done: Promise<boolean>[] = [];
+  for (const [i, src] of lines.entries()) {
+    const s = { ...r.start(i), chain };
+    for (let k = 1; k <= src.length; k++) {
+      r.sim.partial(s, src.slice(0, k));
+      await sleep(60);
+    }
+    done.push(r.sim.finish(s, src, Promise.resolve(en(src) + '.')));
+    await sleep(40);
+  }
+  await Promise.all(done);
+  const last = asked.filter(x => x.includes('见'));
+  assert.ok(last.length, JSON.stringify(asked));
+  for (const x of last) assert.ok(!x.includes('我们') && !x.includes('下午'), 'context of the last line: ' + x);
+});
+
 test("one person's unfinished sentence does not hold up another's", async () => {
   const r = rig({ endless: true });
   r.sim.partial({ ...r.start(0), key: 'a:1:0>en', who: 'a' }, '我们');
