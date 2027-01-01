@@ -8,12 +8,15 @@
 //                                                   installed programs. Publishing it is releasing it: every installed program is offered it.
 //                                                   With JustChat-R2.env.r2.local the installer goes to R2 first (scripts/r2.mjs) and is
 //                                                   downloaded from there; this server keeps it too, as /download/direct/.
+//                                                   Then the GitHub release of the same files (scripts/github-release.mjs), created or
+//                                                   completed; if that fails, the installer stays published and it says what is left.
 import { mustBeClean } from './clean.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { checkLocal, githubRelease, manual, plan } from './github-release.mjs';
 import { del, list, put, r2Config } from './r2.mjs';
 
 const [host, ...flags] = process.argv.slice(2),
@@ -67,6 +70,17 @@ if (on('installer')) {
   for (const f of files) if (!fs.existsSync(f)) throw new Error(`${f} is missing: npm run dist`);
   if (!fs.readFileSync(files[2], 'utf8').includes(`version: ${version}`))
     throw new Error('release/latest.yml is from another version');
+  // what would make the GitHub release fail is found before anything is published: the tag on origin, the notes, latest.yml against the
+  // installer, and files on GitHub that differ from these. GitHub not answering does not hold up the release; it is done afterwards.
+  const local = checkLocal();
+  try {
+    const p = plan(local);
+    if (p.problems.length) throw Object.assign(new Error(p.problems.join('\n  - ')), { conflict: true });
+  } catch (e) {
+    if (e.conflict)
+      throw new Error(`nothing was published; the GitHub release ${local.tag} has other files:\n  - ${e.message}`);
+    console.log(`GitHub: ${e.message}\nthe installer goes up anyway; afterwards: node scripts/github-release.mjs`);
+  }
   const sum = (b => createHash('sha256').update(b).digest('hex'))(fs.readFileSync(files[0]));
   const feed = fs.readFileSync(files[2], 'utf8'),
     c = r2Config();
@@ -102,6 +116,16 @@ ls -1t JustChat-Setup-*.exe | tail -n +3 | xargs -r rm --
 ls -1t JustChat-Setup-*.blockmap | tail -n +4 | xargs -r rm --
 ls -l; curl -fsS -m 3 -o /dev/null -w "page %{http_code}\n" http://127.0.0.1:${PORT}/download/`),
   );
+  console.log(`installer ${version} published on ${host}: installed programs are offered it`);
+  // a failure here does not take anything back: the installer is out, and what is left is said with the command for it
+  try {
+    githubRelease();
+  } catch (e) {
+    console.error(
+      `\nDone: the installer ${version} on ${host}${c ? ' and R2' : ''}.\nNot done: the GitHub release: ${e.message}\n\nWhen that is solved, here:\n  ${manual(version)}`,
+    );
+    process.exit(1);
+  }
   process.exit(0);
 }
 if (on('rollback')) {
